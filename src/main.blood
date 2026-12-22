@@ -22,7 +22,7 @@ fn usage() -> str {
     text.push("\nfarad step FILE STEP STOP SIGNAL INITIAL TARGET [--band PERCENT] [tran options] [--json]")
     text.push("\nfarad spectrum FILE STEP COUNT SIGNAL [--window rect|hann|blackman-harris] [--remove-dc] [tran options] [--json|--csv]")
     text.push("\nfarad distortion FILE HZ SIGNAL [--cycles N] [--samples N] [--harmonics N] [--drive SOURCE PEAK] [tran options] [--json]")
-    text.push("\nfarad scope SESSION [--json]")
+    text.push("\nfarad scope SESSION [--json | OUTPUT.html [--replace] [--assets DIR]]")
     text.push("\nSignals are 'v(out)', 'v(p,n)', 'i(part)', 'p(part)', 'ic(q1)', 'ib(q1)' or 'ie(q1)'.")
     text.push("\nfarad --version")
     text.push("\nUse engineering prefixes such as 330, 4.7k and 1Meg. M and m both mean milli.")

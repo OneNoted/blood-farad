@@ -1,0 +1,81 @@
+namespace farad
+
+struct HtmlExport {
+    destination: str
+    assets: str = "web"
+    replace: bool = false
+}
+
+fn export_options(args: Vec<str>) -> HtmlExport fails { Invalid } {
+    let output = args[2]
+    if output.starts_with("--") || !output.to_lowercase().ends_with(".html") {
+        fail Invalid { why: "choose an .html destination or --json" }
+    }
+    let options = HtmlExport { destination: output }
+    let custom = false
+    let i: u64 = 3
+    while i < args.len() {
+        let word = args[i]
+        if word == "--assets" && !custom && i + 1 < args.len() {
+            custom = true
+            i += 1
+            if args[i].starts_with("--") || args[i] == "" { fail Invalid { why: "expected --assets DIRECTORY" } }
+            options.assets = args[i]
+        } else if word == "--replace" && !options.replace { options.replace = true }
+        else { fail Invalid { why: "unexpected or incomplete scope option '$word'" } }
+        i += 1
+    }
+    options
+}
+
+fn scope_asset(directory: str, file: str) -> str needs { std.sys.Fs } fails { Invalid } {
+    let path = "$directory/$file"
+    let text = std.sys.Fs.read_text(path) ?? fail Invalid { why: "cannot read viewer asset '$path', check --assets" }
+    if text.trim() == "" || text.len() > 1048576 { fail Invalid { why: "empty or oversized viewer asset '$path'" } }
+    text
+}
+
+fn insert_asset(document: str, marker: str, value: str) -> str fails { Invalid } {
+    let parts = document.split(marker)
+    if parts.len() != 2 { fail Invalid { why: "viewer template requires exactly one $marker" } }
+    let result = parts[0]
+    result.push(value)
+    result.push(parts[1])
+    result
+}
+
+fn html_data(scope: Scope) -> str {
+    let json = std.json.encode(scope)
+    json.replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e")
+}
+
+fn scope_html(scope: Scope, directory: str) -> str needs { std.sys.Fs } fails { Invalid } {
+    let doc = scope_asset(directory, "scope.html")?
+    doc = insert_asset(doc, "{{SCOPE_STYLE}}", scope_asset(directory, "scope.css")?)?
+    doc = insert_asset(doc, "{{SCOPE_PLOT}}", scope_asset(directory, "plot.js")?)?
+    doc = insert_asset(doc, "{{SCOPE_SCRIPT}}", scope_asset(directory, "scope.js")?)?
+    insert_asset(doc, "{{SCOPE_DATA}}", html_data(scope))?
+}
+
+fn check_output(options: HtmlExport) needs { std.sys.Fs } fails { Invalid } {
+    let path = options.destination
+    let exists = std.sys.Fs.exists(path) ?? fail Invalid { why: "cannot inspect '$path'" }
+    if exists && !options.replace { fail Invalid { why: "'$path' already exists, use --replace to overwrite it" } }
+}
+
+fn save_scope(input: str, options: HtmlExport) -> str needs { std.sys.Fs } fails { Invalid } {
+    if input == options.destination { fail Invalid { why: "keep the session and destination separate" } }
+    check_output(options)?
+    let scope = read_scope(input)?
+    let page = scope_html(scope, options.assets)?
+    let path = options.destination
+    let parent = session_directory(path)
+    if parent != "" {
+        try { std.sys.Fs.make_dir_all(parent)? } catch { _ => fail Invalid { why: "cannot create '$parent'" } }
+    }
+    check_output(options)?
+    try { std.sys.Fs.write_atomic(path, std.bytes.of_str(page))? } catch {
+        _ => fail Invalid { why: "cannot write '$path'" },
+    }
+    "Saved $path  ${scope.studies.len()} studies, ${scope.runs} runs, ${page.len()} bytes"
+}

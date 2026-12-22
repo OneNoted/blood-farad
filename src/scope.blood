@@ -52,8 +52,9 @@ fn scope_summary(scope: Scope) -> str {
 }
 
 fn scope_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
-    if args.len() < 2 || args.len() > 3 || (args.len() == 3 && args[2] != "--json") {
-        fail Invalid { why: "expected scope SESSION [--json]" }
+    if args.len() < 2 { fail Invalid { why: "expected scope SESSION [--json | OUTPUT.html [--replace] [--assets DIR]]" } }
+    if args.len() > 2 && !(args.len() == 3 && args[2] == "--json") {
+        return save_scope(args[1], export_options(args)?)?
     }
     let data = read_scope(args[1])?
     if args.len() == 3 { return std.json.encode(data) }

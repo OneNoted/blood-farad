@@ -16,6 +16,9 @@ run = "transfusion test"
 [tasks.run]
 run = "transfusion run --"
 
+[tasks.demo]
+run = "transfusion run -- scope examples/lab.scope build/farad.html --replace"
+
 [tasks.verify]
 depends = ["test"]
 run = [

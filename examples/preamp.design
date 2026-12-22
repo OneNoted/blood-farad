@@ -1,0 +1,5 @@
+stock Rc 1% E12 2.7k 3.9k
+vary Qgain[bf] 20%
+dc v(collector) 2.2V 3V
+ac 1k v(out) 3.7 4.3 --ref v(signal)
+ac 50 v(out) 3.5 4.1 --ref v(signal)

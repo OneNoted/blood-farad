@@ -1,0 +1,7 @@
+.title Loaded LC low-pass with explicit winding resistance
+Vdrive in 0 1
+Rw in coil 12
+L1 coil out 10mH
+C1 out 0 1uF
+Rload out 0 10k
+.end

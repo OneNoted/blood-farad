@@ -4,7 +4,7 @@ const MAX_VARIABLES: u64 = 128
 const MAX_PARTS: u64 = 512
 
 @derive(Copy, Eq)
-enum Kind { Resistor, Voltage, Current, Vcvs, Vccs, Cccs, Ccvs }
+enum Kind { Resistor, Capacitor, Inductor, Voltage, Current, Vcvs, Vccs, Cccs, Ccvs }
 
 @derive(Copy, Eq)
 struct Port { p: u64, n: u64 }
@@ -69,6 +69,8 @@ fn connect(mut c: Circuit, first: str, second: str) -> Port fails { Invalid } {
 fn element_kind(name: str) -> Kind fails { Invalid } {
     match name.byte(0) {
         'r' => .Resistor,
+        'c' => .Capacitor,
+        'l' => .Inductor,
         'v' => .Voltage,
         'i' => .Current,
         'e' => .Vcvs,
@@ -83,6 +85,10 @@ fn dc_value(words: Vec<str>, kind: Kind) -> f64 fails { Invalid } {
     if kind == .Resistor {
         if words.len() != 4 { fail Invalid { why: "expected Rname positive negative resistance" } }
         return resistance(words[3])?
+    }
+    if kind == .Capacitor || kind == .Inductor {
+        if words.len() != 4 { fail Invalid { why: "expected name p n positive_value" } }
+        return positive(words[3], component_unit(kind))?
     }
     if kind == .Vcvs || kind == .Vccs {
         if words.len() != 6 { fail Invalid { why: "expected name p n control_p control_n gain" } }
@@ -113,7 +119,7 @@ fn add_element(mut c: Circuit, words: Vec<str>, line: u64) fails { Invalid } {
         part.control = connect(mut c, words[3], words[4])?
     }
     if kind == .Cccs || kind == .Ccvs { part.sensor_name = identifier(words[3])? }
-    if kind == .Voltage || kind == .Vcvs || kind == .Ccvs {
+    if kind == .Voltage || kind == .Inductor || kind == .Vcvs || kind == .Ccvs {
         c.branches += 1
         part.branch = c.branches
     }

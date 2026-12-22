@@ -3,6 +3,8 @@ namespace farad
 fn component_unit(kind: Kind) -> str {
     match kind {
         .Resistor => "ohm",
+        .Capacitor => "F",
+        .Inductor => "H",
         .Voltage => "V",
         .Current => "A",
         .Vccs => "S",
@@ -13,6 +15,7 @@ fn component_unit(kind: Kind) -> str {
 
 fn parameter_value(kind: Kind, raw: str) -> f64 fails { Invalid } {
     if kind == .Resistor { return resistance(raw)? }
+    if kind == .Inductor || kind == .Capacitor { return positive(raw, component_unit(kind))? }
     quantity(raw, component_unit(kind))?
 }
 
@@ -67,6 +70,9 @@ fn dc_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     let c = read_circuit(args[1])?
     let index = lookup_part(c, args[2])?
     let kind = c.parts[index].kind
+    if kind == .Inductor || kind == .Capacitor {
+        fail Invalid { why: "inductance and capacitance do not affect a DC operating point" }
+    }
     let first = parameter_value(kind, args[3])?
     let last = parameter_value(kind, args[4])?
     let count = bounded_count(args[5], 2, MAX_POINTS, "point count")?

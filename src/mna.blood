@@ -53,6 +53,8 @@ fn dc_system(c: Circuit) -> System {
     for part in c.parts {
         if part.branch != 0 { voltage_link(mut system.g, part.port, branch_id(c, part)) }
         match part.kind {
+            .Capacitor => {},
+            .Inductor => {},
             .Resistor => conductance(mut system.g, part.port, part.port, 1.0 / part.value),
             .Current => current(mut system.rhs, part.port, part.value),
             .Voltage => { system.rhs[branch_id(c, part) - 1] = part.value },
@@ -71,6 +73,18 @@ fn dc_system(c: Circuit) -> System {
         }
     }
     system
+}
+
+fn storage_matrix(c: Circuit) -> Matrix {
+    let m = zero_matrix(variable_count(c))
+    for part in c.parts {
+        if part.kind == .Capacitor { conductance(mut m, part.port, part.port, part.value) }
+        if part.kind == .Inductor {
+            let branch = branch_id(c, part)
+            stamp(mut m, branch, branch, -part.value)
+        }
+    }
+    m
 }
 
 fn component(labels: Vec<u64>, node: u64) -> u64 {
@@ -92,7 +106,7 @@ fn topology_hint(c: Circuit) -> str {
     for i in 0..c.nodes.len() { paths.push(i) }
     let links = paths.clone()
     for part in c.parts {
-        if part.kind == .Voltage && !merge_nodes(mut links, part.port) {
+        if (part.kind == .Voltage || part.kind == .Inductor) && !merge_nodes(mut links, part.port) {
             return "line ${part.line}: ${part.name} closes an ideal voltage loop, remove a redundant source or add a series resistance"
         }
         if part.kind == .Resistor || part.branch != 0 { merge_nodes(mut paths, part.port) }

@@ -24,22 +24,10 @@ struct Equivalent {
 }
 
 fn equivalent(c: Circuit, port: Port, load: Option<f64>) -> Equivalent fails { Invalid } {
-    let system = dc_system(c)
     let nonlinear = c.devices.len() != 0
-    let x: Vec<f64> = []
-    let f = if nonlinear {
-        x = dc_solution(c)?.x
-        dc_factor(c, dc_system(small_signal(c, x)?).g)?
-    } else {
-        let linear = dc_factor(c, system.g)?
-        x = solve(linear, system.rhs)?.x
-        linear
-    }
-    let injected: Vec<f64> = Vec.filled(variable_count(c), 0.0)
-    current(mut injected, port, -1.0)
-    let response = solve(f, injected)?
-    let open = difference(x, port)
-    let source = difference(response.x, port)
+    let small = linearize(c)?
+    let open = difference(small.bias, port)
+    let source = looking_in(small.factorization, port)?
     if !open.is_finite() || !source.is_finite() { fail Invalid { why: "port result out of range" } }
     let result = Equivalent {
         positive: c.nodes[port.p], negative: c.nodes[port.n], open_volts: open, source_ohms: source, incremental: nonlinear,
@@ -47,8 +35,9 @@ fn equivalent(c: Circuit, port: Port, load: Option<f64>) -> Equivalent fails { I
     if load is .Some(ohms) {
         if ohms <= 0.0 || !ohms.is_finite() { fail Invalid { why: "expected a positive, finite load" } }
         let volts = if nonlinear {
+            let system = dc_system(c)
             conductance(mut system.g, port, port, 1.0 / ohms)
-            difference(newton(c, system, x)?.x, port)
+            difference(newton(c, system, small.bias)?.x, port)
         } else {
             if source == -ohms { fail Invalid { why: "load cancels source resistance" } }
             tap_voltage(open, source, ohms)

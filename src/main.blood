@@ -7,6 +7,7 @@ fn usage() -> str {
     text.push("\nfarad check FILE")
     text.push("\nfarad op FILE [--json]")
     text.push("\nfarad port FILE POS NEG [LOAD] [--json]")
+    text.push("\nfarad transfer FILE SOURCE SIGNAL [--json]")
     text.push("\nfarad probe FILE SIGNAL... [--json|--csv]")
     text.push("\nfarad dc FILE PART FIRST LAST POINTS [--log] SIGNAL... [--json|--csv]")
     text.push("\nfarad phasor FILE FREQUENCY SIGNAL... [--json|--csv]")
@@ -24,6 +25,7 @@ fn command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if args.len() == 1 && args[0] == "--version" { return "farad $VERSION" }
     if args.len() == 2 && args[0] == "check" { return describe(read_circuit(args[1])?) }
     if args[0] == "port" { return port_command(args)? }
+    if args[0] == "transfer" { return transfer_command(args)? }
     if args[0] == "probe" { return probe_command(args)? }
     if args[0] == "dc" { return dc_command(args)? }
     if args[0] == "phasor" { return phasor_command(args)? }

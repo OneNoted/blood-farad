@@ -1,0 +1,7 @@
+.title Emitter follower driving a resistive load
+Vcc rail 0 5
+Vsense input 0 1.65
+Qbuffer rail input out signal
+Re out 0 1k
+.model signal NPN(IS=5e-15 BF=120)
+.end

@@ -18,6 +18,7 @@ fn usage() -> str {
     text.push("\nfarad band FILE FIRST LAST POINTS SIGNAL [--ref SIGNAL] [--drop DB] [--json]")
     text.push("\nfarad tran FILE STEP STOP [--from TIME] [--max-step TIME] [--method be|trap] [--fixed|--tol RATE] [--edges] SIGNAL... [--json|--csv]")
     text.push("\nfarad measure FILE STEP STOP SIGNAL... [tran options] [--json]")
+    text.push("\nfarad timing FILE STEP STOP SIGNAL LOW HIGH [tran options] [--json]")
     text.push("\nSignals are 'v(out)', 'v(p,n)', 'i(part)', 'p(part)', 'ic(q1)', 'ib(q1)' or 'ie(q1)'.")
     text.push("\nfarad --version")
     text.push("\nUse engineering prefixes such as 330, 4.7k and 1Meg. M and m both mean milli.")
@@ -40,6 +41,7 @@ fn command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if args[0] == "band" { return band_command(args)? }
     if args[0] == "tran" { return tran_command(args)? }
     if args[0] == "measure" { return measure_command(args)? }
+    if args[0] == "timing" { return timing_command(args)? }
     if args[0] == "op" { return op_command(args)? }
     if args[0] == "divider" { return divider_command(args)? }
     fail Invalid { why: "unknown command '${args[0]}'\n${usage()}" }

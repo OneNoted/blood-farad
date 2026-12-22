@@ -1,0 +1,95 @@
+namespace farad
+
+fn design_label(goal: TargetRange) -> str {
+    if goal.hz is .Some(hz) { return "${goal.signal.name} at ${engineering(hz, "Hz")}" }
+    goal.signal.name
+}
+
+fn assignment_list(columns: Vec<Column>, values: Vec<f64>) -> str {
+    let text = ""
+    for k in 0..columns.len() {
+        let col = columns[k]
+        if k != 0 { text.push("  ") }
+        text.push("${col.name}=${table_cell(values[k], col.unit, false)}")
+    }
+    text
+}
+
+fn design_text(report: Shortlist) -> str {
+    let out = ""
+    if report.title != "" { out.push("${report.title}\n") }
+    out.push("${report.passed} of ${report.combinations} combinations pass  nominal + ${report.corners_per_combination} corners each")
+    if report.passed == 0 { out.push("\nNo combination meets every limit. Nearest misses follow.") }
+    for i in 0..report.results.len() {
+        let item = report.results[i]
+        let label = if item.passed { "pass" } else { "miss" }
+        out.push("\n${i + 1}  $label  ${assignment_list(report.stock, item.values)}")
+        out.push("  worst ${table_cell(item.score, "", false)}  nominal ${table_cell(item.nominal_score, "", false)}")
+    }
+    let first = report.results[0]
+    out.push("\nFirst combination  nominal  observed range  required range")
+    for k in 0..report.goals.len() {
+        let goal = report.goals[k]
+        let unit = goal.signal.unit
+        let hit = first.minimum[k] >= goal.low && first.maximum[k] <= goal.high
+        let label = if hit { "pass" } else { "miss" }
+        out.push("\n$label  ${design_label(goal)}  ${table_cell(first.nominal[k], unit, false)}")
+        out.push("  ${table_cell(first.minimum[k], unit, false)} to ${table_cell(first.maximum[k], unit, false)}")
+        out.push("  ${table_cell(goal.low, unit, false)} to ${table_cell(goal.high, unit, false)}")
+    }
+    let point = first.limiting
+    let goal = report.goals[point.goal]
+    let mode = if point.corner == 0 { "nominal" } else { "corner ${point.corner}" }
+    out.push("\nLimiting reading  ${design_label(goal)} = ${table_cell(point.reading, goal.signal.unit, false)}  $mode")
+    if point.settings.len() != 0 { out.push("\n${assignment_list(report.varied, point.settings)}") }
+    out
+}
+
+fn design_csv(report: Shortlist) -> str {
+    let table = Table { title: report.title }
+    for name in ["rank", "pass", "score", "nominal_score"] { table.columns.push(Column { name, unit: "" }) }
+    for part in report.stock { table.columns.push(part) }
+    for goal in report.goals {
+        let signal = goal.signal.name
+        if goal.hz is .Some(hz) { signal.push(" at ${std.json.encode(hz)} Hz") }
+        for kind in ["nominal", "min", "max"] {
+            table.columns.push(Column { name: "$kind $signal", unit: goal.signal.unit })
+        }
+    }
+    for i in 0..report.results.len() {
+        let item = report.results[i]
+        let pass = if item.passed { 1.0 } else { 0.0 }
+        let row: Vec<f64> = [(i + 1).to_f64(), pass, item.score, item.nominal_score]
+        for value in item.values { row.push(value) }
+        for k in 0..report.goals.len() {
+            row.push(item.nominal[k])
+            row.push(item.minimum[k])
+            row.push(item.maximum[k])
+        }
+        table.rows.push(move row)
+    }
+    render_table(table, .Csv)
+}
+
+fn design_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+    if args.len() < 3 { fail Invalid { why: "expected design FILE BRIEF [--top COUNT] [--json|--csv]" } }
+    let limit: Option<u64> = .None
+    let format = Format.Text
+    let i: u64 = 3
+    while i < args.len() {
+        let word = args[i]
+        if word == "--top" && limit is .None && i + 1 < args.len() {
+            i += 1
+            limit = .Some(bounded_count(args[i], 1, 100, "shortlist length")?)
+        } else if word == "--json" && format == .Text { format = .Json }
+        else if word == "--csv" && format == .Text { format = .Csv }
+        else { fail Invalid { why: "unexpected, repeated or incomplete option '$word'" } }
+        i += 1
+    }
+    let c = read_circuit(args[1])?
+    let brief = read_design(c, args[2])?
+    let report = design_search(c, brief, limit ?? 5u64)?
+    if format == .Json { return std.json.encode(report) }
+    if format == .Csv { return design_csv(report) }
+    design_text(report)
+}

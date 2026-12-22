@@ -1,0 +1,40 @@
+namespace farad
+
+@derive(Copy, Eq)
+enum Format { Text, Json, Csv }
+
+struct Column { name: str, unit: str }
+
+struct Table {
+    title: str
+    columns: Vec<Column> = []
+    rows: Vec<Vec<f64>> = []
+}
+
+fn column_label(col: Column) -> str {
+    if col.unit == "" { return col.name }
+    "${col.name} [${col.unit}]"
+}
+
+fn render_table(table: Table, format: Format) -> str {
+    if format == .Json { return std.json.encode(table) }
+    let csv = format == .Csv
+    let delimiter = if csv { "," } else { "  " }
+    let out = ""
+    if !csv && table.title != "" { out.push("${table.title}\n") }
+    for i in 0..table.columns.len() {
+        if i != 0 { out.push(delimiter) }
+        let col = table.columns[i]
+        if csv { out.push(std.json.encode(column_label(col))) }
+        else { out.push(col.name) }
+    }
+    for row in table.rows {
+        out.push("\n")
+        for i in 0..row.len() {
+            if i != 0 { out.push(delimiter) }
+            if csv { out.push(std.json.encode(row[i])) }
+            else { out.push(engineering(row[i], table.columns[i].unit)) }
+        }
+    }
+    out
+}

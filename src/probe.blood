@@ -1,0 +1,97 @@
+namespace farad
+
+@derive(Copy, Eq)
+enum Measure { Volts, Amps, Watts }
+
+struct Probe {
+    kind: Measure
+    column: Column
+    port: Port
+    index: u64 = 0
+}
+
+struct Selection {
+    probes: Vec<Probe> = []
+    format: Format = .Text
+}
+
+fn lookup_part(c: Circuit, raw: str) -> u64 fails { Invalid } {
+    let name = identifier(raw)?
+    c.part_ids.get(name) ?? fail Invalid { why: "unknown element '$raw'" }
+}
+
+fn probe(c: Circuit, expression: str) -> Probe fails { Invalid } {
+    let text = expression.to_lowercase()
+    let syntax = "invalid probe '$expression', use v(node), v(p,n), i(part) or p(part)"
+    if text.len() < 4 || text.byte(1) != '(' || !text.ends_with(")") { fail Invalid { why: syntax } }
+    let target = text[2..text.len() - 1]
+    if text.byte(0) == 'v' {
+        let terms = target.split(",")
+        if terms.len() > 2 || terms.len() == 0 { fail Invalid { why: syntax } }
+        let port = if terms.len() == 1 { Port { p: lookup_node(c, terms[0])?, n: 0 } }
+                   else { lookup_port(c, terms[0], terms[1])? }
+        let name = if port.n == 0 { "v(${c.nodes[port.p]})" } else { "v(${c.nodes[port.p]},${c.nodes[port.n]})" }
+        return Probe { kind: .Volts, column: Column { name, unit: "V" }, port }
+    }
+    if text.byte(0) != 'i' && text.byte(0) != 'p' { fail Invalid { why: syntax } }
+    let index = lookup_part(c, target)?
+    let amps = text.byte(0) == 'i'
+    Probe {
+        kind: if amps { .Amps } else { .Watts },
+        column: Column { name: text, unit: if amps { "A" } else { "W" } },
+        port: c.parts[index].port, index,
+    }
+}
+
+fn select_probes(c: Circuit, args: Vec<str>, start: u64) -> Selection fails { Invalid } {
+    let selection = Selection {}
+    for i in start..args.len() {
+        let word = args[i]
+        if word == "--json" || word == "--csv" {
+            if selection.format != .Text { fail Invalid { why: "choose one output format" } }
+            selection.format = if word == "--json" { .Json } else { .Csv }
+        } else {
+            if word.starts_with("--") { fail Invalid { why: "unexpected option '$word'" } }
+            let item = probe(c, word)?
+            for previous in selection.probes {
+                if previous.column.name == item.column.name { fail Invalid { why: "duplicate probe '$word'" } }
+            }
+            if selection.probes.len() == 16 { fail Invalid { why: "at most 16 probes" } }
+            selection.probes.push(move item)
+        }
+    }
+    if selection.probes.len() == 0 { fail Invalid { why: "provide at least one probe such as 'v(out)'" } }
+    selection
+}
+
+fn signal_table(c: Circuit, probes: Vec<Probe>, axis: Option<Column>) -> Table {
+    let table = Table { title: c.title }
+    if axis is .Some(col) { table.columns.push(col) }
+    for item in probes { table.columns.push(item.column) }
+    table
+}
+
+fn dc_signals(mut row: Vec<f64>, c: Circuit, probes: Vec<Probe>, x: Vec<f64>) fails { Invalid } {
+    for item in probes {
+        let value = match item.kind {
+            .Volts => difference(x, item.port),
+            .Amps => dc_amps(c, c.parts[item.index], x),
+            .Watts => dc_amps(c, c.parts[item.index], x) * difference(x, item.port),
+        }
+        if !value.is_finite() { fail Invalid { why: "probe ${item.column.name} out of range" } }
+        row.push(value)
+    }
+}
+
+fn probe_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+    if args.len() < 3 { fail Invalid { why: "expected probe FILE SIGNAL... [--json|--csv]" } }
+    let c = read_circuit(args[1])?
+    let selection = select_probes(c, args, 2)?
+    let system = dc_system(c)
+    let result = solve(dc_factor(c, system.g)?, system.rhs)?
+    let table = signal_table(c, selection.probes, .None)
+    let row: Vec<f64> = []
+    dc_signals(mut row, c, selection.probes, result.x)?
+    table.rows.push(move row)
+    render_table(table, selection.format)
+}

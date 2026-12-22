@@ -1,0 +1,25 @@
+namespace farad
+
+test "canonical probe names distinguish opposite differential measurements" {
+    let c = parse_circuit("Vdc rail 0 3\nR1 rail tap 2k\nR2 tap 0 1k")?
+    let selected = select_probes(c, ["V(TAP,gnd)", "v(rail,tap)", "v(tap,rail)", "i(VDC)", "p(R1)", "--csv"], 0)?
+    assert selected.format == .Csv && selected.probes[0].column.name == "v(tap)"
+    let table = signal_table(c, selected.probes, .None)
+    let row: Vec<f64> = []
+    dc_signals(mut row, c, selected.probes, [3.0, 1.0, -0.001])?
+    assert row[0] == 1.0 && row[1] == 2.0 && row[2] == -2.0 && row[3] == -0.001 && row[4] == 0.002
+    table.rows.push(move row)
+    let raw = render_table(table, .Csv)
+    assert raw.starts_with("\"v(tap) [V]\",\"v(rail,tap) [V]\"") && raw.contains("\"p(r1) [W]\"")
+}
+
+test "bad measurements and ambiguous formats are rejected" {
+    let c = parse_circuit("V1 x 0 3")?
+    for word in ["v(x", "v(x,y,z)", "v()", "v(absent)", "i(x)", "w(v1)", "p(v2)", "v(x,x)", "i(v1,0)"] {
+        assert (try probe(c, word)) is .Err
+    }
+    assert (try select_probes(c, ["v(x)", "v(X,0)"], 0)) is .Err
+    assert (try select_probes(c, ["--csv", "v(x)", "--json"], 0)) is .Err
+    assert (try select_probes(c, ["--json"], 0)) is .Err
+    assert (try select_probes(c, ["v(x)", "--typo"], 0)) is .Err
+}

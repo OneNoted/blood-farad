@@ -1,0 +1,11 @@
+.title Supply stiffness at a pulsed load
+Vreg supply 0 3.3
+Rwire supply r 0.18
+Lwire r load 1.5u
+Rload load 0 150
+Rbulk load b 0.09
+Cbulk b 0 22u
+Rfast load f 0.025
+Llead f pad 4n
+Cfast pad 0 100n
+.end

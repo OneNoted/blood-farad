@@ -17,6 +17,7 @@ fn usage() -> str {
     text.push("\nfarad sensitivity FILE SPEC SIGNAL [--at HZ] [--ref SIGNAL] [--json]")
     text.push("\nfarad phasor FILE FREQUENCY SIGNAL... [--json|--csv]")
     text.push("\nfarad ac FILE FIRST LAST POINTS [--linear] [--ref SIGNAL] [--unwrap] [--delay] SIGNAL... [--json|--csv]")
+    text.push("\nfarad impedance FILE FIRST LAST POINTS PORT [--inject PORT] [--linear] [--json|--csv]")
     text.push("\nfarad band FILE FIRST LAST POINTS SIGNAL [--ref SIGNAL] [--drop DB] [--json]")
     text.push("\nfarad tran FILE STEP STOP [--from TIME] [--max-step TIME] [--method be|trap] [--fixed|--tol RATE] [--edges] SIGNAL... [--json|--csv]")
     text.push("\nfarad measure FILE STEP STOP SIGNAL... [tran options] [--json]")
@@ -45,6 +46,7 @@ fn command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if args[0] == "sensitivity" { return sensitivity_command(args)? }
     if args[0] == "phasor" { return phasor_command(args)? }
     if args[0] == "ac" { return ac_command(args)? }
+    if args[0] == "impedance" { return impedance_command(args)? }
     if args[0] == "band" { return band_command(args)? }
     if args[0] == "tran" { return tran_command(args)? }
     if args[0] == "measure" { return measure_command(args)? }

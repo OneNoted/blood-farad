@@ -30,30 +30,41 @@ def generated(rng):
 
 def check_sweep(deck, signals, ref=None):
     references = signals if ref is None else [f"{s}/{ref}" for s in signals]
-    expected = spice(deck, "ac dec 6 10 100000", references)
+    terminal_pair = ["v(a)", "v(b)"] if "v(a,b)" in references else []
+    expected = spice(deck, "ac dec 6 10 100000", references + terminal_pair)
     options = [] if ref is None else ["--ref", ref]
     observed = analyze("ac", deck, "10", "100k", "25", *options, *signals)
     assert len(expected) == len(observed["rows"]) == 25
     for row, sample in zip(observed["rows"], expected, strict=True):
         assert len(row) == 1 + 3 * len(signals)
-        assert len(sample) == 1 + 2 * len(signals)
+        assert len(sample) == 1 + 2 * (len(signals) + len(terminal_pair))
         close(row[0], sample[0], "axis")
         for i, label in enumerate(references):
             value = complex(*sample[1 + 2 * i:3 + 2 * i])
             mag, db, degrees = row[1 + 3 * i:4 + 3 * i]
-            close(mag, abs(value), label + " magnitude")
-            close(db, 20 * math.log10(abs(value)), label + " dB", absolute=2e-7)
+            rounding = 0.0
+            if label == "v(a,b)":
+                terminals = [complex(*sample[-4:-2]), complex(*sample[-2:])]
+                rounding = 16 * math.ulp(max(map(abs, terminals)))
+            relative_floor = rounding / abs(value)
+            error = abs(cmath.rect(mag, math.radians(degrees)) - value)
+            close(error, 0, label + " complex error", absolute=2e-8 * abs(value) + rounding + 1e-14)
+            close(mag, abs(value), label + " magnitude", absolute=rounding + 1e-14)
+            close(db, 20 * math.log10(abs(value)), label + " dB", absolute=2e-7 + 9 * relative_floor)
             phase_error = math.remainder(degrees - math.degrees(cmath.phase(value)), 360)
-            close(phase_error, 0, label + " phase", absolute=2e-6)
+            close(phase_error, 0, label + " phase", absolute=2e-6 + math.degrees(relative_floor))
     return len(expected) * len(signals)
 
 
 def check_delay(deck, signal, reference, hz):
-    step = hz * 1e-5
-    rows = spice(deck, f"ac lin 3 {hz - step:.14g} {hz + step:.14g}", [signal + "/" + reference])
-    early = complex(*rows[0][1:])
-    late = complex(*rows[-1][1:])
-    expected = -cmath.phase(late / early) / (math.tau * (rows[-1][0] - rows[0][0]))
+    step = hz * 4e-4
+    rows = spice(deck, f"ac lin 7 {hz - 3 * step:.14g} {hz + 3 * step:.14g}", [signal + "/" + reference])
+    estimates = []
+    for span in (1, 2, 3):
+        early, late = rows[3 - span], rows[3 + span]
+        relative = complex(*late[1:]) / complex(*early[1:])
+        estimates.append(-cmath.phase(relative) / (math.tau * (late[0] - early[0])))
+    expected = (15 * estimates[0] - 6 * estimates[1] + estimates[2]) / 10
     result = analyze("ac", deck, str(hz), str(hz * 2), "2", signal, "--ref", reference, "--delay")
     close(result["rows"][0][4], expected, "group delay", rel=3e-6, absolute=2e-12)
 

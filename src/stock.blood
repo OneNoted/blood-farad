@@ -1,0 +1,86 @@
+namespace farad
+
+const MAX_STOCK: u64 = 96
+
+struct Stock {
+    target: Parameter
+    fraction: f64
+    values: Vec<f64> = []
+}
+
+fn stock_fraction(raw: str) -> f64 fails { Invalid } {
+    if !raw.ends_with("%") { fail Invalid { why: "expected a stock tolerance such as 1% or 0% for exact values" } }
+    let percent = quantity(raw[0..raw.len() - 1], "")?
+    if percent < 0.0 || percent >= 100.0 { fail Invalid { why: "stock tolerance must be at least 0% and less than 100%" } }
+    percent / 100.0
+}
+
+fn same_stock(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-14 * a.max(b)
+}
+
+fn add_stock_value(mut bin: Stock, value: f64) fails { Invalid } {
+    if bin.values.len() >= MAX_STOCK { fail Invalid { why: "choose at most $MAX_STOCK values per part" } }
+    check_value(bin.target, value)?
+    if bin.fraction > 0.0 {
+        let radius = value * bin.fraction
+        if value - radius == value || value + radius == value { fail Invalid { why: "stock tolerance is below numerical resolution" } }
+        check_value(bin.target, value - radius)?
+        check_value(bin.target, value + radius)?
+    }
+    let k = bin.values.len()
+    for previous in bin.values {
+        if same_stock(value, previous) { fail Invalid { why: "duplicate stock value ${engineering(value, bin.target.column.unit)}" } }
+    }
+    bin.values.push(value)
+    while k != 0 && bin.values[k - 1] > value {
+        bin.values[k] = bin.values[k - 1]
+        k -= 1
+    }
+    bin.values[k] = value
+}
+
+fn preferred_values(mut bin: Stock, series: str, low: f64, high: f64) fails { Invalid } {
+    let step: u64 = match series {
+        "e6" => 4,
+        "e12" => 2,
+        "e24" => 1,
+        _ => fail Invalid { why: "expected E6, E12, E24 or list" },
+    }
+    if low > high { fail Invalid { why: "stock minimum exceeds maximum" } }
+    if low < 1e-300 || high > 1e300 { fail Invalid { why: "preferred values require bounds within 1e-300 through 1e300" } }
+    let mantissas: Vec<f64> = [10.0, 11.0, 12.0, 13.0, 15.0, 16.0, 18.0, 20.0, 22.0, 24.0, 27.0, 30.0,
+                               33.0, 36.0, 39.0, 43.0, 47.0, 51.0, 56.0, 62.0, 68.0, 75.0, 82.0, 91.0]
+    let exponent = low.log10().floor() - 1.0
+    let last = high.log10().floor() + 1.0
+    while exponent <= last {
+        let scale = 10.0.pow(exponent - 1.0)
+        let i: u64 = 0
+        while i < mantissas.len() {
+            let value = mantissas[i] * scale
+            if same_stock(value, low) { value = low }
+            if same_stock(value, high) { value = high }
+            if value >= low && value <= high { add_stock_value(mut bin, value)? }
+            i += step
+        }
+        exponent += 1.0
+    }
+    if bin.values.len() == 0 { fail Invalid { why: "no preferred value in range, widen the bounds or use list" } }
+}
+
+fn stock_options(c: Circuit, words: Vec<str>) -> Stock fails { Invalid } {
+    if words.len() < 5 { fail Invalid { why: "expected stock PART TOLERANCE SERIES MIN MAX or stock PART TOLERANCE list VALUES..." } }
+    let target = parameter(c, words[1])?
+    if target.kind != .Resistor && target.kind != .Capacitor && target.kind != .Inductor {
+        fail Invalid { why: "stock requires a resistor, capacitor or inductor" }
+    }
+    let bin = Stock { target, fraction: stock_fraction(words[2])? }
+    let series = words[3].to_lowercase()
+    if series == "list" {
+        for i in 4..words.len() { add_stock_value(mut bin, parameter_value(target, words[i])?)? }
+    } else {
+        if words.len() != 6 { fail Invalid { why: "expected a preferred series and two bounds" } }
+        preferred_values(mut bin, series, parameter_value(target, words[4])?, parameter_value(target, words[5])?)?
+    }
+    bin
+}

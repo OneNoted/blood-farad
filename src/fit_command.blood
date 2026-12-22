@@ -1,0 +1,40 @@
+namespace farad
+
+fn fit_text(result: FitReport) -> str {
+    let final = result.final
+    let text = "${final.readings.title}\n"
+    text.push(if result.weighted { "Weighted least squares" } else { "Least squares" })
+    text.push("  ${result.iterations} accepted steps, ${result.evaluations} curve evaluations")
+    let assignments = ""
+    for item in result.estimates {
+        let name = item.parameter.name
+        let unit = item.parameter.unit
+        text.push("\n$name  ${table_cell(item.nominal, unit, false)} -> ${table_cell(item.fitted, unit, false)}")
+        if item.bound is .Some(limit) { text.push("  at $limit bound") }
+        if item.standard_error is .Some(se) { text.push("  local standard error ${table_cell(se, unit, false)}") }
+        assignments.push(" $name=${std.json.encode(item.fitted)}")
+    }
+    if result.correlation is .Some(value) { text.push("\nLocal correlation  ${table_cell(value, "", false)}") }
+    text.push("\nInitial RMS  ${table_cell(result.initial.rms, final.signal.unit, false)}")
+    text.push("\n${error_text(final.stats, final.signal, final.readings.columns[0])}")
+    text.push("\ncompare Fitted |$assignments")
+    text
+}
+
+fn fit_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+    let words: Vec<str> = []
+    let json = false
+    if args.len() < 6 { fail Invalid { why: "expected fit FILE MEASUREMENTS.csv PART MIN MAX [PART MIN MAX] [--json]" } }
+    for i in 3..args.len() {
+        let word = args[i]
+        if word == "--json" && !json { json = true }
+        else if word.starts_with("--") { fail Invalid { why: "unexpected or repeated option '$word'" } }
+        else { words.push(word) }
+    }
+    let c = read_circuit(args[1])?
+    let data = read_measurements(c, args[2])?
+    let problem = fit_problem(c, data, words)?
+    let result = fit_report(problem, calibrate(problem)?)?
+    if json { return std.json.encode(result) }
+    fit_text(result)
+}

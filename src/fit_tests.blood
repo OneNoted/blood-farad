@@ -1,0 +1,59 @@
+namespace farad
+
+test "estimate filter capacitance without assuming the resistor is also known from gain" {
+    let c = read_circuit("examples/lowpass.cir")?
+    let data = read_measurements(c, "examples/lowpass.csv")?
+    let p = fit_problem(c, data, ["C1", "40n", "200n"])?
+    let report = fit_report(p, calibrate(p)?)?
+    let cap = report.estimates[0]
+    assert (cap.fitted - 107e-9).abs() < 0.2e-9
+    assert (cap.standard_error ?? 0.0) > 0.0 && cap.bound is .None
+    assert (report.final.stats.standardized_rms ?? 2.0) < 1.0
+    assert report.final.stats.rms < report.initial.rms / 10.0 && report.weighted
+    assert parameter(c, "C1")?.nominal == cap.nominal && report.correlation is .None
+    let both = fit_problem(c, data, ["C1", "80n", "120n", "R1", "900", "1100"])?
+    assert (try calibrate(both)) is .Err
+}
+
+test "identify both bridge loading and offset with a weighted fit" {
+    let c = read_circuit("examples/bridge.cir")?
+    let data = read_measurements(c, "examples/bridge.csv")?
+    let p = fit_problem(c, data, ["Rmeter", "50k", "150k", "Rbias", "9k", "11k"])?
+    let report = fit_report(p, calibrate(p)?)?
+    assert (report.estimates[0].fitted - 93500.0).abs() < 150.0
+    assert (report.estimates[1].fitted - 10060.0).abs() < 2.0
+    assert report.final.stats.rms < 0.0001 && report.initial.rms > 0.004
+    assert report.correlation is .Some { .. } && report.estimates[1].standard_error is .Some { .. }
+    assert fit_text(report).contains("compare Fitted | rmeter=")
+}
+
+test "report an active limit without extrapolating local parameter errors beyond it" {
+    let c = read_circuit("examples/lowpass.cir")?
+    let data = read_measurements(c, "examples/lowpass.csv")?
+    let p = fit_problem(c, data, ["C1", "95n", "102n"])?
+    let report = fit_report(p, calibrate(p)?)?
+    let cap = report.estimates[0]
+    assert cap.fitted == cap.high && (cap.bound ?? "") == "upper"
+    assert cap.standard_error is .None && report.final.stats.rms < report.initial.rms
+}
+
+test "known measurement uncertainty sets the standard error even for an exact match" {
+    let c = parse_circuit("Vin in 0 1\nVoffset bias 0 0\nR1 in bias 2")?
+    let data = parse_measurements(c, "Vin [V],i(r1) [A],sigma [A]\n1,0.5,0.1\n2,1,0.1")?
+    let p = fit_problem(c, data, ["Voffset", "-1", "1"])?
+    let report = fit_report(p, calibrate(p)?)?
+    assert report.iterations == 0 && report.evaluations == 1
+    assert near(report.estimates[0].standard_error ?? 0.0, 0.2 / 2.0.sqrt(), 1e-13)
+}
+
+test "unweighted fitting uses residual degrees of freedom" {
+    let c = parse_circuit("Vin in 0 1\nVoffset bias 0 0\nR1 in bias 2")?
+    let data = parse_measurements(c, "Vin [V],i(r1) [A]\n1,0.1\n2,0.8")?
+    let p = fit_problem(c, data, ["Voffset", "-1", "1"])?
+    let report = fit_report(p, calibrate(p)?)?
+    assert near(report.estimates[0].fitted, 0.6, 1e-8)
+    assert near(report.estimates[0].standard_error ?? 0.0, 0.2, 1e-8)
+    let one = parse_measurements(c, "Vin [V],i(r1) [A]\n1,0.1")?
+    let single = fit_problem(c, one, ["Voffset", "-1", "1"])?
+    assert fit_report(single, calibrate(single)?)?.estimates[0].standard_error is .None
+}

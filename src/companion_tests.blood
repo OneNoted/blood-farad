@@ -1,0 +1,56 @@
+namespace farad
+
+test "RC charging uses the previous capacitor current for trapezoidal integration" {
+    let c = parse_circuit("Vin a 0 DC 3 PWL(0 0 1m 1)\nR1 a b 1k\nC1 b 0 1u")?
+    let model = time_model(c)
+    let cache = StepCache {}
+    let zero = initial_state(model)?
+    assert zero.x[0] == 0.0 && zero.x[1] == 0.0
+    assert operating_point(c)?.nodes[1].volts == 3.0
+    let first = advance(model, mut cache, zero, 0.001, .Euler)?
+    assert near(first.x[1], 0.5, 1e-14) && near(first.charging[2], 0.0005, 1e-14)
+    let second = advance(model, mut cache, first, 0.002, .Trapezoid)?
+    assert near(second.x[1], 5.0 / 6.0, 1e-14)
+    assert near(second.charging[2], 1.0 / 6000.0, 1e-14)
+    let probes = select_probes(c, ["v(a,b)", "i(c1)", "p(c1)", "p(vin)", "p(r1)"], 0)?.probes
+    let row = time_row(c, second, probes)?
+    assert near(row[1], 1.0 / 6.0, 1e-14) && near(row[2], second.charging[2], 1e-14)
+    assert near(row[3] + row[4] + row[5], 0.0, 1e-14)
+}
+
+test "series RL flux follows the same time constant and signed power law" {
+    let c = parse_circuit("Vin a 0 PWL(0 0 1m 1)\nR1 a b 10\nL1 b 0 10m")?
+    let model = time_model(c)
+    let cache = StepCache {}
+    let first = advance(model, mut cache, initial_state(model)?, 0.001, .Euler)?
+    let second = advance(model, mut cache, first, 0.002, .Trapezoid)?
+    assert near(time_reading(c, first, probe(c, "i(l1)")?)?, 0.05, 1e-14)
+    assert near(time_reading(c, second, probe(c, "i(l1)")?)?, 1.0 / 12.0, 1e-14)
+    assert near(second.x[1], 1.0 / 6.0, 1e-14)
+}
+
+test "repeated steps reuse factors while a forced ramp gives constant capacitor current" {
+    let c = parse_circuit("Vx p 0 PWL(0 0 1 1)\nC1 p 0 2u")?
+    let model = time_model(c)
+    let cache = StepCache {}
+    let state = initial_state(model)?
+    for i in 1..101 {
+        let rule = if i == 1 { Rule.Euler } else { Rule.Trapezoid }
+        state = advance(model, mut cache, state, i.to_f64() / 100.0, rule)?
+        assert near(state.charging[1], 2e-6, 1e-16)
+        assert near(state.x[1], -2e-6, 1e-16)
+    }
+    assert cache.builds == 2 && state.time == 1.0
+    assert (try advance(model, mut cache, state, 1.0, .Euler)) is .Err
+}
+
+test "time-varying current source probes follow the excitation and initial errors name DC" {
+    let c = parse_circuit("I1 0 x PWL(0 0 2 4m)\nR1 x 0 1k")?
+    let model = time_model(c)
+    let cache = StepCache {}
+    let state = advance(model, mut cache, initial_state(model)?, 0.5, .Euler)?
+    assert near(time_reading(c, state, probe(c, "i(i1)")?)?, 0.001, 1e-14)
+    assert near(time_reading(c, state, probe(c, "p(i1)")?)?, -0.001, 1e-14)
+    let invalid = time_model(parse_circuit("C1 x 0 1n")?)
+    assert (try initial_state(invalid)) is .Err
+}

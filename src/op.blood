@@ -8,6 +8,7 @@ struct Operating {
     nodes: Vec<NodeResult> = []
     parts: Vec<PartResult> = []
     residual: f64
+    newton_steps: u64 = 0
     max_kcl_amps: f64 = 0.0
     balance_watts: f64 = 0.0
 }
@@ -16,6 +17,7 @@ fn dc_amps(c: Circuit, part: Part, x: Vec<f64>) -> f64 {
     match part.kind {
         .Resistor => difference(x, part.port) / part.value,
         .Capacitor => 0.0,
+        .Diode => junction_current(part.junction, difference(x, part.port)),
         .Current => part.value,
         .Vccs => difference(x, part.control) * part.value,
         .Cccs => x[c.nodes.len() - 2 + part.sensor] * part.value,
@@ -24,7 +26,7 @@ fn dc_amps(c: Circuit, part: Part, x: Vec<f64>) -> f64 {
 }
 
 fn measurements(c: Circuit, result: Solution) -> Operating fails { Invalid } {
-    let point = Operating { title: c.title, residual: result.residual }
+    let point = Operating { title: c.title, residual: result.residual, newton_steps: result.iterations }
     let kcl: Vec<f64> = Vec.filled(c.nodes.len(), 0.0)
     for i in 0..c.nodes.len() {
         point.nodes.push(NodeResult { name: c.nodes[i], volts: voltage(result.x, i) })
@@ -49,6 +51,7 @@ fn measurements(c: Circuit, result: Solution) -> Operating fails { Invalid } {
 
 fn dc_solution(c: Circuit) -> Solution fails { Invalid } {
     let system = dc_system(c)
+    if c.devices.len() > 0 { return newton(c, system, Vec.filled(variable_count(c), 0.0))? }
     solve(dc_factor(c, system.g)?, system.rhs)?
 }
 
@@ -58,6 +61,7 @@ fn operating_point(c: Circuit) -> Operating fails { Invalid } {
 
 fn op_text(point: Operating) -> str {
     let output = if point.title == "" { "" } else { "${point.title}\n" }
+    if point.newton_steps > 0 { output.push("Newton steps  ${point.newton_steps}\n") }
     output.push("Node voltages")
     for node in point.nodes { output.push("\n  ${node.name}  ${engineering(node.volts, "V")}") }
     output.push("\nBranch drop, current and absorbed power")

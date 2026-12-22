@@ -23,6 +23,7 @@ struct Equivalent {
 }
 
 fn equivalent(c: Circuit, port: Port, load: Option<f64>) -> Equivalent fails { Invalid } {
+    if c.devices.len() != 0 { fail Invalid { why: "linear port analysis requires a circuit without junctions" } }
     let system = dc_system(c)
     let f = dc_factor(c, system.g)?
     let bias = solve(f, system.rhs)?

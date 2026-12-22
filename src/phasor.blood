@@ -14,6 +14,7 @@ struct Harmonic {
 }
 
 fn frequency_model(c: Circuit) -> FrequencyModel fails { Invalid } {
+    if c.devices.len() != 0 { fail Invalid { why: "AC analysis needs a linearized junction model" } }
     let n = variable_count(c)
     let real: Vec<f64> = Vec.filled(n, 0.0)
     let imag: Vec<f64> = Vec.filled(n, 0.0)

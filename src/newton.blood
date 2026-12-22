@@ -1,0 +1,79 @@
+namespace farad
+
+const NEWTON_LIMIT: u64 = 100
+
+fn add_model(mut c: Circuit, line: str) fails { Invalid } {
+    let spec = model_spec(line)?
+    if c.models.get_view(spec.name) is .Some { .. } { fail Invalid { why: "duplicate model '${spec.name}'" } }
+    if c.models.len() >= MAX_PARTS { fail Invalid { why: "too many device models" } }
+    let diode = diode_model(spec)?
+    c.models.insert(spec.name, diode)
+}
+
+fn resolve_models(mut c: Circuit) fails { Invalid } {
+    for index in c.devices {
+        let part = c.parts[index]
+        let model = c.models.get(part.model_name) ?? fail Invalid {
+            why: "line ${part.line} (${part.name}): unknown diode model '${part.model_name}'",
+        }
+        c.parts[index].junction = model
+    }
+}
+
+fn junction_voltages(c: Circuit, x: Vec<f64>) -> Vec<f64> {
+    let bias: Vec<f64> = []
+    for index in c.devices { bias.push(difference(x, c.parts[index].port)) }
+    bias
+}
+
+fn stamped_tangent(c: Circuit, base: System, bias: Vec<f64>) -> System fails { Invalid } {
+    let tangent = base.clone()
+    for i in 0..c.devices.len() {
+        let part = c.parts[c.devices[i]]
+        let line = try { junction_line(part.junction, bias[i])? } catch {
+            Invalid { why } => fail Invalid { why: "${part.name}: $why" },
+        }
+        conductance(mut tangent.g, part.port, part.port, line.slope)
+        current(mut tangent.rhs, part.port, line.intercept)
+    }
+    tangent
+}
+
+fn junction_settled(model: Junction, guess: f64, next: f64) -> bool fails { Invalid } {
+    if (next - guess).abs() > 1e-10 * (1.0 + next.abs()) { return false }
+    let line = junction_line(model, guess)?
+    let predicted = line.amps + line.slope * (next - guess)
+    let actual = junction_current(model, next)
+    actual.is_finite() && (actual - predicted).abs() <= 1e-15 + 1e-10 * actual.abs()
+}
+
+fn newton(c: Circuit, base: System, initial: Vec<f64>) -> Solution fails { Invalid } {
+    let bias = junction_voltages(c, initial)
+    let labels = variable_names(c)
+    let stalled = c.parts[c.devices[0]].name
+    for step in 1..(NEWTON_LIMIT + 1) {
+        let linear = stamped_tangent(c, base, bias)?
+        let result = try { solve(factor(linear.g, labels)?, linear.rhs)? } catch {
+            Invalid { why } => {
+                let hint = topology_hint(c)
+                if hint != "" { fail Invalid { why: "$hint ($why)" } }
+                fail Invalid { why: "Newton step $step near $stalled: $why, check bias and DC returns" }
+            },
+        }
+        let converged = true
+        for i in 0..c.devices.len() {
+            let part = c.parts[c.devices[i]]
+            let next = difference(result.x, part.port)
+            if !junction_settled(part.junction, bias[i], next)? {
+                stalled = part.name
+                converged = false
+            }
+            bias[i] = limited_voltage(part.junction, bias[i], next)
+        }
+        if converged {
+            result.iterations = step
+            return result
+        }
+    }
+    fail Invalid { why: "Newton iteration did not converge after $NEWTON_LIMIT steps near $stalled, check source levels and current paths" }
+}

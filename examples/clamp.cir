@@ -1,0 +1,8 @@
+.title Bidirectional clamp for a small input signal
+Vdrive in 0 DC 1.2 AC 1
+Rin in out 2.2k
+Dpos out 0 junction
+Dneg 0 out junction
+Rload out 0 47k
+.model junction D(IS=2p N=1.1)
+.end

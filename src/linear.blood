@@ -20,6 +20,7 @@ struct Factor {
 struct Solution {
     x: Vec<f64>
     residual: f64
+    iterations: u64 = 0
 }
 
 fn equilibrate(matrix: Matrix, labels: Vec<str>) -> Factor fails { Invalid } {

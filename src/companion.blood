@@ -57,6 +57,7 @@ fn source_level(part: Part, time: f64) -> f64 fails { Invalid } {
 }
 
 fn initial_state(model: TimeModel) -> TimeState fails { Invalid } {
+    if model.circuit.devices.len() != 0 { fail Invalid { why: "time integration requires a junction solve at each step" } }
     let c = model.circuit.clone()
     for i in model.timed { c.parts[i].value = source_level(c.parts[i], 0.0)? }
     let initial = try { dc_solution(c)? } catch {

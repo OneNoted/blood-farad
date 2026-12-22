@@ -1,0 +1,6 @@
+.title Current-limited indicator with a simplified junction
+Vin rail 0 DC 3.3
+Rlimit rail led 330
+Dlight led 0 indicator
+.model indicator D(IS=2e-20 N=1.8)
+.end

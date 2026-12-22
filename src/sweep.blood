@@ -48,7 +48,9 @@ fn dc_sweep(c: Circuit, index: u64, values: Vec<f64>, probes: Vec<Probe>) -> Tab
     let table = signal_table(c, probes, .Some(axis))
     let work = c.clone()
     let plan: Option<SourcePlan> = .None
-    if part.kind == .Voltage || part.kind == .Current { plan = .Some(source_plan(c, index)?) }
+    if c.devices.len() == 0 && (part.kind == .Voltage || part.kind == .Current) {
+        plan = .Some(source_plan(c, index)?)
+    }
     for value in values {
         work.parts[index].value = value
         let row: Vec<f64> = [value]
@@ -70,6 +72,7 @@ fn dc_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     let c = read_circuit(args[1])?
     let index = lookup_part(c, args[2])?
     let kind = c.parts[index].kind
+    if kind == .Diode { fail Invalid { why: "sweep a bias source or resistor instead of a diode model" } }
     if kind == .Inductor || kind == .Capacitor {
         fail Invalid { why: "inductance and capacitance do not affect a DC operating point" }
     }

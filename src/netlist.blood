@@ -4,7 +4,7 @@ const MAX_VARIABLES: u64 = 128
 const MAX_PARTS: u64 = 512
 
 @derive(Copy, Eq)
-enum Kind { Resistor, Capacitor, Inductor, Voltage, Current, Vcvs, Vccs, Cccs, Ccvs }
+enum Kind { Diode, Resistor, Capacitor, Inductor, Voltage, Current, Vcvs, Vccs, Cccs, Ccvs }
 
 @derive(Copy, Eq)
 struct Port { p: u64, n: u64 }
@@ -21,6 +21,8 @@ struct Part {
     sensor: u64 = 0
     ac: Phasor = Phasor {}
     wave: Option<Wave> = .None
+    model_name: str = ""
+    junction: Junction = Junction {}
 }
 
 struct Circuit {
@@ -30,6 +32,8 @@ struct Circuit {
     node_ids: Map<str, u64> = Map.new()
     part_ids: Map<str, u64> = Map.new()
     branches: u64 = 0
+    models: Map<str, Junction> = Map.new()
+    devices: Vec<u64> = []
 }
 
 fn variable_count(c: Circuit) -> u64 { c.nodes.len() - 1 + c.branches }
@@ -70,6 +74,7 @@ fn connect(mut c: Circuit, first: str, second: str) -> Port fails { Invalid } {
 
 fn element_kind(name: str) -> Kind fails { Invalid } {
     match name.byte(0) {
+        'd' => .Diode,
         'r' => .Resistor,
         'c' => .Capacitor,
         'l' => .Inductor,
@@ -84,6 +89,10 @@ fn element_kind(name: str) -> Kind fails { Invalid } {
 }
 
 fn dc_value(words: Vec<str>, kind: Kind) -> f64 fails { Invalid } {
+    if kind == .Diode {
+        if words.len() != 4 { fail Invalid { why: "expected Dname anode cathode model" } }
+        return 0.0
+    }
     if kind == .Resistor {
         if words.len() != 4 { fail Invalid { why: "expected Rname positive negative resistance" } }
         return resistance(words[3])?
@@ -116,6 +125,10 @@ fn add_element(mut c: Circuit, words: Vec<str>, line: u64) fails { Invalid } {
     let part = Part { name: name.clone(), line, kind, port, value: drive.dc, ac: drive.ac, wave: drive.wave }
     if kind == .Vcvs || kind == .Vccs {
         part.control = connect(mut c, words[3], words[4])?
+    }
+    if kind == .Diode {
+        part.model_name = identifier(words[3])?
+        c.devices.push(c.parts.len())
     }
     if kind == .Cccs || kind == .Ccvs { part.sensor_name = identifier(words[3])? }
     if kind == .Voltage || kind == .Inductor || kind == .Vcvs || kind == .Ccvs {
@@ -168,6 +181,10 @@ fn parse_circuit(text: str) -> Circuit fails { Invalid } {
         let head = words[0].to_lowercase()
         if head == ".title" && words.len() > 1 && c.title == "" && c.parts.len() == 0 && !op {
             c.title = line[words[0].len()..line.len()].trim()
+        } else if head == ".model" {
+            try { add_model(mut c, line)? } catch {
+                Invalid { why } => fail Invalid { why: "line $number (.model): $why" },
+            }
         } else if head == ".op" && words.len() == 1 && !op {
             op = true
         } else if head == ".end" && words.len() == 1 {
@@ -183,6 +200,7 @@ fn parse_circuit(text: str) -> Circuit fails { Invalid } {
     if c.parts.len() == 0 { fail Invalid { why: "no elements in netlist" } }
     if c.node_ids.get_view("0") is .None { fail Invalid { why: "missing ground, connect a terminal to 0 or GND" } }
     link_sensors(mut c)?
+    resolve_models(mut c)?
     c
 }
 

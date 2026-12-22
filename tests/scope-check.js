@@ -23,8 +23,8 @@
   window.addEventListener("error", event => result.errors.push(event.message));
   try {
     const data = JSON.parse(get("data").textContent);
-    expect(document.title === data.title && data.studies.length === 12,"session");
-    expect(get("picker").length === 12 && all("#studies button svg path").length === 12,"studies");
+    expect(document.title === data.title && data.studies.length === 14,"session");
+    expect(get("picker").length === 14 && all("#studies button svg path").length === 14,"studies");
     expect(!all("script[src],link,iframe,object").length,"external resources");
     const rows = () => all("#readings tbody tr");
     for (const [i,study] of data.studies.entries()) {
@@ -32,6 +32,8 @@
       expect(get("study-title").textContent === study.title && get("note").textContent === study.note,study.key);
       expect(get("studies").children[i].getAttribute("aria-current") === "true",study.key + " current");
       expect(get("picker").value === String(i),study.key + " picker");
+      const selected = get("studies").children[i].getBoundingClientRect();
+      expect(selected.bottom <= innerHeight + 1 && selected.top >= -1,study.key + " visible in navigation");
       const views = new Set(study.runs[0].channels.map(c => c.view + "/" + c.signal.unit));
       expect(all("#views button").length === views.size + Number(Boolean(study.measured)),study.key + " views");
       for (const button of all("#views button")) {
@@ -143,6 +145,20 @@
     const errorCSV = (await captures.get("filterfit.csv").text()).trim().split(/\r?\n/);
     expect(errorCSV.length === 12 && errorCSV[0].includes("sigma") && !errorCSV[0].includes("100 nF"),"uncertainty export");
     expect(errorCSV[6] === [1640,measurements.residuals[1].errors[5],.001].join(","),"residual export");
+
+    choose(12);
+    expect(get("read-sources").hidden && all("#views button")[0].textContent === "Magnitude","impedance default");
+    choose(13);
+    expect(!get("read-sources").hidden && all("#views button").length === 5,"noise controls");
+    click("read-sources");
+    expect(rows().length === 3 && rows()[0].cells[0].textContent === "rfthermal","source ranking");
+    expect(rows()[0].cells[1].textContent.includes("µV") && all(".noise-share").length === 9,"source budget");
+    all("#legend button")[1].click();
+    expect(all(".noise-share").length === 6 && !get("readings").tHead.textContent.includes("47 kΩ"),"visible budgets");
+    click("read-cursors");
+    all("#views button").at(-1).click();
+    expect(rows()[0].cells[2].textContent.includes("pA"),"current-referred integral");
+    expect(document.documentElement.scrollWidth <= innerWidth,"budget overflow");
   } catch (error) {
     result.errors.push(error.message + " " + error.stack);
   }

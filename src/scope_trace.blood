@@ -17,6 +17,7 @@ struct ScopeRun {
     log: bool = false
     x: Vec<f64> = []
     channels: Vec<ScopeChannel> = []
+    noise: Vec<NoiseShare> = []
 }
 
 fn scope_size(count: u64, channels: u64, remaining: u64) fails { Invalid } {
@@ -80,6 +81,7 @@ fn scope_run(c: Circuit, args: Vec<str>, variant: Comparison, remaining: u64) ->
         if word == "--csv" || word == "--json" { fail Invalid { why: "omit output format flags inside a study" } }
     }
     if args[0] == "ac" { return bode_run(c, args, variant, remaining)? }
+    if args[0] == "impedance" || args[0] == "noise" { return port_run(c, args, variant, remaining)? }
     if args[0] == "spectrum" { return spectrum_run(c, args, variant, remaining)? }
     if args[0] == "tran" {
         if args.len() < 5 { fail Invalid { why: "expected tran STEP STOP SIGNAL..." } }

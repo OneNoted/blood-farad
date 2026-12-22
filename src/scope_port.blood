@@ -1,0 +1,38 @@
+namespace farad
+
+fn port_channels(mut run: ScopeRun, table: Bode, modes: Vec<str>, labels: Vec<str>) {
+    for k in 1..table.columns.len() {
+        let signal = Column { name: labels[k - 1], unit: table.columns[k].unit }
+        let channel = ScopeChannel { signal, view: modes[k - 1] }
+        for row in table.rows { channel.values.push(row[k]) }
+        run.channels.push(move channel)
+    }
+}
+
+fn port_run(c: Circuit, args: Vec<str>, variant: Comparison, remaining: u64) -> ScopeRun fails { Invalid } {
+    let request = port_request(c, args)?
+    let run = ScopeRun {
+        label: variant.label, changes: variant.changes, axis: Column { name: "frequency", unit: "Hz" },
+        x: request.hz, log: request.log,
+    }
+    if args[0] == "impedance" {
+        scope_size(request.hz.len(), 4, remaining)?
+        let z = impedance_name(request)
+        let table = impedance_curve(c, request)?
+        port_channels(mut run, table, ["resistance", "reactance", "impedance", "phase"], [z, z, z, z])
+    } else {
+        let output = request.output.column.name
+        let labels = [output, output]
+        if request.input is .Some(drive) {
+            labels.push("$output/${drive.name}")
+            labels.push(drive.name)
+            labels.push(drive.name)
+        }
+        scope_size(request.hz.len(), labels.len(), remaining)?
+        let report = noise_band(c, request.hz, request.output, request.input)?
+        let modes = ["output_density", "output_rms", "gain", "input_density", "input_rms"]
+        port_channels(mut run, report.spectrum, modes, labels)
+        run.noise = report.sources
+    }
+    run
+}

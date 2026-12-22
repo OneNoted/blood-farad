@@ -4,12 +4,12 @@
   const $ = id => document.getElementById(id);
   const lab = JSON.parse($("data").textContent);
   const {engineering: fmt, clamp, at, nearest, lowerBound, el} = Plot;
-  const modeName = {tran:"Transient", ac:"Frequency response", dc:"DC sweep", vary:"AC variation", spectrum:"Spectrum"};
+  const modeName = {tran:"Transient", ac:"Frequency response", dc:"DC sweep", vary:"AC variation", spectrum:"Spectrum", impedance:"Port impedance", noise:"Noise"};
   const palette = ["#55ebc7","#ffb65c","#c3a2ff","#71c9ff","#ff8c8f","#e7e787","#c4dbe6","#f596cb"];
   const seriesColors = index => palette[index] || `hsl(${(index * 137.5) % 360} 80% 75%)`;
   const state = {
     index: 0, views: [], view: 0, hidden: new Set(), cursors: [], range: [], domain: [],
-    active: 0, snap: false, stats: false, gesture: null, graph: null, focus: null,
+    active: 0, snap: false, readout: "cursors", gesture: null, graph: null,
   };
   const study = () => lab.studies[state.index];
   const base = () => study().runs[0];
@@ -41,7 +41,11 @@
     const label = {V:"Voltage", A:"Current", W:"Power", S:"Conductance", ohm:"Resistance"}[signal.unit];
     if (view === "value") return label || "Gain";
     if (view === "magnitude") return signal.unit ? "Magnitude" : "Gain";
-    return {db:"Decibels", delay:"Group delay", phase:"Phase", peak:"Peak amplitude"}[view];
+    return {
+      db:"Decibels", delay:"Group delay", phase:"Phase", peak:"Peak amplitude",
+      impedance:"Magnitude", resistance:"Resistance", reactance:"Reactance", gain:"Gain",
+      output_density:"Output density", output_rms:"Output RMS", input_density:"Input density", input_rms:"Input RMS",
+    }[view];
   }
 
   function summary(values, xs) {
@@ -90,6 +94,7 @@
       groups.get(key).columns.push(j);
     }
     const views = Array.from(groups.values());
+    if (item.kind === "impedance") views.unshift(views.splice(2,1)[0]);
     const names = views.map(v => v.name);
     const reverse = item.runs[0].x[0] > item.runs[0].x.at(-1);
     const sorted = a => reverse ? a.slice().reverse() : a;
@@ -97,7 +102,7 @@
       if (names.filter(n => n === panel.name).length > 1) panel.name += " · " + (Plot.unitName(panel.unit) || "ratio");
       for (const j of panel.columns) {
         const first = item.runs[0].channels[j];
-        const same = item.runs.length > 1 && item.runs.every(r =>
+        const same = item.kind !== "noise" && item.runs.length > 1 && item.runs.every(r =>
           r.x.length === item.runs[0].x.length && r.x.every((x,k) =>
             x === item.runs[0].x[k] && r.channels[j].values[k] === first.values[k]));
         for (const [i,run] of item.runs.entries()) {
@@ -154,8 +159,13 @@
     $("csv").addEventListener("click", saveCSV);
     $("svg").addEventListener("click", savePlot);
     $("raw").addEventListener("click", () => save(JSON.stringify(lab),"application/json","session.json"));
-    $("read-cursors").addEventListener("click", () => showStats(false));
-    $("read-stats").addEventListener("click", () => showStats(true));
+    for (const mode of ["cursors","stats","sources"]) {
+      $("read-" + mode).addEventListener("click", () => {
+        state.readout = mode;
+        renderTable();
+        remember();
+      });
+    }
     $("snap").addEventListener("change", () => {
       state.snap = $("snap").checked;
       setPositions(state.cursors);
@@ -203,7 +213,9 @@
     state.view = clamp(parseInt(params.get("view"),10) || 0, 0, state.views.length-1);
     state.hidden = new Set();
     state.active = 0;
-    state.stats = params.has("stats");
+    const showSources = study().kind === "noise" && base().noise.length > 0;
+    $("read-sources").hidden = !showSources;
+    state.readout = params.has("sources") && showSources ? "sources" : params.has("stats") ? "stats" : "cursors";
     state.snap = params.has("snap");
     const xs = base().x;
     state.domain = [Math.min(xs[0],xs.at(-1)),Math.max(xs[0],xs.at(-1))];
@@ -223,7 +235,12 @@
       if (!visible().length) state.hidden.clear();
     }
     $("picker").value = String(index);
-    [...$("studies").children].forEach((b,i) => b.setAttribute("aria-current",String(i === index)));
+    const studies = $("studies");
+    [...studies.children].forEach((b,i) => b.setAttribute("aria-current",String(i === index)));
+    const region = studies.getBoundingClientRect();
+    const active = studies.children[index].getBoundingClientRect();
+    if (active.bottom > region.bottom) studies.scrollTop += active.bottom - region.bottom;
+    if (active.top < region.top) studies.scrollTop -= region.top - active.top;
     $("study-title").textContent = study().title;
     $("kind").textContent = modeName[study().kind];
     $("note").textContent = study().note;
@@ -254,7 +271,7 @@
     const p = new URLSearchParams();
     if (state.view) p.set("view", state.view);
     if (state.snap) p.set("snap","1");
-    if (state.stats) p.set("stats","1");
+    if (state.readout !== "cursors") p.set(state.readout,"1");
     if (state.hidden.size) p.set("hide", [...state.hidden].join(","));
     if (!study().viewport.every((v,i) => v === state.range[i])) {
       p.set("lo", state.range[0]); p.set("hi", state.range[1]);
@@ -357,9 +374,51 @@
     remember();
   }
 
-  function showStats(on) { state.stats = on; renderTable(); remember(); }
+  function renderSources() {
+    $("measurement-note").textContent = "Output RMS · share of full-band variance";
+    const header = node("tr"), body = node("tbody");
+    header.append(node("th","Source"));
+    const traces = visible();
+    const entries = new Map();
+    for (const trace of traces) {
+      const run = study().runs[trace.run];
+      const th = node("th");
+      th.append(swatch(trace),document.createTextNode(run.label));
+      header.append(th);
+      for (const source of run.noise) {
+        const key = source.name + "/" + source.mechanism;
+        if (!entries.has(key)) entries.set(key,{name:source.name, type:source.mechanism, max:0, cases:[]});
+        const entry = entries.get(key);
+        entry.max = Math.max(entry.max,source.variance_share);
+        entry.cases.push(source);
+      }
+    }
+    for (const entry of [...entries.values()].sort((a,b) => b.max-a.max)) {
+      const tr = node("tr"), name = node("th",entry.name,"noise-source");
+      name.scope = "row";
+      name.append(node("small",entry.type));
+      tr.append(name);
+      for (const source of entry.cases) {
+        const td = node("td",undefined,"noise-share");
+        const percent = 100 * source.variance_share;
+        td.style.setProperty("--portion",percent + "%");
+        td.title = fmt(source.amps_per_root_hz,"A/√Hz");
+        const label = percent > 0 && percent < 0.001 ? "<0.001%" : fmt(percent,"",5) + "%";
+        td.append(node("strong",fmt(source.output_rms,"V")),node("small",label));
+        tr.append(td);
+      }
+      body.append(tr);
+    }
+    $("readings").tHead.replaceChildren(header);
+    $("readings").tBodies[0].replaceWith(body);
+  }
 
   function renderTable() {
+    for (const mode of ["cursors","stats","sources"]) {
+      $("read-" + mode).setAttribute("aria-pressed",String(state.readout === mode));
+    }
+    if (state.readout === "sources") { renderSources(); return; }
+    const statistics = state.readout === "stats";
     const [a,b] = state.cursors;
     const unit = view().unit;
     const time = study().kind === "tran";
@@ -368,11 +427,9 @@
     const first = errors ? "Model − measured" : study().runs.length === 1 ? "Signal" : view().columns.length === 1 ? view().title : "Case";
     const statsHeads = errors ? [first,"Bias","RMS","Max |error|","Position","RMS / σ"]
       : time ? [first,"Low","High","Mean","RMS","AC RMS","Integral"] : [first,"Low","Position","High","Position"];
-    const heads = state.stats ? statsHeads : [first,"A","B","Δ (B − A)"];
-    $("read-stats").setAttribute("aria-pressed",String(state.stats));
-    $("read-cursors").setAttribute("aria-pressed",String(!state.stats));
+    const heads = statistics ? statsHeads : [first,"A","B","Δ (B − A)"];
     const measured = study().measured?.sigma.length ? "Recorded grid · ±1σ" : "Recorded grid";
-    $("measurement-note").textContent = state.stats ? "Full record" : view().samples ? measured : snapped() ? "Sampled values" : "Interpolated values";
+    $("measurement-note").textContent = statistics ? "Full record" : view().samples ? measured : snapped() ? "Sampled values" : "Interpolated values";
     const header = node("tr");
     for (const name of heads) header.append(node("th",name));
     const body = node("tbody");
@@ -383,7 +440,7 @@
       tr.append(name);
       const stats = trace.stats, s = trace.summary;
       let cells;
-      if (state.stats) {
+      if (statistics) {
         cells = errors ? [value(stats.bias),value(stats.rms),value(stats.max_abs),axisValue(stats.worst_at),fmt(stats.standardized_rms,"")]
           : time ? [value(stats.minimum),value(stats.maximum),value(stats.mean),value(stats.rms),value(stats.ac_rms),fmt(stats.integral,stats.integral_unit)]
           : [value(s.min),axisValue(s.lowAt),value(s.max),axisValue(s.highAt)];
@@ -544,7 +601,6 @@
     else if (key === "[" || key === "]") {
       const index = (state.index + (key === "]" ? 1 : -1) + lab.studies.length) % lab.studies.length;
       selectStudy(index);
-      $("studies").children[index].scrollIntoView({block:"nearest"});
     } else if (key === "?") $("help-dialog").showModal();
     else if (key === "arrowleft" || key === "arrowright") {
       const xs = xValues(), active = state.active, old = state.cursors[active];

@@ -47,7 +47,10 @@ def check_runs(session):
                 assert errors["errors"] == [r[3] for r in reference] and errors["stats"] == check["stats"]
                 assert measured["sigma"] == [r[4] for r in reference if len(r) == 6]
                 cells += 2 * len(reference)
-            if command == "spectrum":
+            if command == "noise":
+                rows = run["spectrum"]["rows"]
+                assert case["noise"] == run["sources"]
+            elif command == "spectrum":
                 rows = [[b["frequency_hz"], b["peak"], b["db"], b["phase_deg"]]
                         for b in run["spectrum"]["bins"]]
             else:

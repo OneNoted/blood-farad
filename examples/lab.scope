@@ -106,3 +106,21 @@ measured Synthetic | lowpass.csv
 base 100 nF
 compare Fitted | C1=107.017883n
 cursors 1640 3100
+
+study bypass Rail impedance
+circuit bypass.cir
+note The supply lead and bulk bypass capacitor resonate around 20 kHz. Compare a short lead with the longer path, then check the high-frequency dip from the small ceramic capacitor.
+impedance 100 30Meg 401 v(load)
+base 1.5 µH
+compare Short · 300 nH | Lwire=300n
+compare Long · 4.7 µH | Lwire=4.7u
+cursors 20k 8Meg
+
+study receiver Receiver noise
+circuit receiver.cir
+note Feedback resistance trades gain for current resolution. The source table ranks contributions to the output variance over the full 10 Hz to 20 kHz interval.
+noise 10 20k 241 v(out) --input Isense
+base 100 kΩ
+compare 47 kΩ | Rf=47k
+compare 220 kΩ | Rf=220k
+cursors 1k 20k

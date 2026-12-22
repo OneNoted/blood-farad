@@ -101,7 +101,8 @@ fn add_study_line(mut entry: Experiment, head: str, body: str, line: str) fails 
             if variant.label == item.label { fail Invalid { why: "repeated label '${variant.label}'" } }
         }
         entry.comparisons.push(move variant)
-    } else if head == "tran" || head == "ac" || head == "dc" || head == "vary" || head == "spectrum" {
+    } else if head == "tran" || head == "ac" || head == "dc" || head == "vary" || head == "spectrum" ||
+              head == "noise" || head == "impedance" {
         if entry.analysis != "" { fail Invalid { why: "choose one analysis per study" } }
         if body == "" { fail Invalid { why: "missing arguments for $head" } }
         entry.analysis = line

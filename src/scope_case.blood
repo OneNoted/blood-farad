@@ -36,8 +36,7 @@ fn case_circuit(base: Circuit, args: Vec<str>, variant: Comparison) -> Circuit f
             fail Invalid { why: "a time waveform overrides '${change.key}', change a SIN source with [peak]" }
         }
         if args[0] == "dc" { require_dc_effect(target)? }
-        if (args[0] == "ac" || args[0] == "vary") && c.devices.len() == 0 &&
-           (part.kind == .Voltage || part.kind == .Current) {
+        if !time && args[0] != "dc" && c.devices.len() == 0 && (part.kind == .Voltage || part.kind == .Current) {
             fail Invalid { why: "DC bias has no effect on a linear AC response" }
         }
         let value = try { parameter_value(target, change.raw)? } catch {

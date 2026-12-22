@@ -4,7 +4,7 @@ test "a scope session preserves Unicode labels and uses circuit-relative analysi
     let text = std.sys.Fs.read_text("examples/lab.scope") ?? fail Invalid { why: "missing session" }
     let session = parse_session(text)?
     let first = session.experiments[0]
-    assert session.experiments.len() == 12 && first.key == "damping"
+    assert session.experiments.len() == 14 && first.key == "damping"
     assert first.comparisons[0].label == "85 Ω" && first.comparisons[1].changes[0].key == "rcoil"
     assert first.cursors[1] == "2.692m"
     assert analysis_args(first) == ["tran", "ring.cir", "4u", "3m", "v(out)", "i(lcoil)", "--tol", "1e-5"]

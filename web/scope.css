@@ -88,7 +88,11 @@ summary .down { width: 14px }
 .layout { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: calc(100dvh - 62px) }
 aside { padding: 23px 12px 14px; background: var(--mist); border-right: 1px solid var(--rule); display: flex; flex-direction: column; min-width: 0 }
 .nav-title { margin: 0 12px 12px; font-size: 11px; text-transform: uppercase; letter-spacing: .13em; color: var(--secondary); font-weight: 660 }
-#studies { display: grid; gap: 2px }
+#studies { display: grid; gap: 2px; overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain }
+@media screen and (min-width: 921px) {
+  .masthead { position: sticky; top: 0; z-index: 3; background: var(--paper) }
+  aside { position: sticky; top: 62px; height: calc(100dvh - 62px) }
+}
 .study {
   width: 100%; min-width: 0; min-height: 59px; padding: 9px 11px; text-align: left; gap: 8px;
   display: grid; grid-template-columns: minmax(0, 1fr) 49px;
@@ -183,12 +187,16 @@ main { width: 100%; max-width: 1600px; min-width: 0; margin: 0 auto; padding: 25
 #reset { color: #cddee4; border-color: transparent }
 #reset svg { width: 16px; height: 16px }
 .readouts { margin-top: 18px }
-.readout-bar { margin-bottom: 10px; gap: 10px }
+.readout-bar { margin-bottom: 10px; gap: 10px; flex-wrap: wrap }
+.noise-share { background: linear-gradient(to right,#dbf1e9 var(--portion),transparent var(--portion)) left bottom / 100% 4px no-repeat }
+.noise-share strong { font-weight: 600 }
+.noise-share small, .noise-source small { display: block; color: var(--secondary); font-size: 11px }
 #measurement-note { color: var(--secondary); font-size: 12px; text-align: right }
 .numbers { overflow: auto; border-top: 1px solid var(--rule) }
 table { width: 100%; border-collapse: collapse; text-align: right; white-space: nowrap; font-size: 12.5px; font-variant-numeric: tabular-nums }
 td, th { padding: 9px 12px; border-bottom: 1px solid var(--rule); line-height: 1.5 }
 th { font-weight: 580; color: var(--secondary) }
+thead .swatch { margin: 0 7px 3px 0 }
 thead th { font-size: 11.5px; background: #f2f5f3 }
 th:first-child { text-align: left }
 tbody th { color: var(--ink); max-width: 300px; white-space: normal; overflow-wrap: anywhere }

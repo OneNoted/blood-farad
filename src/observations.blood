@@ -1,0 +1,130 @@
+namespace farad
+
+const BENCH_SAMPLES: u64 = 4096
+
+struct Measurements {
+    axis: Column
+    swept: Option<Parameter> = .None
+    signal: Probe
+    reference: Option<Probe> = .None
+    column: Column
+    weighted: bool
+    x: Vec<f64> = []
+    y: Vec<f64> = []
+    sigma: Vec<f64> = []
+}
+
+fn bench_fields(line: str) -> Vec<str> fails { Invalid } {
+    let fields: Vec<str> = []
+    let i: u64 = 0
+    while i < line.len() {
+        if fields.len() == 3 { fail Invalid { why: "expected two or three CSV fields" } }
+        while i < line.len() && (line.byte(i) == ' ' || line.byte(i) == '\t') { i += 1 }
+        if i == line.len() { fail Invalid { why: "missing CSV field" } }
+        let quoted = line.byte(i) == '"'
+        if quoted { i += 1 }
+        let start = i
+        while i < line.len() && line.byte(i) != '"' && (quoted || line.byte(i) != ',') { i += 1 }
+        let field = line[start..i].trim()
+        if field == "" { fail Invalid { why: "empty CSV field" } }
+        fields.push(field)
+        if quoted {
+            if i == line.len() { fail Invalid { why: "unterminated quoted field" } }
+            i += 1
+            while i < line.len() && (line.byte(i) == ' ' || line.byte(i) == '\t') { i += 1 }
+        }
+        if i == line.len() { break }
+        if line.byte(i) != ',' { fail Invalid { why: "expected a comma or end of record" } }
+        i += 1
+        if i == line.len() { fail Invalid { why: "trailing empty CSV field" } }
+    }
+    fields
+}
+
+fn bench_header(c: Circuit, line: str) -> Measurements fails { Invalid } {
+    let fields = bench_fields(line)?
+    if fields.len() < 2 { fail Invalid { why: "expected axis, signal and optional sigma headers" } }
+    let ac = fields[0].to_lowercase() == "frequency [hz]"
+    let axis = Column { name: "frequency", unit: "Hz" }
+    let swept: Option<Parameter> = .None
+    if !ac {
+        let target = parameter(c, fields[0].split_whitespace()[0])?
+        require_dc_effect(target)?
+        axis = target.column
+        if fields[0].to_lowercase() != column_label(axis).to_lowercase() {
+            fail Invalid { why: "expected axis '${column_label(axis)}'" }
+        }
+        swept = .Some(target)
+    }
+    let words = fields[1].split_whitespace()
+    let term = words[0].to_lowercase()
+    let reference: Option<Probe> = .None
+    if ac {
+        if term.len() <= 5 || !term.starts_with("mag(") || !term.ends_with(")") {
+            fail Invalid { why: "frequency requires an AC magnitude such as mag(v(out)/v(in))" }
+        }
+        let parts = term[4..term.len() - 1].split("/")
+        if parts.len() > 2 { fail Invalid { why: "choose only one reference signal" } }
+        if parts.len() == 2 { reference = .Some(probe(c, parts[1])?) }
+        term = parts[0]
+    }
+    let signal = probe(c, term)?
+    let column = if ac { magnitude_column(signal, reference)? } else { signal.column }
+    if fields[1].to_lowercase() != column_label(column).to_lowercase() {
+        fail Invalid { why: "expected signal '${column_label(column)}'" }
+    }
+    let sigma = column_label(Column { name: "sigma", unit: column.unit })
+    if fields.len() == 3 && fields[2].to_lowercase() != sigma.to_lowercase() {
+        fail Invalid { why: "expected uncertainty column '$sigma'" }
+    }
+    Measurements { axis, swept, signal, reference, column, weighted: fields.len() == 3 }
+}
+
+fn append_measurement(mut data: Measurements, line: str) fails { Invalid } {
+    let fields = bench_fields(line)?
+    let count: u64 = if data.weighted { 3 } else { 2 }
+    if fields.len() != count { fail Invalid { why: "expected $count columns as in the header" } }
+    let n = data.x.len()
+    if n >= BENCH_SAMPLES { fail Invalid { why: "at most $BENCH_SAMPLES measurements" } }
+    let x = quantity(fields[0], data.axis.unit)?
+    if data.swept is .Some(target) { check_value(target, x)? }
+    else if x <= 0.0 { fail Invalid { why: "frequency must be positive" } }
+    if n > 0 {
+        let last = data.x[n - 1]
+        if x == last || (n > 1 && (x > last) != (last > data.x[n - 2])) {
+            fail Invalid { why: "measurement positions must strictly increase or strictly decrease" }
+        }
+    }
+    let y = quantity(fields[1], data.column.unit)?
+    if data.swept is .None && y < 0.0 { fail Invalid { why: "AC magnitude cannot be negative" } }
+    if data.weighted {
+        let sigma = quantity(fields[2], data.column.unit)?
+        if sigma <= 0.0 { fail Invalid { why: "measurement uncertainty must be positive" } }
+        data.sigma.push(sigma)
+    }
+    data.x.push(x)
+    data.y.push(y)
+}
+
+fn parse_measurements(c: Circuit, text: str) -> Measurements fails { Invalid } {
+    if text.len() > 524288 { fail Invalid { why: "measurements exceed 512 KiB" } }
+    let lines = text.split("\n")
+    if lines.len() < 2 { fail Invalid { why: "expected a CSV header followed by measurements" } }
+    let data = try { bench_header(c, lines[0].trim())? } catch {
+        Invalid { why } => fail Invalid { why: "line 1: $why" },
+    }
+    for i in 1..lines.len() {
+        let line = lines[i].trim()
+        if line == "" { continue }
+        try { append_measurement(mut data, line)? } catch {
+            Invalid { why } => fail Invalid { why: "line ${i + 1}: $why" },
+        }
+    }
+    if data.x.len() == 0 { fail Invalid { why: "no measurements" } }
+    data
+}
+
+fn read_measurements(c: Circuit, path: str) -> Measurements needs { std.sys.Fs } fails { Invalid } {
+    let text = std.sys.Fs.read_text(path) ?? fail Invalid { why: "cannot read measurements '$path' as UTF-8" }
+    try { parse_measurements(c, text)? } catch { Invalid { why } => fail Invalid { why: "$path: $why" } }
+}

@@ -24,11 +24,15 @@ fn measurement_column(at: Conditions, signal: Probe) -> Column fails { Invalid }
         if at.reference is .Some { .. } { fail Invalid { why: "--ref requires --at HZ" } }
         return signal.column
     }
+    magnitude_column(signal, at.reference)?
+}
+
+fn magnitude_column(signal: Probe, reference: Option<Probe>) -> Column fails { Invalid } {
     if signal.kind == .Watts { fail Invalid { why: "use a voltage or current for AC magnitude" } }
-    if at.reference is .Some(base) {
+    if reference is .Some(base) {
         if base.kind == .Watts { fail Invalid { why: "a reference must be a voltage or current" } }
     }
-    let col = response_name(signal, at.reference)
+    let col = response_name(signal, reference)
     Column { name: "mag(${col.name})", unit: col.unit }
 }
 

@@ -1,0 +1,37 @@
+namespace farad
+
+test "load quoted differential measurements with uncertainties on a descending grid" {
+    let c = read_circuit("examples/bridge.cir")?
+    let text = "\"Rprobe [ohm]\", \"v(sense,ref) [V]\", sigma [V]\r\n12k,135.8mV,1m\r\n10k,0.0,\"500uV\"\r\n"
+    let data = parse_measurements(c, text)?
+    assert data.axis.name == "rprobe" && data.signal.column.name == "v(sense,ref)"
+    assert data.swept is .Some { .. } && data.reference is .None
+    assert data.x == [12000.0, 10000.0] && data.weighted
+    assert near(data.y[0], 0.1358, 1e-14) && near(data.sigma[1], 0.0005, 1e-14)
+}
+
+test "accept frequency responses with voltage ratios or transimpedance" {
+    let c = read_circuit("examples/lowpass.cir")?
+    let gain = parse_measurements(c, "\"frequency [Hz]\",\"mag(v(out)/v(in))\"\n100,0.998\n1kHz,0.847")?
+    assert gain.column.unit == "" && gain.reference is .Some { .. }
+    assert gain.x == [100.0, 1000.0] && gain.swept is .None && !gain.weighted
+    let impedance = parse_measurements(c, "frequency [Hz],mag(v(out)/i(c1)) [ohm],sigma [ohm]\n1k,1592,2")?
+    assert impedance.column.unit == "ohm" && impedance.sigma == [2.0]
+}
+
+test "measurement binding rejects ambiguous units, missing values, drift and duplicates" {
+    let c = read_circuit("examples/lowpass.cir")?
+    for entry in [
+        "", "x,y", "\n ,\"\"\n1,0", "R1 [V],v(out) [V]\n1,2", "C1 [F],v(out) [V]\n1,0",
+        "R1 [ohm],v(out) [A]\n1,2", "R1 [ohm],v(out) [V],sigma [W]\n1,2,3",
+        "frequency [Hz],v(out) [V]\n5,0", "frequency [Hz],mag(v(out)/i(c1)/v(in))\n1,0",
+        "frequency [Hz],mag(v(out)) [V]\n0,2", "frequency [Hz],mag(v(out)) [V]\n1,-1",
+        "frequency [Hz],mag(p(r1)) [W]\n1,1", "R1 [ohm],v(out) [V]\n-1,2",
+        "\"R1 [ohm],v(out) [V]\n1,2", "R1 [ohm],v(out) [V],sigma [V]\n1,2,0",
+    ] { assert (try parse_measurements(c, entry)) is .Err }
+    let head = "R1 [ohm],v(out) [V]\n1k,1\n2k,2\n"
+    for row in ["3k", "3k,", ",1", "3k,\"bad", "3k,\"1\"x", "2k,3", "100,5", "4k,2,1", "3k,NaN", "2,3,4,5"] {
+        let reason = try { parse_measurements(c, "$head$row")?; "" } catch { Invalid { why } => why }
+        assert reason.starts_with("line 4:")
+    }
+}

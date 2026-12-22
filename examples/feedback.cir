@@ -1,0 +1,8 @@
+.title Non-inverting amplifier with finite open-loop gain
+Vin signal 0 200m
+Eamp driver 0 signal fb 100k
+Rout driver out 50
+Rfeedback out fb 9k
+Rg fb 0 1k
+Rload out 0 10k
+.end

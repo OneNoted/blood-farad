@@ -15,8 +15,10 @@ struct Operating {
 fn dc_amps(c: Circuit, part: Part, x: Vec<f64>) -> f64 {
     match part.kind {
         .Resistor => difference(x, part.port) / part.value,
-        .Voltage => x[branch_id(c, part) - 1],
         .Current => part.value,
+        .Vccs => difference(x, part.control) * part.value,
+        .Cccs => x[c.nodes.len() - 2 + part.sensor] * part.value,
+        _ => x[branch_id(c, part) - 1],
     }
 }
 

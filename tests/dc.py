@@ -19,6 +19,14 @@ def generate(rng):
         edges.append(f"I{i} {a} {b} {rng.uniform(-1e-4, 1e-4):.9g}")
     for i, node in enumerate(rng.sample(nodes[2:], rng.randint(0, 3))):
         edges.append(f"Vfloat{i} {node} hi {rng.uniform(-1, 1):.9g}")
+    a, b = rng.sample(nodes, 2)
+    edges.extend([
+        f"E1 ea 0 {a} {b} {rng.uniform(-5, 5):.9g}",
+        f"G1 ga 0 {b} {a} {rng.uniform(-0.002, 0.002):.9g}",
+        f"F1 fa 0 Vs {rng.uniform(-3, 3):.9g}",
+        f"H1 ha 0 Vs {rng.uniform(-20, 20):.9g}",
+        "Rear ea ga 4700", "Rgout ga 0 2200", "Rfout fa 0 330", "Rhout ha 0 2200",
+    ])
     rng.shuffle(edges)
     return "\n".join(edges)
 
@@ -63,6 +71,8 @@ def main():
     count = branches = 0
     bridge = Path(ROOT, "examples/bridge.cir").read_text().splitlines()
     circuits = ["\n".join(s for s in bridge if not s.startswith("."))]
+    feedback = Path(ROOT, "examples/feedback.cir").read_text().splitlines()
+    circuits.append("\n".join(s for s in feedback if not s.startswith(".")))
     circuits.extend(generate(rng) for _ in range(args.cases))
     for i, deck in enumerate(circuits):
         try:

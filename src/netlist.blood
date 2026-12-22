@@ -4,7 +4,7 @@ const MAX_VARIABLES: u64 = 128
 const MAX_PARTS: u64 = 512
 
 @derive(Copy, Eq)
-enum Kind { Resistor, Voltage, Current }
+enum Kind { Resistor, Voltage, Current, Vcvs, Vccs, Cccs, Ccvs }
 
 @derive(Copy, Eq)
 struct Port { p: u64, n: u64 }
@@ -16,6 +16,9 @@ struct Part {
     port: Port
     value: f64
     branch: u64 = 0
+    control: Port = Port { p: 0, n: 0 }
+    sensor_name: str = ""
+    sensor: u64 = 0
 }
 
 struct Circuit {
@@ -68,7 +71,11 @@ fn element_kind(name: str) -> Kind fails { Invalid } {
         'r' => .Resistor,
         'v' => .Voltage,
         'i' => .Current,
-        _ => fail Invalid { why: "unsupported element '$name', expected R, V or I" },
+        'e' => .Vcvs,
+        'g' => .Vccs,
+        'f' => .Cccs,
+        'h' => .Ccvs,
+        _ => fail Invalid { why: "unsupported element '$name'" },
     }
 }
 
@@ -76,6 +83,14 @@ fn dc_value(words: Vec<str>, kind: Kind) -> f64 fails { Invalid } {
     if kind == .Resistor {
         if words.len() != 4 { fail Invalid { why: "expected Rname positive negative resistance" } }
         return resistance(words[3])?
+    }
+    if kind == .Vcvs || kind == .Vccs {
+        if words.len() != 6 { fail Invalid { why: "expected name p n control_p control_n gain" } }
+        return quantity(words[5], if kind == .Vccs { "S" } else { "" })?
+    }
+    if kind == .Cccs || kind == .Ccvs {
+        if words.len() != 5 { fail Invalid { why: "expected name p n sensing_source gain" } }
+        return quantity(words[4], if kind == .Ccvs { "ohm" } else { "" })?
     }
     if words.len() != 4 && !(words.len() == 5 && words[3].to_lowercase() == "dc") {
         fail Invalid { why: "expected source positive negative [DC] value" }
@@ -94,7 +109,11 @@ fn add_element(mut c: Circuit, words: Vec<str>, line: u64) fails { Invalid } {
     let value = dc_value(words, kind)?
     let port = connect(mut c, words[1], words[2])?
     let part = Part { name: name.clone(), line, kind, port, value }
-    if kind == .Voltage {
+    if kind == .Vcvs || kind == .Vccs {
+        part.control = connect(mut c, words[3], words[4])?
+    }
+    if kind == .Cccs || kind == .Ccvs { part.sensor_name = identifier(words[3])? }
+    if kind == .Voltage || kind == .Vcvs || kind == .Ccvs {
         c.branches += 1
         part.branch = c.branches
     }
@@ -103,6 +122,20 @@ fn add_element(mut c: Circuit, words: Vec<str>, line: u64) fails { Invalid } {
     }
     c.part_ids.insert(move name, c.parts.len())
     c.parts.push(move part)
+}
+
+fn link_sensors(mut c: Circuit) fails { Invalid } {
+    for k in 0..c.parts.len() {
+        let part = c.parts[k]
+        if part.sensor_name == "" { continue }
+        let name = part.sensor_name
+        let prefix = "line ${part.line} (${part.name})"
+        let target = c.part_ids.get(name) ?? fail Invalid { why: "$prefix: unknown sensing source '$name'" }
+        if c.parts[target].kind != .Voltage {
+            fail Invalid { why: "$prefix: '$name' must be an independent voltage source" }
+        }
+        c.parts[k].sensor = c.parts[target].branch
+    }
 }
 
 fn content(raw: str) -> str {
@@ -144,6 +177,7 @@ fn parse_circuit(text: str) -> Circuit fails { Invalid } {
     }
     if c.parts.len() == 0 { fail Invalid { why: "no elements in netlist" } }
     if c.node_ids.get_view("0") is .None { fail Invalid { why: "missing ground, connect a terminal to 0 or GND" } }
+    link_sensors(mut c)?
     c
 }
 

@@ -22,4 +22,5 @@ run = [
     "python3 tests/dc.py",
     "python3 tests/sweep.py",
     "python3 tests/ac.py",
+    "python3 tests/transient.py",
 ]

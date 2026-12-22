@@ -47,12 +47,15 @@ The title comes first. Each `study KEY TITLE` starts a new group. Keys use the s
 | `note TEXT` | Optional measurement prompt |
 | `base LABEL` | Display name of the unmodified circuit, default Nominal |
 | `compare LABEL \| PART=VALUE ...` | One independent set of changes to the base circuit |
+| `measured LABEL \| FILE.csv` | One optional [measurement file](calibration.md) in a DC or AC study |
 | `range LOW HIGH` | Initial horizontal limits in axis units, including at least two recorded samples |
 | `cursors A B` | Initial positions in the visible range, with optional engineering units |
 
 Each study needs exactly one [DC or AC parameter sweep](sweeps.md), [frequency sweep](frequency.md), [transient](transient.md) or [spectrum](instruments.md). Write the command as `dc`, `vary`, `ac`, `tran` or `spectrum` followed by its usual arguments. Omit the netlist name, shell quoting, `--csv` and `--json`. For example, `ac 40 30k 241 --ref v(input) --unwrap --delay v(out)` produces gain, decibels, phase and group delay. The viewer separates signals with different units.
 
 Comparisons accept [instance parameters](tolerances.md) such as `Qgain[bf]` and `D1[is]`. Use `Vin[peak]=300m` to change the amplitude of a sinusoidal drive for a transient or spectrum. A comparison cannot also change the swept parameter. All cases start from the same unmodified circuit. Changing two parameters together requires two assignments on one line.
+
+A measurement CSV must use the study’s axis, name one of its signals and lie inside the full sweep. It can have a different spacing and direction. The matching view and the additional Residuals view snap to recorded positions. The solver recomputes each model at those positions. Other AC views retain the simulation grid. Diamonds mark samples with optional one-sigma bars. The CSV export includes uncertainty when visible and preserves missing measurements as empty cells.
 
 ## Read and export
 
@@ -66,6 +69,6 @@ Export offers three formats.
 - SVG redraws the plot at 1280 pixels wide with the selected traces, cursor markers and readouts.
 - JSON includes every study, every original sample and all comparison settings, regardless of zoom or visibility. Undefined measurements are `null`. The saved URL fragment carries the view, cursor and zoom state separately.
 
-The session format allows 20 studies, four comparisons per study and eight assignments per comparison. Each run is limited to 8,193 plotted positions and 16 output channels. A complete report can contain 250,000 numbers including horizontal positions. Session files are limited to 64 KiB and each circuit to 128 KiB. Only share a report if its netlists, titles, filenames and comparison values are suitable for the recipient.
+The session format allows 20 studies, four comparisons per study and eight assignments per comparison. Each run is limited to 8,193 plotted positions and 16 output channels. A complete report can contain 250,000 numbers including horizontal positions. Session files are limited to 64 KiB and each circuit to 128 KiB. Only share a report if its netlists, titles, filenames, observations and comparison values are suitable for the recipient.
 
 Run `mise run verify` to compare each bundled trace against separate CLI calculations. With a local Chromium executable installed, run `mise run test-demo` for browser interaction, responsive layout and file export checks. Set `CHROMIUM` to select the executable.

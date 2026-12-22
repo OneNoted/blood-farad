@@ -19,7 +19,7 @@ mise run run -- --help
 mise run demo
 ```
 
-Open `build/farad.html` in a browser. Compare coil damping, filter gain, sensor loading and audio distortion in ten studies. Drag the cursors, switch between signals and save an SVG plot or CSV samples. The [scope guide](docs/scope.md) shows how to build a standalone report from your own circuits. Every trace is a saved simulation.
+Open `build/farad.html` in a browser. Compare coil damping, filter gain, sensor loading and audio distortion in twelve studies. Drag the cursors, switch between signals and save an SVG plot or CSV samples. The [scope guide](docs/scope.md) shows how to build a standalone report from your own circuits. Two calibration studies include synthetic observations with uncertainty and show how closely the simulated models agree with them.
 
 ## Try a measurement
 
@@ -33,6 +33,15 @@ mise run run -- op examples/bridge.cir --json
 ```
 
 The open terminals differ by 150 mV. A source resistance of 10.455 kΩ brings the reading down to 135.802 mV. Find `rmeter` in the operating point to confirm the drop and the 1.358 µA flowing into the meter. Reverse the names `sense` and `ref` to reverse the reading.
+
+## Estimate a component
+
+```sh
+mise run run -- compare examples/lowpass.cir examples/lowpass.csv
+mise run run -- fit examples/lowpass.cir examples/lowpass.csv C1 40n 200n
+```
+
+With a fixed 1 kΩ resistor, the synthetic frequency measurements give a capacitance of 107.018 nF. Use the [calibration guide](docs/calibration.md) to bring your own readings and check which parameters they can identify.
 
 ## Loaded divider
 
@@ -57,10 +66,12 @@ Bare values use SI units. Both `M` and `m` mean milli. Use `Meg` for mega, `u` o
 - [Transistor models and transfer measurements](docs/transistors.md)
 - [Component tolerances, matching and sensitivity](docs/tolerances.md)
 - [RMS, timing, settling, spectra and distortion](docs/instruments.md)
+- [Bench measurements and component fitting](docs/calibration.md)
 - [Offline scope and comparison sessions](docs/scope.md)
 
 ## Releases
 
+- [Measurement calibration in v0.10.0](docs/releases/v0.10.0.md)
 - [Interactive circuit lab in v0.9.0](docs/releases/v0.9.0.md)
 - [Waveform instruments in v0.8.0](docs/releases/v0.8.0.md)
 - [Design variation in v0.7.0](docs/releases/v0.7.0.md)

@@ -1,0 +1,37 @@
+namespace farad
+
+test "permuted equations retain earlier multipliers and support multiple solves" {
+    let a = Matrix { n: 3, a: [0.0, 0.0, 3.0, 1.0, 0.0, 2.0, 0.5, 1.0, 1.0] }
+    let f = factor(a, ["a", "b", "c"])?
+    let s = solve(f, [9.0, 7.0, 5.5])?
+    assert s.x[0] == 1.0 && s.x[1] == 2.0 && s.x[2] == 3.0 && s.residual < 1e-14
+    let t = solve(f, [-6.0, 0.0, 0.0])?
+    assert t.x[0] == 4.0 && t.x[1] == 0.0 && t.x[2] == -2.0
+    assert a.a[0] == 0.0 && a.a[4] == 0.0 && a.a[8] == 1.0
+}
+
+test "equilibration handles coefficients spanning many decades" {
+    let a = Matrix { n: 2, a: [2e20, 1e-10, 1e-10, -1e-40] }
+    let f = factor(a, ["v(in)", "i(v1)"])?
+    let s = solve(f, [3e20, -3e-10])?
+    assert near(s.x[0], 0.0, 1e-14) && near(s.x[1] / 1e30, 3.0, 1e-14)
+    assert s.residual < 1e-14 && scaled_residual(f, [1.0, 0.0], [1.0, 0.0])? > 0.1
+}
+
+test "pinpoint an unconstrained column, an empty row and dependent equations" {
+    let labels = ["v(in)", "v(out)"]
+    for row in [[1.0, 0.0, 1.0, 0.0], [1.0, 1.0, 0.0, 0.0], [1.0, 1.0, 2.0, 2.0], [1.0, 1.0, 1.0, 1.000000000000001]] {
+        let why = try { factor(Matrix { n: 2, a: row }, labels)?; "" } catch { Invalid { why } => why }
+        assert why.contains("v(out)")
+    }
+}
+
+test "reject inconsistent shapes and nonfinite solutions" {
+    let f = factor(Matrix { n: 1, a: [1e-100] }, ["v(x)"])?
+    assert (try factor(zero_matrix(0), [])) is .Err
+    assert (try factor(Matrix { n: 2, a: [1.0] }, ["a", "b"])) is .Err
+    assert (try factor(Matrix { n: 1, a: [std.f64.NAN] }, ["a"])) is .Err
+    assert (try solve(f, [])) is .Err && (try solve(f, [1e250])) is .Err
+    let s = solve(f, [0.0])?
+    assert s.x[0] == 0.0 && s.residual == 0.0
+}

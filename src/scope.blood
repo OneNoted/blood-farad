@@ -1,0 +1,61 @@
+namespace farad
+
+struct Scope {
+    schema: u64 = 1
+    version: str
+    title: str
+    studies: Vec<ScopeStudy> = []
+    runs: u64 = 0
+    values: u64 = 0
+}
+
+fn session_directory(path: str) -> str {
+    let end = path.len()
+    while end != 0 && path.byte(end - 1) != '/' && path.byte(end - 1) != '\\' { end -= 1 }
+    path[0..end]
+}
+
+fn compile_scope(plan: SessionPlan, directory: str) -> Scope needs { std.sys.Fs } fails { Invalid } {
+    let scope = Scope { version: VERSION, title: plan.title }
+    let remaining = SCOPE_VALUES
+    for entry in plan.experiments {
+        let path = "$directory${entry.circuit}"
+        let label = "line ${entry.line}, study '${entry.key}'"
+        let deck = std.sys.Fs.read_text(path) ?? fail Invalid { why: "$label: cannot read '$path' as UTF-8" }
+        let item = try { run_experiment(entry, deck, mut remaining)? } catch {
+            Invalid { why } => fail Invalid { why: "$label (${entry.circuit}): $why" },
+        }
+        scope.runs += item.runs.len()
+        scope.studies.push(move item)
+    }
+    scope.values = SCOPE_VALUES - remaining
+    scope
+}
+
+fn read_scope(path: str) -> Scope needs { std.sys.Fs } fails { Invalid } {
+    let text = std.sys.Fs.read_text(path) ?? fail Invalid { why: "cannot read '$path' as UTF-8" }
+    try { compile_scope(parse_session(text)?, session_directory(path))? } catch {
+        Invalid { why } => fail Invalid { why: "$path: $why" },
+    }
+}
+
+fn scope_summary(scope: Scope) -> str {
+    let studies = if scope.studies.len() == 1 { "study" } else { "studies" }
+    let runs = if scope.runs == 1 { "run" } else { "runs" }
+    let out = "${scope.title}  ${scope.studies.len()} $studies, ${scope.runs} $runs, ${scope.values} plotted values"
+    for item in scope.studies {
+        let first = item.runs[0]
+        let channels = if first.channels.len() == 1 { "channel" } else { "channels" }
+        out.push("\n${item.key}  ${item.kind}  ${item.runs.len()} × ${first.x.len()} points, ${first.channels.len()} $channels")
+    }
+    out
+}
+
+fn scope_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+    if args.len() < 2 || args.len() > 3 || (args.len() == 3 && args[2] != "--json") {
+        fail Invalid { why: "expected scope SESSION [--json]" }
+    }
+    let data = read_scope(args[1])?
+    if args.len() == 3 { return std.json.encode(data) }
+    scope_summary(data)
+}

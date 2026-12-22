@@ -22,6 +22,7 @@ fn usage() -> str {
     text.push("\nfarad step FILE STEP STOP SIGNAL INITIAL TARGET [--band PERCENT] [tran options] [--json]")
     text.push("\nfarad spectrum FILE STEP COUNT SIGNAL [--window rect|hann|blackman-harris] [--remove-dc] [tran options] [--json|--csv]")
     text.push("\nfarad distortion FILE HZ SIGNAL [--cycles N] [--samples N] [--harmonics N] [--drive SOURCE PEAK] [tran options] [--json]")
+    text.push("\nfarad scope SESSION [--json]")
     text.push("\nSignals are 'v(out)', 'v(p,n)', 'i(part)', 'p(part)', 'ic(q1)', 'ib(q1)' or 'ie(q1)'.")
     text.push("\nfarad --version")
     text.push("\nUse engineering prefixes such as 330, 4.7k and 1Meg. M and m both mean milli.")
@@ -47,6 +48,7 @@ fn command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if args[0] == "step" { return step_command(args)? }
     if args[0] == "spectrum" { return spectrum_command(args)? }
     if args[0] == "distortion" { return distortion_command(args)? }
+    if args[0] == "scope" { return scope_command(args)? }
     if args[0] == "op" { return op_command(args)? }
     if args[0] == "divider" { return divider_command(args)? }
     fail Invalid { why: "unknown command '${args[0]}'\n${usage()}" }

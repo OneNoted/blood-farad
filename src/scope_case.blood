@@ -20,7 +20,9 @@ fn case_circuit(base: Circuit, args: Vec<str>, variant: Comparison) -> Circuit f
         if change.key.ends_with("[peak]") {
             if !time { fail Invalid { why: "use [peak] with tran or spectrum" } }
             let name = change.key[0..change.key.len() - 6]
-            set_tone_amplitude(mut c, name, change.raw)?
+            try { set_tone_amplitude(mut c, name, change.raw)? } catch {
+                Invalid { why } => fail Invalid { why: "${change.key}=${change.raw}: $why" },
+            }
             continue
         }
         let target = parameter(c, change.key)?
@@ -36,7 +38,9 @@ fn case_circuit(base: Circuit, args: Vec<str>, variant: Comparison) -> Circuit f
            (part.kind == .Voltage || part.kind == .Current) {
             fail Invalid { why: "DC bias has no effect on a linear AC response" }
         }
-        let value = parameter_value(target, change.raw)?
+        let value = try { parameter_value(target, change.raw)? } catch {
+            Invalid { why } => fail Invalid { why: "${change.key}=${change.raw}: $why" },
+        }
         set_parameter(mut c, target, value)?
     }
     c

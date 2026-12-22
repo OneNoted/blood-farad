@@ -13,6 +13,14 @@ mise run test
 mise run run -- --help
 ```
 
+## Open the interactive lab
+
+```sh
+mise run demo
+```
+
+Open `build/farad.html` in a browser. Compare coil damping, filter gain, sensor loading and audio distortion in ten studies. Drag the cursors, switch between signals and save an SVG plot or CSV samples. The [scope guide](docs/scope.md) shows how to build a standalone report from your own circuits. Every trace is a saved simulation.
+
 ## Try a measurement
 
 The [sensor bridge](examples/thermistor.cir) uses two voltage dividers on a 3.3 V rail. The sensor is represented by its resistance at one temperature. Predict the voltage with a 100 kΩ meter connected, then check it against the [wired circuit](examples/bridge.cir).
@@ -49,6 +57,11 @@ Bare values use SI units. Both `M` and `m` mean milli. Use `Meg` for mega, `u` o
 - [Transistor models and transfer measurements](docs/transistors.md)
 - [Component tolerances, matching and sensitivity](docs/tolerances.md)
 - [RMS, timing, settling, spectra and distortion](docs/instruments.md)
+- [Offline scope and comparison sessions](docs/scope.md)
+
+## Releases
+
+- [Interactive circuit lab in v0.9.0](docs/releases/v0.9.0.md)
 - [Waveform instruments in v0.8.0](docs/releases/v0.8.0.md)
 - [Design variation in v0.7.0](docs/releases/v0.7.0.md)
 - [Amplifier measurements in v0.6.0](docs/releases/v0.6.0.md)

@@ -1,0 +1,50 @@
+namespace farad
+
+test "inclusive grids support either direction and exact endpoints" {
+    let linear = grid(2.0, -2.0, 5, false)?
+    assert linear.len() == 5 && linear[1] == 1.0 && linear[2] == 0.0 && linear[4] == -2.0
+    let log = grid(1.0, 1000.0, 4, true)?
+    assert log[0] == 1.0 && near(log[1], 10.0, 1e-12) && near(log[2], 100.0, 1e-12) && log[3] == 1000.0
+    assert (try grid(-1.0, 1.0, 2, true)) is .Err && (try grid(1.0, 1.0, 5, false)) is .Err
+    assert (try grid(1.0, 1.0000000000000002, 4, false)) is .Err
+    assert (try bounded_count("-1", 2, MAX_POINTS, "count")) is .Err
+}
+
+test "sweeping an independent source updates the selected branch measurements without changing the deck" {
+    let c = parse_circuit("Vdc rail 0 2\nI1 0 tap 1m\nR1 rail tap 1k\nR2 tap 0 1k")?
+    let probes = select_probes(c, ["v(tap)", "i(I1)", "p(I1)", "p(Vdc)"], 0)?.probes
+    for index in 0..2 {
+        let scale = if index == 0 { 3.0 } else { 0.002 }
+        let table = dc_sweep(c, index, grid(-scale, scale, 9, false)?, probes)?
+        for row in table.rows {
+            let direct = c.clone()
+            direct.parts[index].value = row[0]
+            let point = operating_point(direct)?
+            assert near(row[1], point.nodes[2].volts, 1e-14)
+            assert near(row[2], point.parts[1].amps, 1e-14) && near(row[3], point.parts[1].watts, 1e-14)
+            assert near(row[4], point.parts[0].watts, 1e-14)
+        }
+    }
+    assert c.parts[0].value == 2.0 && c.parts[1].value == 0.001
+}
+
+test "rebuilding the matrix tracks sensor resistance and signed gain" {
+    let c = parse_circuit("Vdc rail 0 2\nR1 rail tap 1k\nR2 tap 0 1k\nE1 out 0 tap 0 2")?
+    let probes = select_probes(c, ["v(out)", "i(r2)"], 0)?.probes
+    let sensor = dc_sweep(c, 2, grid(10000.0, 100.0, 3, true)?, probes)?
+    for row in sensor.rows {
+        assert near(row[1], 4.0 * row[0] / (row[0] + 1000.0), 1e-13)
+        assert near(row[2], 2.0 / (row[0] + 1000.0), 1e-14)
+    }
+    let gain = dc_sweep(c, 3, [-1.0, 0.0, 1.0], probes)?
+    for row in gain.rows { assert near(row[1], row[0], 1e-14) }
+    assert (try parameter_value(.Resistor, "-1")) is .Err
+    assert (try parameter_value(.Voltage, "1A")) is .Err
+}
+
+test "a singular intermediate point names the swept setting" {
+    let c = parse_circuit("Eloop x 0 x 0 0\nR1 x 0 1k")?
+    let probes = select_probes(c, ["v(x)"], 0)?.probes
+    let why = try { dc_sweep(c, 0, [0.0, 1.0, 2.0], probes)?; "" } catch { Invalid { why } => why }
+    assert why.contains("eloop=1")
+}

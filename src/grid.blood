@@ -1,0 +1,33 @@
+namespace farad
+
+const MAX_POINTS: u64 = 20001
+
+fn bounded_count(raw: str, low: u64, high: u64, what: str) -> u64 fails { Invalid } {
+    let why = "expected $what from $low through $high, got '$raw'"
+    let number = std.num.parse_u64(raw) ?? fail Invalid { why }
+    if number < low || number > high { fail Invalid { why } }
+    number
+}
+
+fn grid(first: f64, last: f64, count: u64, log: bool) -> Vec<f64> fails { Invalid } {
+    if !first.is_finite() || !last.is_finite() || first == last {
+        fail Invalid { why: "sweep endpoints must be finite and distinct" }
+    }
+    if count < 2 || count > MAX_POINTS { fail Invalid { why: "choose 2 to $MAX_POINTS samples" } }
+    if log && (first <= 0.0 || last <= 0.0) { fail Invalid { why: "logarithmic endpoints must be positive" } }
+    let a = if log { first.ln() } else { first }
+    let b = if log { last.ln() } else { last }
+    let axis: Vec<f64> = [first]
+    for i in 1..count {
+        let t = i.to_f64() / (count - 1).to_f64()
+        let value = a * (1.0 - t) + b * t
+        if log { value = value.exp() }
+        if i + 1 == count { value = last }
+        let previous = axis[i - 1]
+        if !value.is_finite() || (first < last && value <= previous) || (first > last && value >= previous) {
+            fail Invalid { why: "samples indistinguishable at this precision, reduce count or widen the range" }
+        }
+        axis.push(value)
+    }
+    axis
+}

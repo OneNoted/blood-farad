@@ -46,10 +46,13 @@ fn measurements(c: Circuit, result: Solution) -> Operating fails { Invalid } {
     point
 }
 
-fn operating_point(c: Circuit) -> Operating fails { Invalid } {
+fn dc_solution(c: Circuit) -> Solution fails { Invalid } {
     let system = dc_system(c)
-    let f = dc_factor(c, system.g)?
-    measurements(c, solve(f, system.rhs)?)?
+    solve(dc_factor(c, system.g)?, system.rhs)?
+}
+
+fn operating_point(c: Circuit) -> Operating fails { Invalid } {
+    measurements(c, dc_solution(c)?)?
 }
 
 fn op_text(point: Operating) -> str {

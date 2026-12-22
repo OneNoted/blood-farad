@@ -87,8 +87,7 @@ fn probe_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if args.len() < 3 { fail Invalid { why: "expected probe FILE SIGNAL... [--json|--csv]" } }
     let c = read_circuit(args[1])?
     let selection = select_probes(c, args, 2)?
-    let system = dc_system(c)
-    let result = solve(dc_factor(c, system.g)?, system.rhs)?
+    let result = dc_solution(c)?
     let table = signal_table(c, selection.probes, .None)
     let row: Vec<f64> = []
     dc_signals(mut row, c, selection.probes, result.x)?

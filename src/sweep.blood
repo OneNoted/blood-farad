@@ -1,0 +1,77 @@
+namespace farad
+
+fn component_unit(kind: Kind) -> str {
+    match kind {
+        .Resistor => "ohm",
+        .Voltage => "V",
+        .Current => "A",
+        .Vccs => "S",
+        .Ccvs => "ohm",
+        _ => "",
+    }
+}
+
+fn parameter_value(kind: Kind, raw: str) -> f64 fails { Invalid } {
+    if kind == .Resistor { return resistance(raw)? }
+    quantity(raw, component_unit(kind))?
+}
+
+struct SourcePlan {
+    factorization: Factor
+    bias: Vec<f64>
+}
+
+fn source_plan(c: Circuit, index: u64) -> SourcePlan fails { Invalid } {
+    let resting = c.clone()
+    resting.parts[index].value = 0.0
+    let base = dc_system(resting)
+    SourcePlan { factorization: dc_factor(c, base.g)?, bias: base.rhs }
+}
+
+fn sweep_solution(c: Circuit, index: u64, plan: Option<SourcePlan>) -> Solution fails { Invalid } {
+    if plan is .Some(ready) {
+        let source = c.parts[index]
+        let rhs = ready.bias.clone()
+        if source.kind == .Voltage { rhs[branch_id(c, source) - 1] = source.value }
+        else { current(mut rhs, source.port, source.value) }
+        return solve(ready.factorization, rhs)?
+    }
+    dc_solution(c)?
+}
+
+fn dc_sweep(c: Circuit, index: u64, values: Vec<f64>, probes: Vec<Probe>) -> Table fails { Invalid } {
+    let part = c.parts[index]
+    let axis = Column { name: part.name, unit: component_unit(part.kind) }
+    let table = signal_table(c, probes, .Some(axis))
+    let work = c.clone()
+    let plan: Option<SourcePlan> = .None
+    if part.kind == .Voltage || part.kind == .Current { plan = .Some(source_plan(c, index)?) }
+    for value in values {
+        work.parts[index].value = value
+        let row: Vec<f64> = [value]
+        try {
+            let result = sweep_solution(work, index, plan)?
+            dc_signals(mut row, work, probes, result.x)?
+        } catch {
+            Invalid { why } => fail Invalid { why: "${part.name}=$value: $why" },
+        }
+        table.rows.push(move row)
+    }
+    table
+}
+
+fn dc_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+    if args.len() < 7 {
+        fail Invalid { why: "expected dc FILE PART FIRST LAST POINTS [--log] SIGNAL... [--json|--csv]" }
+    }
+    let c = read_circuit(args[1])?
+    let index = lookup_part(c, args[2])?
+    let kind = c.parts[index].kind
+    let first = parameter_value(kind, args[3])?
+    let last = parameter_value(kind, args[4])?
+    let count = bounded_count(args[5], 2, MAX_POINTS, "point count")?
+    let log = args[6] == "--log"
+    let selection = select_probes(c, args, if log { 7u64 } else { 6u64 })?
+    let values = grid(first, last, count, log)?
+    render_table(dc_sweep(c, index, values, selection.probes)?, selection.format)
+}

@@ -23,8 +23,8 @@
   window.addEventListener("error", event => result.errors.push(event.message));
   try {
     const data = JSON.parse(get("data").textContent);
-    expect(document.title === data.title && data.studies.length === 14,"session");
-    expect(get("picker").length === 14 && all("#studies button svg path").length === 14,"studies");
+    expect(document.title === data.title && data.studies.length === 16,"session");
+    expect(get("picker").length === 16 && all("#studies button svg path").length === 16,"studies");
     expect(!all("script[src],link,iframe,object").length,"external resources");
     const rows = () => all("#readings tbody tr");
     for (const [i,study] of data.studies.entries()) {
@@ -159,6 +159,33 @@
     all("#views button").at(-1).click();
     expect(rows()[0].cells[2].textContent.includes("pA"),"current-referred integral");
     expect(document.documentElement.scrollWidth <= innerWidth,"budget overflow");
+
+    choose(14);
+    expect(!get("read-limits").hidden && get("read-sources").hidden,"filter selection controls");
+    click("read-limits");
+    expect(rows().length === 3 && all(".limit-status.miss").length === 0,"exact target statuses");
+    expect(get("measurement-note").textContent === "4 of 35 combinations pass","filter shortlist");
+    expect(get("choice").textContent.includes("47 nF") && rows()[1].cells[4].textContent === "PassLimiting","filter selection");
+    await new Promise(done => setTimeout(done,200));
+    expect(location.hash.includes("limits=1") && location.hash.startsWith("#stocked?"),"limits bookmark " + location.hash);
+    all("#views button")[1].click();
+    all(".limit-name button")[0].click();
+    expect(get("position-a").value === "200 Hz" && get("read-cursors").getAttribute("aria-pressed") === "true","visit target");
+    expect(all("#views button")[0].getAttribute("aria-pressed") === "true" && get("choice").hidden,"restore gain view");
+    click("circuit");
+    expect(get("brief-name").textContent === "lowpass.design" && get("brief-text").textContent.includes("E12"),"inspect brief");
+    get("source-dialog").close();
+    choose(15);
+    click("read-limits");
+    expect(get("measurement-note").textContent === "11 of 99 combinations pass","divider shortlist");
+    expect(!all(".limit-name button").length && rows()[0].cells[1].textContent.includes("1.64918"),"DC targets");
+    const limits = get("readings").parentElement;
+    expect(limits.scrollWidth <= limits.clientWidth && document.documentElement.scrollWidth <= innerWidth,"limits overflow");
+    choose(0);
+    expect(get("read-limits").hidden && get("choice").hidden,"clear selection");
+    click("circuit");
+    expect(get("brief").hidden && !get("brief-text").textContent,"clear design input");
+    get("source-dialog").close();
   } catch (error) {
     result.errors.push(error.message + " " + error.stack);
   }

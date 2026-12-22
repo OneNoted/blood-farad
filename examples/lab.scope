@@ -124,3 +124,19 @@ base 100 kΩ
 compare 47 kΩ | Rf=47k
 compare 220 kΩ | Rf=220k
 cursors 1k 20k
+
+study stocked Filter from stock
+circuit lowpass.cir
+note Select a resistor and capacitor that meet three gain targets. Limits shows the exact checks for the best pair. Compare its nominal curve with the limiting corner at 1 kHz.
+ac 10 100k 401 --ref v(in) --unwrap --delay v(out)
+base Original
+design lowpass.design
+cursors 1k 5k
+
+study reference Loaded reference
+circuit bias.cir
+note The target is 1.65 V with a 100 kΩ readout. Check the chosen pair in Limits, then use the curves to see how a second instrument might change the voltage.
+dc Rinput 50k 500k 181 v(tap) i(rupper)
+base Original
+design bias.design
+cursors 100k 500k

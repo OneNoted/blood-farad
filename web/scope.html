@@ -97,9 +97,11 @@
           <button id="read-cursors" aria-pressed="true">Cursors</button>
           <button id="read-stats" aria-pressed="false">Statistics</button>
           <button id="read-sources" aria-pressed="false" hidden>Sources</button>
+          <button id="read-limits" aria-pressed="false" hidden>Limits</button>
         </div>
         <span id="measurement-note"></span>
       </div>
+      <p id="choice" hidden></p>
       <div class="numbers">
         <table id="readings"><thead></thead><tbody></tbody></table>
       </div>
@@ -117,6 +119,10 @@
     <pre id="analysis"></pre>
     <h3>Case settings</h3>
     <dl id="settings"></dl>
+    <div id="brief" hidden>
+      <h3 id="brief-name"></h3>
+      <pre id="brief-text"></pre>
+    </div>
   </div>
 </dialog>
 <dialog id="help-dialog">
@@ -127,6 +133,8 @@
     <p>Drag a cursor, tap the plot or type a value with units in the A and B fields. The table shows B minus A. Values between samples follow straight lines on the displayed axes. Spectrum cursors select sampled bins. Diamonds indicate recorded positions. Measurement views snap to those positions and show one standard deviation where supplied. Residuals are model minus measurement.</p>
     <h3>Compare</h3>
     <p>Select a trace name to hide or restore it. Double-click to isolate one case. Statistics use the entire record. For noise studies, Sources ranks elements by their share of output variance over the full frequency band. Export saves the visible data, the current plot or the full session.</p>
+    <h3>Check a design</h3>
+    <p>Limits summarizes the selected stock parts at their nominal values and tolerance corners. It always shows the original requirements, even after zooming or hiding traces. Select an underlined frequency to move cursor A to that part of the curve. Between samples the plot interpolates. The table uses exact frequency solves.</p>
     <h3>Navigate</h3>
     <p>Drag across the plot to zoom. Shift-drag to pan. Double-click the plot to fit all samples. On touch screens use the range buttons or drag a cursor.</p>
     <dl class="shortcuts">

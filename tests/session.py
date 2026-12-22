@@ -31,6 +31,14 @@ def check_runs(session):
         deck = (ROOT / "examples" / study["file"]).read_text()
         assert study["source"] == deck
         command, *args = study["analysis"].split()
+        design = study["design"]
+        if design:
+            path = ROOT / "examples" / design["file"]
+            assert design["source"] == path.read_text()
+            report = json.loads(invoke("design", ROOT / "examples" / study["file"], path, "--top", "1", "--json"))
+            assert design["report"] == report
+            selected = study["runs"][design["selected_run"]]
+            assert [float(c["raw"]) for c in selected["changes"]] == report["results"][0]["values"]
         measured = study["measured"]
         if measured:
             cells += 2 * len(measured["x"]) + len(measured["sigma"])

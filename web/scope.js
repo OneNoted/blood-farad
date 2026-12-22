@@ -7,6 +7,7 @@
   const modeName = {tran:"Transient", ac:"Frequency response", dc:"DC sweep", vary:"AC variation", spectrum:"Spectrum", impedance:"Port impedance", noise:"Noise"};
   const palette = ["#55ebc7","#ffb65c","#c3a2ff","#71c9ff","#ff8c8f","#e7e787","#c4dbe6","#f596cb"];
   const seriesColors = index => palette[index] || `hsl(${(index * 137.5) % 360} 80% 75%)`;
+  const readouts = ["cursors","stats","sources","limits"];
   const state = {
     index: 0, views: [], view: 0, hidden: new Set(), cursors: [], range: [], domain: [],
     active: 0, snap: false, readout: "cursors", gesture: null, graph: null,
@@ -159,7 +160,7 @@
     $("csv").addEventListener("click", saveCSV);
     $("svg").addEventListener("click", savePlot);
     $("raw").addEventListener("click", () => save(JSON.stringify(lab),"application/json","session.json"));
-    for (const mode of ["cursors","stats","sources"]) {
+    for (const mode of readouts) {
       $("read-" + mode).addEventListener("click", () => {
         state.readout = mode;
         renderTable();
@@ -215,7 +216,8 @@
     state.active = 0;
     const showSources = study().kind === "noise" && base().noise.length > 0;
     $("read-sources").hidden = !showSources;
-    state.readout = params.has("sources") && showSources ? "sources" : params.has("stats") ? "stats" : "cursors";
+    $("read-limits").hidden = !study().design;
+    state.readout = readouts.find(name => params.has(name) && !$("read-" + name).hidden) || "cursors";
     state.snap = params.has("snap");
     const xs = base().x;
     state.domain = [Math.min(xs[0],xs.at(-1)),Math.max(xs[0],xs.at(-1))];
@@ -266,8 +268,13 @@
     selectStudy(index < 0 ? 0 : index,new URLSearchParams(search));
   }
 
+  let pendingLink;
   function remember() {
-    if (state.gesture) return;
+    clearTimeout(pendingLink);
+    if (!state.gesture) pendingLink = setTimeout(saveViewLink,120);
+  }
+
+  function saveViewLink() {
     const p = new URLSearchParams();
     if (state.view) p.set("view", state.view);
     if (state.snap) p.set("snap","1");
@@ -413,10 +420,70 @@
     $("readings").tBodies[0].replaceWith(body);
   }
 
+  function limitLabel(goal) {
+    const name = node("th",undefined,"limit-name");
+    name.scope = "row";
+    if (goal.hz === null) {
+      name.append(document.createTextNode(goal.signal.name),node("small","DC"));
+      return name;
+    }
+    const label = fmt(goal.hz,"Hz");
+    const index = base().channels.findIndex(c => c.view === "magnitude" && "mag(" + c.signal.name + ")" === goal.signal.name);
+    const panel = state.views.findIndex(v => v.columns.includes(index));
+    if (study().kind === "ac" && panel >= 0 && !state.views[panel].samples &&
+        goal.hz >= state.domain[0] && goal.hz <= state.domain[1]) {
+      const button = node("button",label);
+      button.title = "Set cursor A at " + label;
+      button.addEventListener("click", () => {
+        state.readout = "cursors";
+        state.view = panel;
+        state.active = 0;
+        state.snap = false;
+        state.hidden.clear();
+        if (goal.hz < state.range[0] || goal.hz > state.range[1]) state.range = [...state.domain];
+        state.cursors[0] = goal.hz;
+        chooseView();
+        $("select-a").focus();
+        status("Cursor A at " + label);
+      });
+      name.append(button);
+    } else name.append(document.createTextNode(label));
+    name.append(node("small",goal.signal.name));
+    return name;
+  }
+
+  function renderLimits() {
+    const {report,selected_run} = study().design;
+    const item = report.results[0], run = study().runs[selected_run];
+    const parts = report.stock.map((part,i) => part.name + " " + fmt(item.values[i],part.unit));
+    $("measurement-note").textContent = report.passed + " of " + report.combinations + " combinations pass";
+    $("choice").replaceChildren(node("strong",run.label + " · " + parts.join(" · ")),
+      document.createTextNode("  /  Nominal + " + report.corners_per_combination + " corners"));
+    const header = node("tr"), body = node("tbody");
+    for (const text of ["Target","Nominal","Tested range","Required range","Result"]) header.append(node("th",text));
+    report.goals.forEach((goal,i) => {
+      const tr = node("tr");
+      const format = n => fmt(n,goal.signal.unit,6);
+      const pass = item.minimum[i] >= goal.low && item.maximum[i] <= goal.high;
+      const result = node("td",pass ? "Pass" : "Miss","limit-status" + (pass ? "" : " miss"));
+      if (item.limiting.goal === i) result.append(node("small","Limiting"));
+      tr.append(limitLabel(goal),node("td",format(item.nominal[i])),
+        node("td",format(item.minimum[i]) + " – " + format(item.maximum[i])),
+        node("td",format(goal.low) + " – " + format(goal.high)),result);
+      for (let column = 1; column < 4; column++) tr.cells[column].dataset.label = header.cells[column].textContent;
+      body.append(tr);
+    });
+    $("readings").tHead.replaceChildren(header);
+    $("readings").tBodies[0].replaceWith(body);
+  }
+
   function renderTable() {
-    for (const mode of ["cursors","stats","sources"]) {
+    for (const mode of readouts) {
       $("read-" + mode).setAttribute("aria-pressed",String(state.readout === mode));
     }
+    $("readings").classList.toggle("limits",state.readout === "limits");
+    $("choice").hidden = state.readout !== "limits";
+    if (state.readout === "limits") { renderLimits(); return; }
     if (state.readout === "sources") { renderSources(); return; }
     const statistics = state.readout === "stats";
     const [a,b] = state.cursors;
@@ -623,10 +690,18 @@
     $("sheet-name").textContent = study().file;
     $("deck").textContent = study().source.trimEnd();
     $("analysis").textContent = study().analysis;
+    const design = study().design;
+    $("brief").hidden = !design;
+    $("brief-name").textContent = design?.file || "";
+    $("brief-text").textContent = design?.source.trimEnd() || "";
     const settings = $("settings");
     settings.replaceChildren();
     for (const run of study().runs) {
-      const changes = run.changes.map(c => c.key + "=" + c.raw).join("  ") || "As listed";
+      const changes = run.changes.map(c => {
+        const col = design && study().runs.indexOf(run) >= design.selected_run &&
+          [...design.report.stock,...design.report.varied].find(part => part.name === c.key);
+        return c.key + "=" + (col ? fmt(Number(c.raw),col.unit,8) : c.raw);
+      }).join("  ") || "As listed";
       settings.append(node("dt",run.label),node("dd",changes));
     }
     if (study().measured) {

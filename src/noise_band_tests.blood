@@ -1,0 +1,44 @@
+namespace farad
+
+test "noise integrals cover flat, inverse frequency, tilted and zero endpoint spectra" {
+    assert near(segment_noise(2.0, 6.0, 3.0, 3.0), 6.0, 1e-14)
+    assert near(segment_noise(2.0, 4.0, 0.0, 3.0), 3.0, 1e-14)
+    assert near(segment_noise(1.0, 100.0, 1.0, 0.1), 100.0.ln().sqrt(), 1e-13)
+    assert near(segment_noise(1.0, 100.0, 1.0, 0.10000000000001), 100.0.ln().sqrt(), 1e-12)
+    assert near(segment_noise(1.0, 3.0, 1.0, 3.0), (26.0 / 3.0).sqrt(), 1e-13)
+    assert near(segment_noise(1.0, 2.0, 1e-200, 1e-200) * 1e200, 1.0, 1e-13)
+    assert near(segment_noise(1e14, 1e14 + 1.0, 1.0, 1.0 + 1e-14), 1.0, 1e-13)
+}
+
+test "white noise combines by variance and ranks the larger conductance first" {
+    let c = parse_circuit("R1 out 0 3k\nR2 out 0 1k\nIin out 0 0")?
+    let port = probe(c, "v(out)")?
+    let result = noise_band(c, [10.0, 200.0, 1010.0], port, .Some(c.parts[2]))?
+    let expected = (4.0 * 1.380649e-23 * 300.15 * 750.0 * 1000.0).sqrt()
+    assert near(result.output_rms / expected, 1.0, 1e-13)
+    assert near((result.input_rms ?? 0.0) * 750.0 / expected, 1.0, 1e-13)
+    assert result.sources[0].name == "r2" && near(result.sources[0].variance_share, 0.75, 1e-14)
+    assert near(result.sources[1].variance_share, 0.25, 1e-14)
+    assert result.spectrum.columns[4].unit == "A/√Hz"
+    assert (result.spectrum.rows[0][2] ?? 1.0) == 0.0 && (result.spectrum.rows[2][2] ?? 0.0) == result.output_rms
+    assert (try noise_band(c, [10.0, 9.0], port, .None)) is .Err
+}
+
+test "an RC filter integrates to kT over C over a sufficiently wide band" {
+    let c = read_circuit("examples/lowpass.cir")?
+    let freqs = grid(0.001, 1e10, 1001, true)?
+    let result = noise_band(c, freqs, probe(c, "v(out)")?, .Some(c.parts[0]))?
+    let expected = (1.380649e-23 * 300.15 / 100e-9).sqrt()
+    assert near(result.output_rms / expected, 1.0, 0.00005)
+    let white = (4.0 * 1.380649e-23 * 300.15 * 1e3 * (1e10 - 0.001)).sqrt()
+    assert near((result.input_rms ?? 0.0) / white, 1.0, 1e-10)
+}
+
+test "zero gain invalidates input referral while the output remains usable" {
+    let c = parse_circuit("Vother b 0 1\nR1 out 0 1k")?
+    let result = noise_band(c, [1.0, 100.0], probe(c, "v(out)")?, .Some(c.parts[0]))?
+    assert result.output_rms > 0.0 && result.input_rms is .None
+    assert result.spectrum.rows[1][4] is .None && result.spectrum.rows[0][5] is .None
+    let quiet = noise_band(c, [1.0, 100.0], probe(c, "v(b)")?, .None)?
+    assert quiet.output_rms == 0.0 && quiet.sources[0].variance_share == 0.0
+}

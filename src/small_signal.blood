@@ -2,13 +2,10 @@ namespace farad
 
 fn small_signal(c: Circuit, x: Vec<f64>) -> Circuit fails { Invalid } {
     let result = c.clone()
-    result.devices = []
-    for index in c.devices {
-        let part = c.parts[index]
-        let line = junction_line(part.junction, difference(x, part.port))?
-        result.parts[index].kind = .Vccs
-        result.parts[index].control = part.port
-        result.parts[index].value = line.slope
+    result.slopes = []
+    for path in c.devices {
+        let line = junction_line(path.junction, difference(x, path.gate))?
+        result.slopes.push(line.slope)
     }
     result
 }

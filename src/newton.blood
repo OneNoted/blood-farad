@@ -11,18 +11,20 @@ fn add_model(mut c: Circuit, line: str) fails { Invalid } {
 }
 
 fn resolve_models(mut c: Circuit) fails { Invalid } {
-    for index in c.devices {
+    for index in 0..c.parts.len() {
         let part = c.parts[index]
+        if part.model_name == "" { continue }
         let model = c.models.get(part.model_name) ?? fail Invalid {
             why: "line ${part.line} (${part.name}): unknown diode model '${part.model_name}'",
         }
-        c.parts[index].junction = model
+        c.parts[index].path_id = c.devices.len()
+        c.devices.push(JunctionPath { owner: index, gate: part.port, transport: part.port, junction: model })
     }
 }
 
 fn junction_voltages(c: Circuit, x: Vec<f64>) -> Vec<f64> {
     let bias: Vec<f64> = []
-    for index in c.devices { bias.push(difference(x, c.parts[index].port)) }
+    for path in c.devices { bias.push(difference(x, path.gate)) }
     bias
 }
 
@@ -49,13 +51,13 @@ fn equation_error(base: System, x: Vec<f64>) -> Vec<f64> {
 fn correction_system(c: Circuit, base: System, x: Vec<f64>, bias: Vec<f64>) -> System fails { Invalid } {
     let tangent = System { g: base.g.clone(), rhs: equation_error(base, x) }
     for i in 0..c.devices.len() {
-        let part = c.parts[c.devices[i]]
-        let line = try { junction_line(part.junction, bias[i])? } catch {
-            Invalid { why } => fail Invalid { why: "${part.name}: $why" },
+        let path = c.devices[i]
+        let line = try { junction_line(path.junction, bias[i])? } catch {
+            Invalid { why } => fail Invalid { why: "${c.parts[path.owner].name}: $why" },
         }
-        conductance(mut tangent.g, part.port, part.port, line.slope)
-        let offset = difference(x, part.port) - bias[i]
-        current(mut tangent.rhs, part.port, line.slope.mul_add(offset, line.amps))
+        path_conductance(mut tangent.g, path, line.slope)
+        let offset = difference(x, path.gate) - bias[i]
+        path_injection(mut tangent.rhs, path, line.slope.mul_add(offset, line.amps))
     }
     tangent
 }
@@ -70,10 +72,7 @@ fn junction_settled(model: Junction, guess: f64, next: f64) -> bool fails { Inva
 
 fn device_residual(c: Circuit, base: System, f: Factor, x: Vec<f64>) -> f64 fails { Invalid } {
     let mismatch = equation_error(base, x)
-    for index in c.devices {
-        let part = c.parts[index]
-        current(mut mismatch, part.port, junction_current(part.junction, difference(x, part.port)))
-    }
+    for i in 0..c.devices.len() { path_injection(mut mismatch, c.devices[i], path_amps(c, i, x)) }
     let peak = 0.0
     for i in 0..x.len() { peak = peak.max(x[i].abs() * f.columns[i]) }
     let worst = 0.0
@@ -90,7 +89,7 @@ fn newton(c: Circuit, base: System, initial: Vec<f64>) -> Solution fails { Inval
     let x = initial.clone()
     let bias = junction_voltages(c, initial)
     let labels = variable_names(c)
-    let stalled = c.parts[c.devices[0]].name
+    let stalled = c.parts[c.devices[0].owner].name
     let change = 0.0
     for step in 1..(NEWTON_LIMIT + 1) {
         let linear = correction_system(c, base, x, bias)?
@@ -109,16 +108,16 @@ fn newton(c: Circuit, base: System, initial: Vec<f64>) -> Solution fails { Inval
         let converged = true
         change = 0.0
         for i in 0..c.devices.len() {
-            let part = c.parts[c.devices[i]]
-            let next = difference(x, part.port)
-            if !junction_settled(part.junction, bias[i], next)? {
+            let path = c.devices[i]
+            let next = difference(x, path.gate)
+            if !junction_settled(path.junction, bias[i], next)? {
                 if (bias[i] - next).abs() >= change {
                     change = (bias[i] - next).abs()
-                    stalled = part.name
+                    stalled = c.parts[path.owner].name
                 }
                 converged = false
             }
-            bias[i] = limited_voltage(part.junction, bias[i], next)
+            bias[i] = limited_voltage(path.junction, bias[i], next)
         }
         if converged {
             let residual = device_residual(c, base, f, x)?

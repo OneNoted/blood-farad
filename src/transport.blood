@@ -1,0 +1,69 @@
+namespace farad
+
+@derive(Copy)
+struct JunctionPath {
+    owner: u64
+    gate: Port
+    transport: Port
+    junction: Junction
+    base_fraction: f64 = 0.0
+}
+
+struct Bipolar {
+    pnp: bool = false
+    saturation: f64 = 1e-16
+    bf: f64 = 100.0
+    br: f64 = 1.0
+    nf: f64 = 1.0
+    nr: f64 = 1.0
+}
+
+@derive(Copy)
+struct TerminalCurrents { collector: f64, base: f64, emitter: f64 }
+
+fn reverse_port(port: Port) -> Port { Port { p: port.n, n: port.p } }
+
+fn transport_pair(mut paths: Vec<JunctionPath>, owner: u64, port: Port, base: u64, model: Bipolar) {
+    let be = Port { p: base, n: port.n }
+    let bc = Port { p: base, n: port.p }
+    let forward = if model.pnp { reverse_port(port) } else { port }
+    paths.push(JunctionPath {
+        owner, gate: if model.pnp { reverse_port(be) } else { be }, transport: forward,
+        junction: Junction { saturation: model.saturation, ideality: model.nf }, base_fraction: 1.0 / model.bf,
+    })
+    paths.push(JunctionPath {
+        owner, gate: if model.pnp { reverse_port(bc) } else { bc }, transport: reverse_port(forward),
+        junction: Junction { saturation: model.saturation, ideality: model.nr }, base_fraction: 1.0 / model.br,
+    })
+}
+
+fn path_conductance(mut g: Matrix, path: JunctionPath, slope: f64) {
+    conductance(mut g, path.transport, path.gate, slope)
+    if path.base_fraction != 0.0 {
+        conductance(mut g, path.gate, path.gate, slope * path.base_fraction)
+    }
+}
+
+fn path_injection(mut rhs: Vec<f64>, path: JunctionPath, amps: f64) {
+    current(mut rhs, path.transport, amps)
+    if path.base_fraction != 0.0 { current(mut rhs, path.gate, amps * path.base_fraction) }
+}
+
+fn path_amps(c: Circuit, index: u64, x: Vec<f64>) -> f64 {
+    let path = c.devices[index]
+    let volts = difference(x, path.gate)
+    if c.slopes.len() != 0 { return c.slopes[index] * volts }
+    junction_current(path.junction, volts)
+}
+
+fn terminal_currents(c: Circuit, part: Part, x: Vec<f64>) -> TerminalCurrents {
+    let k = part.path_id
+    let sense = if c.devices[k].transport == part.port { 1.0 } else { -1.0 }
+    let forward = sense * path_amps(c, k, x)
+    let reverse = sense * path_amps(c, k + 1, x)
+    let forward_base = forward * c.devices[k].base_fraction
+    let reverse_base = reverse * c.devices[k + 1].base_fraction
+    let collector = forward - reverse - reverse_base
+    let base = forward_base + reverse_base
+    TerminalCurrents { collector, base, emitter: -collector - base }
+}

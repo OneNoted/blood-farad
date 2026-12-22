@@ -73,6 +73,7 @@ fn dc_system(c: Circuit) -> System {
             .Ccvs => stamp(mut system.g, branch_id(c, part), c.nodes.len() - 1 + part.sensor, -part.value),
         }
     }
+    for i in 0..c.slopes.len() { path_conductance(mut system.g, c.devices[i], c.slopes[i]) }
     system
 }
 

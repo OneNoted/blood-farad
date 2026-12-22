@@ -22,7 +22,7 @@ struct Part {
     ac: Phasor = Phasor {}
     wave: Option<Wave> = .None
     model_name: str = ""
-    junction: Junction = Junction {}
+    path_id: u64 = 0
 }
 
 struct Circuit {
@@ -33,7 +33,8 @@ struct Circuit {
     part_ids: Map<str, u64> = Map.new()
     branches: u64 = 0
     models: Map<str, Junction> = Map.new()
-    devices: Vec<u64> = []
+    devices: Vec<JunctionPath> = []
+    slopes: Vec<f64> = []
 }
 
 fn variable_count(c: Circuit) -> u64 { c.nodes.len() - 1 + c.branches }
@@ -128,7 +129,6 @@ fn add_element(mut c: Circuit, words: Vec<str>, line: u64) fails { Invalid } {
     }
     if kind == .Diode {
         part.model_name = identifier(words[3])?
-        c.devices.push(c.parts.len())
     }
     if kind == .Cccs || kind == .Ccvs { part.sensor_name = identifier(words[3])? }
     if kind == .Voltage || kind == .Inductor || kind == .Vcvs || kind == .Ccvs {

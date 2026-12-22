@@ -1,0 +1,64 @@
+namespace farad
+
+struct Invalid { why: str }
+
+fn suffix_factor(raw: str, unit: str) -> f64 fails { Invalid } {
+    if raw == "" || raw == unit { return 1.0 }
+    let tail = raw.to_lowercase()
+    let names = ["meg", "t", "g", "k", "m", "u", "µ", "μ", "n", "p", "f", ""]
+    let scales: Vec<f64> = [1e6, 1e12, 1e9, 1e3, 1e-3, 1e-6, 1e-6, 1e-6, 1e-9, 1e-12, 1e-15, 1.0]
+    for i in 0..names.len() {
+        let prefix = names[i]
+        if !tail.starts_with(prefix) { continue }
+        let rest = tail[prefix.len()..tail.len()]
+        if rest == "" || rest == unit.to_lowercase() { return scales[i] }
+        if unit == "ohm" && (rest == "ohms" || rest == "ω") { return scales[i] }
+    }
+    fail Invalid { why: "unexpected suffix '$raw' for $unit" }
+}
+
+fn quantity(text: str, unit: str) -> f64 fails { Invalid } {
+    let i: u64 = 0
+    let nonzero = false
+    let exponent = false
+    while i < text.len() {
+        let c = text.byte(i)
+        if c == 'e' || c == 'E' { exponent = true }
+        else if std.text.is_ascii_digit(c) {
+            if !exponent && c != '0' { nonzero = true }
+        } else if c != '+' && c != '-' && c != '.' { break }
+        i += 1
+    }
+    let number = std.num.parse_f64(text[0..i]) ?? fail Invalid { why: "invalid number '$text'" }
+    let scale = suffix_factor(text[i..text.len()], unit)?
+    let result = number * scale
+    if !result.is_finite() || (nonzero && result == 0.0) {
+        fail Invalid { why: "value out of range '$text'" }
+    }
+    result
+}
+
+fn positive(text: str, unit: str) -> f64 fails { Invalid } {
+    let value = quantity(text, unit)?
+    if value <= 0.0 { fail Invalid { why: "expected a positive value in $unit, got '$text'" } }
+    value
+}
+
+fn resistance(text: str) -> f64 fails { Invalid } {
+    let value = positive(text, "ohm")?
+    if !(1.0 / value).is_finite() { fail Invalid { why: "conductance out of range for '$text'" } }
+    value
+}
+
+fn engineering(value: f64, unit: str) -> str {
+    if value == 0.0 { return "0 $unit" }
+    let prefixes = ["f", "p", "n", "u", "m", "", "k", "Meg", "G", "T"]
+    let index: u64 = 5
+    let scaled = value
+    while scaled.abs() < 1.0 && index > 0 { scaled *= 1000.0; index -= 1 }
+    while scaled.abs() >= 1000.0 && index + 1 < prefixes.len() { scaled /= 1000.0; index += 1 }
+    if scaled.abs() < 0.001 || scaled.abs() > 1e9 { return "$value $unit" }
+    scaled = (scaled * 1e6).round() / 1e6
+    if scaled.abs() == 1000.0 && index + 1 < prefixes.len() { scaled /= 1000.0; index += 1 }
+    "$scaled ${prefixes[index]}$unit"
+}

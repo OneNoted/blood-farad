@@ -1,0 +1,65 @@
+namespace farad
+
+struct Divider {
+    open_volts: f64
+    source_ohms: f64
+    output_volts: f64
+    input_amps: f64
+    lower_amps: f64
+    load_amps: f64
+    upper_watts: f64
+    lower_watts: f64
+    load_watts: f64
+}
+
+fn parallel(a: f64, b: f64) -> f64 {
+    let small = a.min(b)
+    small / (1.0 + small / a.max(b))
+}
+
+fn tap_voltage(supply: f64, upper: f64, lower: f64) -> f64 {
+    if upper > lower {
+        let ratio = lower / upper
+        return supply * ratio / (1.0 + ratio)
+    }
+    supply / (1.0 + upper / lower)
+}
+
+fn divider(supply: f64, upper: f64, lower: f64, load: Option<f64>) -> Divider fails { Invalid } {
+    if upper <= 0.0 || lower <= 0.0 { fail Invalid { why: "both divider resistors must be positive" } }
+    let sink = lower
+    if load is .Some(r) {
+        if r <= 0.0 { fail Invalid { why: "load resistance must be positive" } }
+        sink = parallel(lower, r)
+    }
+    let out = tap_voltage(supply, upper, sink)
+    let bottom = out / lower
+    let extra = if load is .Some(r) { out / r } else { 0.0 }
+    let input = bottom + extra
+    let total = supply * input
+    if !total.is_finite() || (supply != 0.0 && total == 0.0) { fail Invalid { why: "divider power out of range" } }
+    Divider {
+        open_volts: tap_voltage(supply, upper, lower), source_ohms: parallel(upper, lower), output_volts: out,
+        input_amps: input, lower_amps: bottom, load_amps: extra,
+        upper_watts: upper * input * input, lower_watts: out * bottom, load_watts: out * extra,
+    }
+}
+
+fn divider_command(args: Vec<str>) -> str fails { Invalid } {
+    let count = args.len()
+    let json = args[count - 1] == "--json"
+    if json { count -= 1 }
+    if count < 4 || count > 5 { fail Invalid { why: "expected divider VOLTS UPPER LOWER [LOAD] [--json]" } }
+    let load: Option<f64> = .None
+    if count == 5 { load = .Some(resistance(args[4])?) }
+    let result = divider(quantity(args[1], "V")?, resistance(args[2])?, resistance(args[3])?, load)?
+    if json { return std.json.encode(result) }
+    let text = "Tap  ${engineering(result.output_volts, "V")}"
+    text.push("\nOpen circuit  ${engineering(result.open_volts, "V")}  through ${engineering(result.source_ohms, "ohm")}")
+    text.push("\nUpper  ${engineering(result.input_amps, "A")}  ${engineering(result.upper_watts, "W")}")
+    text.push("\nLower  ${engineering(result.lower_amps, "A")}  ${engineering(result.lower_watts, "W")}")
+    if load is .Some { .. } {
+        text.push("\nLoad   ${engineering(result.load_amps, "A")}  ${engineering(result.load_watts, "W")}")
+    }
+    text
+}

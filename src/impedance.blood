@@ -4,6 +4,7 @@ struct PortRequest {
     hz: Vec<f64>
     output: Probe
     injection: Probe
+    input: Option<Part> = .None
     log: bool
     format: Format
 }
@@ -16,17 +17,24 @@ fn voltage_port(item: Probe) -> Probe fails { Invalid } {
 }
 
 fn port_request(c: Circuit, args: Vec<str>) -> PortRequest fails { Invalid } {
-    if args.len() < 6 { fail Invalid { why: "expected impedance FILE FIRST LAST POINTS PORT [--inject PORT] [--linear]" } }
+    if args.len() < 6 { fail Invalid { why: "expected ${args[0]} FILE FIRST LAST POINTS PORT" } }
+    let noise = args[0] == "noise"
     let first = positive(args[2], "Hz")?
     let last = positive(args[3], "Hz")?
+    if noise && first >= last { fail Invalid { why: "choose increasing frequencies for noise integration" } }
     let count = bounded_count(args[4], 2, MAX_POINTS, "point count")?
     let linear = false
     let injection: Option<Probe> = .None
+    let input: Option<Part> = .None
     let signals: Vec<str> = []
     let i: u64 = 5
     while i < args.len() {
         let word = args[i]
-        if word == "--inject" {
+        if noise && word == "--input" {
+            if i + 1 == args.len() || input is .Some { .. } { fail Invalid { why: "expected one --input SOURCE" } }
+            i += 1
+            input = .Some(c.parts[lookup_part(c, args[i])?])
+        } else if !noise && word == "--inject" {
             if i + 1 == args.len() || injection is .Some { .. } { fail Invalid { why: "expected one --inject PORT" } }
             i += 1
             injection = .Some(voltage_port(probe(c, args[i])?)?)
@@ -38,7 +46,8 @@ fn port_request(c: Circuit, args: Vec<str>) -> PortRequest fails { Invalid } {
     if selection.probes.len() != 1 { fail Invalid { why: "expected one output voltage port" } }
     let output = voltage_port(selection.probes[0])?
     PortRequest {
-        hz: grid(first, last, count, !linear)?, output, injection: injection ?? output, log: !linear, format: selection.format,
+        hz: grid(first, last, count, !linear)?, output, injection: injection ?? output,
+        input, log: !linear, format: selection.format,
     }
 }
 

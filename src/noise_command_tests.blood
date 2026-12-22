@@ -1,0 +1,33 @@
+namespace farad
+
+test "a current receiver refers voltage noise to the photo-current input" {
+    let c = read_circuit("examples/receiver.cir")?
+    let request = port_request(c, ["noise", "receiver", "10", "20k", "81", "v(out)", "--input", "Isense"])?
+    let result = noise_band(c, request.hz, request.output, request.input)?
+    assert result.sources.len() == 3 && result.sources[0].name == "rf"
+    assert result.sources[0].variance_share > 0.99
+    assert (result.input_rms ?? 0.0) > 50e-12 && (result.input_rms ?? 0.0) < 70e-12
+    assert noise_text(result, .Text).contains("Referred to isense")
+    assert noise_text(result, .Csv).contains("input_density [A/√Hz]")
+}
+
+test "noise and impedance reject one another's source options" {
+    let c = read_circuit("examples/receiver.cir")?
+    for args in [
+        ["noise", "r", "20k", "5", "10", "v(out)"],
+        ["noise", "r", "10", "20k", "30", "v(out)", "--inject", "v(tap)"],
+        ["noise", "r", "10", "20k", "30", "v(out)", "--input", "Isense", "--input", "Isense"],
+        ["noise", "r", "10", "20k", "30", "v(out)", "--input"],
+        ["noise", "r", "10", "20k", "30", "i(isense)"],
+        ["impedance", "r", "10", "20k", "30", "v(out)", "--input", "Isense"],
+    ] { assert (try port_request(c, args)) is .Err }
+}
+
+test "zero-gain and noiseless circuits have explicit text and machine representations" {
+    let c = parse_circuit("Vother b 0 1\nC1 out 0 2u")?
+    let result = noise_band(c, [1.0, 100.0], probe(c, "v(out)")?, .Some(c.parts[0]))?
+    assert noise_text(result, .Text).contains("undefined at zero gain")
+    assert noise_text(result, .Text).contains("No modeled noise sources")
+    assert noise_text(result, .Csv).ends_with(",,")
+    assert noise_text(result, .Json).contains("\"input_rms\":null")
+}

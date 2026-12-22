@@ -1,0 +1,11 @@
+.title Current receiver with 80 pF sensor capacitance
+Isense tap 0 DC 3u AC 1
+Rshunt tap 0 22Meg
+Cin tap 0 80p
+Eopen gain 0 0 tap 100k
+Rpole gain pole 1k
+Cpole pole 0 15.9u
+Ebuffer out 0 pole 0 1
+Rf out tap 100k
+Cf out tap 18p
+.end

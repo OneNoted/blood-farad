@@ -19,6 +19,7 @@ Here a current source injects 4 mA into `a`. The voltage source forces `a` to si
 | `Rname p n value` | Positive resistance in ohms |
 | `Vname p n [DC] value` | Ideal voltage source imposing the specified drop in volts |
 | `Iname p n [DC] value` | Ideal current source from p to n in amperes |
+| `E`, `G`, `F`, `H` | [Controlled sources](sweeps.md#modeling-feedback) |
 | `.op` | Optional operating-point marker. The command line selects the analysis. |
 | `.end` | Optional end marker. Later statements are errors. |
 

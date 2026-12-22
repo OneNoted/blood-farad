@@ -42,6 +42,8 @@ Bare values use SI units. Both `M` and `m` mean milli. Use `Meg` for mega, `u` o
 ## Reference
 
 - [Netlist syntax, signs and solver limits](docs/circuits.md)
+- [Signal probes and DC sweeps](docs/sweeps.md)
+- [Controlled sources and component sweeps in v0.2.0](docs/releases/v0.2.0.md)
 - [DC operating points and output loading in v0.1.0](docs/releases/v0.1.0.md)
 
 `mise run test` checks the native suite. With Python 3.10+ and ngspice installed, `mise run verify` also compares the bridge and seeded random networks with ngspice. The independent checks create their own temporary circuits. No external simulator participates in Farad calculations.

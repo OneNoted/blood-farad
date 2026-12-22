@@ -11,6 +11,7 @@ fn usage() -> str {
     text.push("\nfarad probe FILE SIGNAL... [--json|--csv]")
     text.push("\nfarad dc FILE PART FIRST LAST POINTS [--log] SIGNAL... [--json|--csv]")
     text.push("\nfarad vary FILE PART FIRST LAST POINTS --at HZ [--ref SIGNAL] [--log] SIGNAL... [--json|--csv]")
+    text.push("\nfarad compare FILE MEASUREMENTS.csv [--json|--csv]")
     text.push("\nfarad tolerance FILE SPEC SIGNAL [--at HZ] [--ref SIGNAL] [--min VALUE] [--max VALUE] [--samples COUNT] [--seed N] [--json|--csv]")
     text.push("\nfarad sensitivity FILE SPEC SIGNAL [--at HZ] [--ref SIGNAL] [--json]")
     text.push("\nfarad phasor FILE FREQUENCY SIGNAL... [--json|--csv]")
@@ -37,6 +38,7 @@ fn command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if args[0] == "transfer" { return transfer_command(args)? }
     if args[0] == "probe" { return probe_command(args)? }
     if args[0] == "dc" || args[0] == "vary" { return sweep_command(args)? }
+    if args[0] == "compare" { return compare_command(args)? }
     if args[0] == "tolerance" { return tolerance_command(args)? }
     if args[0] == "sensitivity" { return sensitivity_command(args)? }
     if args[0] == "phasor" { return phasor_command(args)? }

@@ -160,20 +160,22 @@ const Plot = (() => {
     return svg;
   }
 
-  function render(svg, model) {
-    const w = Math.max(240, svg.clientWidth), h = Math.max(180, svg.clientHeight);
+  function render(svg, model, width = svg.clientWidth, height = svg.clientHeight) {
+    const w = Math.max(240, width), h = Math.max(180, height);
     const {series, range, log, spectrum, unit, axis, title} = model;
     const compact = w < 580;
-    const left = compact ? 56 : 76, right = w - (compact ? 17 : 30);
+    const right = w - (compact ? 17 : 30);
     const top = 33, bottom = h - (compact ? 35 : 40);
     const domain = extent(series, range, log, spectrum);
     const span = domain || [-1, 1];
-    const x = scale(range, left, right, log), y = scale(span, bottom, top, false);
     const font = compact ? 10 : 11.5;
+    const yticks = ticks(...span, Math.max(4, Math.floor((bottom-top) / 44)));
+    const longest = Math.max(0,...yticks.map(v => engineering(v,unit,4).length));
+    const left = clamp(Math.ceil(longest * font * .63) + 15, compact ? 56 : 76, w * .46);
+    const x = scale(range, left, right, log), y = scale(span, bottom, top, false);
     const spacing = compact ? 88 : 105;
     const count = Math.max(2, Math.floor((right-left) / spacing));
     const xticks = log ? logTicks(...range, count) : ticks(...range, count);
-    const yticks = ticks(...span, Math.max(4, Math.floor((bottom-top) / 44)));
     const background = "#101f28", grid = "#344952", minor = "#233943";
     svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
     svg.setAttribute("width", w);

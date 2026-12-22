@@ -590,23 +590,32 @@
   }
 
   function savePlot() {
-    const g = state.graph;
-    const padding = 22, height = g.h + 89 + visible().length*20;
+    const figure = el("svg", {});
+    const g = Plot.render(figure, state.graph.model, 1280, 480);
+    Plot.cursors(g,state.cursors,state.active,snapped());
+    const lines = [];
+    let line = "";
+    for (const column of view().columns) {
+      const label = base().channels[column].signal.name;
+      if (line && line.length + label.length > 150) { lines.push(line); line = ""; }
+      line += (line ? " · " : "") + label;
+    }
+    lines.push(line);
+    const top = 32 + 20*lines.length, padding = 22;
+    const height = top + g.h + 54 + visible().length*20;
     const output = el("svg", {
       xmlns:"http://www.w3.org/2000/svg",width:g.w,height,viewBox:`0 0 ${g.w} ${height}`,
       "font-family":"ui-monospace,monospace","font-size":12,fill:"#f1f8fb",
     });
     output.append(el("rect",{width:g.w,height,fill:"#101f28"}));
-    output.append(el("text",{x:padding,y:27,"font-size":16},study().title + " / " + view().name));
-    output.append(el("text",{x:padding,y:49,fill:"#bacdd7"},view().title));
-    const copy = $("plot").cloneNode(true);
-    copy.setAttribute("y",56);
-    copy.querySelector("#hover").replaceChildren();
-    output.append(copy);
+    output.append(el("text",{x:padding,y:25,"font-size":14},study().title + " / " + view().name));
+    lines.forEach((text,i) => output.append(el("text",{x:padding,y:45+i*20,fill:"#bacdd7"},text)));
+    figure.setAttribute("y",top);
+    output.append(figure);
     visible().forEach((trace,i) => {
       const va = fmt(at(trace,state.cursors[0],base().log,snapped()),view().unit);
       const vb = fmt(at(trace,state.cursors[1],base().log,snapped()),view().unit);
-      output.append(el("text",{x:padding,y:g.h+75+i*20,fill:trace.color},trace.label + "   A " + va + "   B " + vb));
+      output.append(el("text",{x:padding,y:top+g.h+19+i*20,fill:trace.color},trace.label + "   A " + va + "   B " + vb));
     });
     output.append(el("text",{x:padding,y:height-10,fill:"#bacdd7"},"A " + axisValue(state.cursors[0]) + "   B " + axisValue(state.cursors[1])));
     save(new XMLSerializer().serializeToString(output),"image/svg+xml",study().key + ".svg");

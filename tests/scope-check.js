@@ -43,6 +43,7 @@
         expect(all("#plot path").some(p => p.getAttribute("d")?.length > 15),name + " plot");
         expect(!/NaN|Infinity|undefined/.test(get("plot").outerHTML + get("readings").textContent),name + " numbers");
         expect(document.documentElement.scrollWidth <= innerWidth,name + " overflow");
+        expect(all("#plot text").every(t => t.getBBox().x >= -1),name + " clipped label");
         expect(["position-a","position-b"].every(id => get(id).clientWidth >= 64 && get(id).value),name + " input width");
         click("read-stats");
         expect(get("measurement-note").textContent === "Full record" && rows()[0].children.length === (study.kind === "tran" ? 7 : 5),name + " stats");
@@ -121,6 +122,7 @@
     expect(csv[5] === [1000,bins[0].channels[0].values[4],bins[2].channels[0].values[4]].join(","),"visible samples");
     const xml = new DOMParser().parseFromString(await captures.get("harmonics.svg").text(),"image/svg+xml");
     expect(!xml.querySelector("parsererror") && xml.querySelectorAll("path").length >= 2,"SVG serialization");
+    expect(xml.documentElement.width.baseVal.value >= 900,"full width export");
     expect(xml.documentElement.textContent.includes("1.8 V") && !xml.documentElement.textContent.includes("750 mV"),"SVG visible traces");
     expect(JSON.stringify(JSON.parse(await captures.get("session.json").text())) === JSON.stringify(data),"raw export");
   } catch (error) {

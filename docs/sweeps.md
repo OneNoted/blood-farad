@@ -7,6 +7,7 @@ Farad accepts one to sixteen distinct signals after the command arguments. Quote
 | `'v(out)'` | Voltage relative to ground |
 | `'v(sense,ref)'` | Potential at sense minus the potential at ref |
 | `'i(vrail)'` | Signed current into the first terminal of vrail |
+| `'ic(q1)'`, `'ib(q1)'`, `'ie(q1)'` | [Collector, base and emitter currents](transistors.md), with `i(q1)` equivalent to `ic(q1)` |
 | `'p(rmeter)'` | Signed power absorbed by rmeter |
 
 ```sh
@@ -18,7 +19,7 @@ mise run run -- dc examples/feedback.cir Eamp 1k 1Meg 4 --log 'v(out)'
 
 The `dc` command takes a file, component name, first value, last value and point count. Both endpoints are included. Choose 2 to 20,001 points. Add `--log` immediately after the count for a geometric progression with strictly positive endpoints. Descending order is supported. A singular or out-of-range sample stops the command without printing a partial table.
 
-An independent source sweep factors the fixed system once. Changing a passive value or dependent gain changes the matrix, so each setting gets its own factorization. The input file stays unchanged.
+In a linear circuit an independent source sweep factors the fixed system once. Changing a passive value or dependent gain changes the matrix, so each setting gets its own factorization. The input file stays unchanged.
 
 Use `--csv` to write SI data with a quoted name and unit in each header. `--json` gives a title, an ordered array of columns with `name` and `unit` fields, and numeric rows. The first column of a sweep holds the component setting. A single `probe` result has one row with only the requested signals. An empty unit denotes a dimensionless gain.
 

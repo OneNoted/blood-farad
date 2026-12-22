@@ -22,18 +22,19 @@ Here a current source injects 4 mA into `a`. The voltage source forces `a` to si
 | `Cname p n value`, `Lname p n value` | [Capacitance in farads and inductance in henries](frequency.md) |
 | `E`, `G`, `F`, `H` | [Controlled sources](sweeps.md#modeling-feedback) |
 | `Dname p n model` | [Exponential diode from anode to cathode](diodes.md) |
+| `Qname c b e model` | [NPN or PNP transistor](transistors.md) |
 | `.op` | Optional operating-point marker. The command line selects the analysis. |
 | `.end` | Optional end marker. Later statements are errors. |
 
 Voltage and current sources also accept [AC magnitude and phase](frequency.md) and [time-varying waveforms](transient.md).
 
-A star at the start of a trimmed line marks a comment. A semicolon or dollar sign ends a statement. Names are case-insensitive, 1 to 64 ASCII characters long, and may contain letters, digits and `_ . - + :` without spaces. Use `0` or `GND` for the common reference. Terminal names must be distinct. Element names must be unique.
+A star at the start of a trimmed line marks a comment. A semicolon or dollar sign ends a statement. Names are case-insensitive, 1 to 64 ASCII characters long, and may contain letters, digits and `_ . - + :` without spaces. Use `0` or `GND` for the common reference. The positive and negative terminals of each ordinary branch must differ. A transistor allows its base to share a terminal. Element names must be unique.
 
 Numbers accept a sign, decimal point, scientific exponent, optional scale and optional matching unit without spaces. `2.2k`, `2.2kOhm`, `2.2kΩ` and `2200` give the same resistance. Use `T G Meg k m u n p f` from tera through femto. Prefixes ignore case, so `1M` means one milliohm in a resistor. Both micro signs `µ` and `μ` work. Unknown suffixes, mismatched units and nonfinite values are errors.
 
 ## Reading a result
 
-`check FILE` validates syntax and limits. Run `op FILE` to check whether the circuit has a unique operating point. The `--json` form includes ground, node names and potentials, element names, terminal voltage, current and signed power, all in SI units. Reported voltage is V(p) − V(n), and current is positive entering p. Their product is absorbed power. A supply delivering energy therefore has negative watts.
+`check FILE` validates syntax and limits. Run `op FILE` to check whether the circuit has a unique operating point. The `--json` form includes ground, node names and potentials, element names, terminal voltage, current and signed power, all in SI units. Reported voltage is V(p) − V(n), and current is positive entering p. For a two-terminal branch their product is absorbed power. A transistor includes the base contribution too. A supply delivering energy therefore has negative watts.
 
 `port FILE POS NEG [LOAD]` observes an existing pair of nodes. Any elements already connected to them stay in the circuit. For a linear network with no added load, the first solve gives the voltage between those nodes. A second solve sets independent sources to zero and injects one ampere from NEG to POS. The resulting voltage is the equivalent resistance in ohms. Supply a positive resistance to predict the new voltage, current and dissipation. For nonlinear devices the [bias and loading rules](diodes.md#bias-and-incremental-loading) differ. Use `--json` last to obtain full precision.
 

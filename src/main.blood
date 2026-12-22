@@ -4,20 +4,22 @@ const VERSION: str = "0.1.0"
 
 fn usage() -> str {
     let text = "farad divider VOLTS UPPER LOWER [LOAD] [--json]"
+    text.push("\nfarad check FILE")
     text.push("\nfarad --version")
     text.push("\nUse engineering prefixes such as 330, 4.7k and 1Meg. M and m both mean milli.")
     text
 }
 
-fn command(args: Vec<str>) -> str fails { Invalid } {
+fn command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if args.len() == 0 || (args.len() == 1 && args[0] == "--help") { return usage() }
     if args.len() == 1 && args[0] == "--version" { return "farad $VERSION" }
+    if args.len() == 2 && args[0] == "check" { return describe(read_circuit(args[1])?) }
     if args[0] == "divider" { return divider_command(args)? }
     fail Invalid { why: "unknown command '${args[0]}'\n${usage()}" }
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.SystemStdio, std.sys.SystemEnv } {
+    provide { std.sys.SystemStdio, std.sys.SystemEnv, std.sys.SystemFs } {
         let args: Vec<str> = []
         loop {
             let item = std.sys.Env.arg(args.len()) ?? break

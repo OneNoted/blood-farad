@@ -1,0 +1,9 @@
+.title Bridge sensor with a finite input impedance
+Vrail rail 0 DC 3.3
+Rbias rail sense 10k
+Rprobe sense 0 12k
+Rtop rail ref 10k
+Rbottom ref 0 10k
+Rmeter sense ref 100k
+.op
+.end

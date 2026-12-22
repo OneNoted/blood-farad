@@ -1,0 +1,160 @@
+namespace farad
+
+const MAX_VARIABLES: u64 = 128
+const MAX_PARTS: u64 = 512
+
+@derive(Copy, Eq)
+enum Kind { Resistor, Voltage, Current }
+
+@derive(Copy, Eq)
+struct Port { p: u64, n: u64 }
+
+struct Part {
+    name: str
+    line: u64
+    kind: Kind
+    port: Port
+    value: f64
+    branch: u64 = 0
+}
+
+struct Circuit {
+    title: str = ""
+    nodes: Vec<str> = ["0"]
+    parts: Vec<Part> = []
+    node_ids: Map<str, u64> = Map.new()
+    part_ids: Map<str, u64> = Map.new()
+    branches: u64 = 0
+}
+
+fn variable_count(c: Circuit) -> u64 { c.nodes.len() - 1 + c.branches }
+
+fn identifier(raw: str) -> str fails { Invalid } {
+    if raw.len() == 0 || raw.len() > 64 { fail Invalid { why: "expected a name of 1 to 64 characters" } }
+    for k in 0..raw.len() {
+        let b = raw.byte(k)
+        if b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' { continue }
+        if b != '_' && b != '.' && b != '-' && b != '+' && b != ':' {
+            fail Invalid { why: "invalid name '$raw'" }
+        }
+    }
+    raw.to_lowercase()
+}
+
+fn node_name(raw: str) -> str fails { Invalid } {
+    let name = identifier(raw)?
+    if name == "gnd" { return "0" }
+    name
+}
+
+fn intern_node(mut c: Circuit, raw: str) -> u64 fails { Invalid } {
+    let name = node_name(raw)?
+    if c.node_ids.get_view(name) is .Some(id) { return id }
+    let id = if name == "0" { 0u64 } else { c.nodes.len() }
+    if id != 0 { c.nodes.push(name.clone()) }
+    c.node_ids.insert(move name, id)
+    id
+}
+
+fn connect(mut c: Circuit, first: str, second: str) -> Port fails { Invalid } {
+    let p = intern_node(mut c, first)?
+    let n = intern_node(mut c, second)?
+    if p == n { fail Invalid { why: "both terminals connect to '${c.nodes[p]}'" } }
+    Port { p, n }
+}
+
+fn element_kind(name: str) -> Kind fails { Invalid } {
+    match name.byte(0) {
+        'r' => .Resistor,
+        'v' => .Voltage,
+        'i' => .Current,
+        _ => fail Invalid { why: "unsupported element '$name', expected R, V or I" },
+    }
+}
+
+fn dc_value(words: Vec<str>, kind: Kind) -> f64 fails { Invalid } {
+    if kind == .Resistor {
+        if words.len() != 4 { fail Invalid { why: "expected Rname positive negative resistance" } }
+        return resistance(words[3])?
+    }
+    if words.len() != 4 && !(words.len() == 5 && words[3].to_lowercase() == "dc") {
+        fail Invalid { why: "expected source positive negative [DC] value" }
+    }
+    let unit = if kind == .Voltage { "V" } else { "A" }
+    quantity(words[words.len() - 1], unit)?
+}
+
+fn add_element(mut c: Circuit, words: Vec<str>, line: u64) fails { Invalid } {
+    if c.parts.len() == MAX_PARTS { fail Invalid { why: "more than $MAX_PARTS elements" } }
+    let name = identifier(words[0])?
+    let kind = element_kind(name)?
+    if c.part_ids.get_view(name) is .Some(previous) {
+        fail Invalid { why: "duplicate '$name', first declared on line ${c.parts[previous].line}" }
+    }
+    let value = dc_value(words, kind)?
+    let port = connect(mut c, words[1], words[2])?
+    let part = Part { name: name.clone(), line, kind, port, value }
+    if kind == .Voltage {
+        c.branches += 1
+        part.branch = c.branches
+    }
+    if variable_count(c) > MAX_VARIABLES {
+        fail Invalid { why: "more than $MAX_VARIABLES voltage and branch-current unknowns" }
+    }
+    c.part_ids.insert(move name, c.parts.len())
+    c.parts.push(move part)
+}
+
+fn content(raw: str) -> str {
+    let text = raw.trim()
+    if text.starts_with("*") { return "" }
+    for i in 0..text.len() {
+        if text.byte(i) == ';' || text.byte(i) == '$' { return text[0..i].trim() }
+    }
+    text
+}
+
+fn parse_circuit(text: str) -> Circuit fails { Invalid } {
+    if text.len() > 1048576 { fail Invalid { why: "netlist exceeds 1 MiB" } }
+    let c = Circuit {}
+    let number: u64 = 0
+    let ended = false
+    let op = false
+    for raw in text.split("\n") {
+        number += 1
+        if raw.len() > 4096 { fail Invalid { why: "line $number exceeds 4096 bytes" } }
+        let line = content(raw)
+        if line == "" { continue }
+        if ended { fail Invalid { why: "line $number: unexpected content after .end" } }
+        let words = line.split_whitespace()
+        let head = words[0].to_lowercase()
+        if head == ".title" && words.len() > 1 && c.title == "" && c.parts.len() == 0 && !op {
+            c.title = line[words[0].len()..line.len()].trim()
+        } else if head == ".op" && words.len() == 1 && !op {
+            op = true
+        } else if head == ".end" && words.len() == 1 {
+            ended = true
+        } else if head.starts_with(".") {
+            fail Invalid { why: "line $number: unsupported or misplaced directive '$line'" }
+        } else {
+            try { add_element(mut c, words, number)? } catch {
+                Invalid { why } => fail Invalid { why: "line $number (${words[0]}): $why" },
+            }
+        }
+    }
+    if c.parts.len() == 0 { fail Invalid { why: "no elements in netlist" } }
+    if c.node_ids.get_view("0") is .None { fail Invalid { why: "missing ground, connect a terminal to 0 or GND" } }
+    c
+}
+
+fn read_circuit(path: str) -> Circuit needs { std.sys.Fs } fails { Invalid } {
+    let text = std.sys.Fs.read_text(path) ?? fail Invalid { why: "cannot read '$path' as UTF-8" }
+    try { parse_circuit(text)? } catch {
+        Invalid { why } => fail Invalid { why: "$path: $why" },
+    }
+}
+
+fn describe(c: Circuit) -> str {
+    let label = if c.title == "" { "" } else { "${c.title}\n" }
+    "$label${c.parts.len()} elements, ${c.nodes.len() - 1} non-ground nodes, ${variable_count(c)} unknowns"
+}

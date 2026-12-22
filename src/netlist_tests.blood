@@ -1,0 +1,41 @@
+namespace farad
+
+fn netlist_error(input: str) -> str {
+    try { parse_circuit(input)?; "" } catch { Invalid { why } => why }
+}
+
+test "case-insensitive ports preserve positive to negative polarity" {
+    let c = parse_circuit(" * bridge\r\n .title Two rails\nV1 A Gnd DC 5V\nrT a B 2.2k ; series\nI1 0 b -1mA\n.OP\n.end\n* done")?
+    assert c.title == "Two rails" && c.nodes.len() == 3 && c.nodes[1] == "a"
+    assert c.parts[1].port == Port { p: 1, n: 2 } && c.parts[1].value == 2200.0
+    assert c.parts[0].branch == 1 && c.parts[1].branch == 0 && c.parts[2].line == 5
+    assert c.parts[2].port == Port { p: 0, n: 2 } && c.parts[2].value == -0.001
+    assert c.node_ids.get_view("b") == .Some(2) && variable_count(c) == 3
+}
+
+test "diagnostics identify duplicates, missing ground and line errors" {
+    assert netlist_error("R1 a 0 1\nr1 b 0 2").contains("first declared on line 1")
+    assert netlist_error("R1 a b 10").contains("missing ground")
+    assert netlist_error("R1 0 GND 1").contains("both terminals")
+    assert netlist_error("\n* title\nRbad a 0 0").contains("line 3 (Rbad)")
+    assert netlist_error("V1 a 0 DC 3mA").contains("unexpected suffix")
+    assert netlist_error("I1 a 0 1\n.end\nV2 b 0 2").contains("after .end")
+    assert netlist_error("V1 a 0 1\n.op\n.op").contains("misplaced")
+}
+
+test "no unknown statements or trailing junk are ignored" {
+    for input in ["", "* just a comment", "V1 a 0 DC", "V1", "R1 a 0 1 t", "J1 a 0 1", ".include models", ".title", "R1 (out) 0 1k", "R1 0 a -1k", "R[1] a 0 1k"] {
+        assert netlist_error(input) != ""
+    }
+}
+
+test "guard against unbounded matrix dimensions and part lists" {
+    let circuit = ""
+    for i in 0..MAX_VARIABLES { circuit.push("R$i n$i 0 1\n") }
+    assert variable_count(parse_circuit(circuit)?) == MAX_VARIABLES
+    circuit.push("V1 n0 0 1")
+    assert netlist_error(circuit).contains("unknowns")
+    let bank = ""
+    for i in 0..(MAX_PARTS + 1) { bank.push("R$i out 0 1k\n") }
+    assert netlist_error(bank).contains("elements")
+}

@@ -17,6 +17,7 @@ struct Experiment {
     base: str = ""
     analysis: str = ""
     cursors: Vec<str> = []
+    viewport: Vec<str> = []
     comparisons: Vec<Comparison> = []
 }
 
@@ -84,6 +85,9 @@ fn add_study_line(mut entry: Experiment, head: str, body: str, line: str) fails 
     else if head == "cursors" && entry.cursors.len() == 0 {
         entry.cursors = body.split_whitespace()
         if entry.cursors.len() != 2 { fail Invalid { why: "expected cursors POSITION_A POSITION_B" } }
+    } else if head == "range" && entry.viewport.len() == 0 {
+        entry.viewport = body.split_whitespace()
+        if entry.viewport.len() != 2 { fail Invalid { why: "expected range MIN MAX" } }
     } else if head == "compare" {
         if entry.comparisons.len() >= MAX_COMPARISONS { fail Invalid { why: "at most $MAX_COMPARISONS comparisons" } }
         let variant = comparison(body)?

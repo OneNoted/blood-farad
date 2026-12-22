@@ -134,7 +134,12 @@
     $("zoom-in").addEventListener("click", () => zoom(.5));
     $("zoom-out").addEventListener("click", () => zoom(2));
     $("between").addEventListener("click", () => setRange(...state.cursors));
-    $("reset").addEventListener("click", () => { state.active = 0; fit(); setPositions(study().cursors); });
+    $("reset").addEventListener("click", () => {
+      state.active = 0;
+      state.range = [...study().viewport];
+      state.cursors = study().cursors.map(resolveX);
+      redraw();
+    });
     for (const [i,key] of ["a","b"].entries()) {
       const input = $("position-" + key);
       $("select-" + key).addEventListener("click", () => { state.active = i; markers(); });
@@ -172,7 +177,7 @@
     state.snap = params.has("snap");
     const xs = xValues();
     state.domain = [xs[0],xs.at(-1)];
-    state.range = [...state.domain];
+    state.range = [...study().viewport];
     state.cursors = [...study().cursors];
     for (const [i,key] of ["a","b"].entries()) {
       const n = Number(params.get(key));
@@ -223,7 +228,7 @@
     if (state.snap) p.set("snap","1");
     if (state.stats) p.set("stats","1");
     if (state.hidden.size) p.set("hide", [...state.hidden].join(","));
-    if (state.range[0] !== state.domain[0] || state.range[1] !== state.domain[1]) {
+    if (!study().viewport.every((v,i) => v === state.range[i])) {
       p.set("lo", state.range[0]); p.set("hi", state.range[1]);
     }
     state.cursors.forEach((v,i) => { if (v !== study().cursors[i]) p.set(i ? "b" : "a",v); });
@@ -251,7 +256,6 @@
       });
       $("legend").append(button);
     });
-    $("sample-count").textContent = view().title + " · " + base().x.length + (study().kind === "spectrum" ? " bins" : " samples");
     drawSelection();
   }
 
@@ -268,6 +272,11 @@
       unit:view().unit, axis:base().axis, title:study().title + " · " + view().title,
     });
     const isFull = state.domain.every((v,i) => v === state.range[i]);
+    const xs = xValues();
+    const last = lowerBound(xs,state.range[1]);
+    const n = last - lowerBound(xs,state.range[0]) + Number(xs[last] === state.range[1]);
+    const count = (isFull ? "" : n + " of ") + xs.length;
+    $("sample-count").textContent = view().title + " · " + count + (study().kind === "spectrum" ? " bins" : " samples");
     $("zoom-out").disabled = isFull;
     $("fit").disabled = isFull;
     markers();

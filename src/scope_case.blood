@@ -9,6 +9,7 @@ struct ScopeStudy {
     source: str
     analysis: str
     cursors: Vec<f64> = []
+    viewport: Vec<f64> = []
     runs: Vec<ScopeRun> = []
 }
 
@@ -46,20 +47,36 @@ fn case_circuit(base: Circuit, args: Vec<str>, variant: Comparison) -> Circuit f
     c
 }
 
-fn scope_cursors(run: ScopeRun, words: Vec<str>) -> Vec<f64> fails { Invalid } {
-    let n = run.x.len()
-    let first = run.x[0]
-    let last = run.x[n - 1]
-    if words.len() == 0 { return [run.x[n / 4], run.x[(3 * n) / 4]] }
+fn axis_positions(words: Vec<str>, unit: str, low: f64, high: f64) -> Vec<f64> fails { Invalid } {
     let positions: Vec<f64> = []
     for word in words {
-        let value = quantity(word, run.axis.unit)?
-        if value < first.min(last) || value > first.max(last) {
-            fail Invalid { why: "cursor '$word' outside the displayed axis" }
-        }
+        let value = quantity(word, unit)?
+        if coincident(value, low) { value = low }
+        if coincident(value, high) { value = high }
+        if value < low || value > high { fail Invalid { why: "position '$word' outside the displayed axis" } }
         positions.push(value)
     }
     positions
+}
+
+fn initialize_view(mut result: ScopeStudy, run: ScopeRun, item: Experiment) fails { Invalid } {
+    let a = run.x[0]
+    let b = run.x[run.x.len() - 1]
+    let bounds = axis_positions(item.viewport, run.axis.unit, a.min(b), a.max(b))?
+    if bounds.len() == 0 { bounds = [a.min(b), a.max(b)] }
+    if bounds[0] >= bounds[1] { fail Invalid { why: "range must be in increasing order" } }
+    let visible: Vec<f64> = []
+    for x in run.x {
+        if x < bounds[0] && coincident(x, bounds[0]) { bounds[0] = x }
+        if x > bounds[1] && coincident(x, bounds[1]) { bounds[1] = x }
+        if x >= bounds[0] && x <= bounds[1] { visible.push(x) }
+    }
+    let n = visible.len()
+    if n < 2 { fail Invalid { why: "initial range must contain at least two samples" } }
+    let cursors = axis_positions(item.cursors, run.axis.unit, bounds[0], bounds[1])?
+    if cursors.len() == 0 { cursors = [visible[n / 4], visible[(3 * n) / 4]] }
+    result.viewport = bounds
+    result.cursors = cursors
 }
 
 fn run_experiment(item: Experiment, deck: str, mut remaining: u64) -> ScopeStudy fails { Invalid } {
@@ -83,7 +100,7 @@ fn run_experiment(item: Experiment, deck: str, mut remaining: u64) -> ScopeStudy
         } catch {
             Invalid { why } => fail Invalid { why: "case '${variant.label}': $why" },
         }
-        if result.runs.len() == 0 { result.cursors = scope_cursors(run, item.cursors)? }
+        if result.runs.len() == 0 { initialize_view(mut result, run, item)? }
         remaining -= run.x.len() * (run.channels.len() + 1)
         result.runs.push(move run)
     }

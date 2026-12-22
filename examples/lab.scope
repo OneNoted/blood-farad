@@ -57,6 +57,7 @@ study harmonics Harmonic content
 circuit limiter.cir
 note A coherent four-cycle recording separates the odd harmonics of the limiter. Inspect the 1 kHz fundamental and the third harmonic at 3 kHz.
 spectrum 7.8125u 512 v(out) --window rect --remove-dc
+range 0 12k
 base 1.8 V
 compare 750 mV | Vin[peak]=750m
 compare 200 mV | Vin[peak]=200m

@@ -39,10 +39,7 @@ fn junction_change(c: Circuit, small: Linearization, part: Part, item: Spread) -
     DirectChange { amps: sign * collector * factor, base: sign * base * factor }
 }
 
-fn direct_change(c: Circuit, small: Linearization, item: Spread) -> DirectChange fails { Invalid } {
-    let part = c.parts[item.target.index]
-    let h = item.radius
-    let x = small.bias
+fn coefficient_change(c: Circuit, part: Part, x: Vec<f64>, h: f64) -> DirectChange {
     match part.kind {
         .Voltage => DirectChange { volts: h },
         .Current => DirectChange { amps: h },
@@ -51,9 +48,7 @@ fn direct_change(c: Circuit, small: Linearization, item: Spread) -> DirectChange
         .Vcvs => DirectChange { volts: difference(x, part.control) * h },
         .Cccs => DirectChange { amps: x[c.nodes.len() - 2 + part.sensor] * h },
         .Ccvs => DirectChange { volts: x[c.nodes.len() - 2 + part.sensor] * h },
-        .Diode => junction_change(c, small, part, item),
-        .Transistor => junction_change(c, small, part, item),
-        _ => fail Invalid { why: "storage values have no DC sensitivity" },
+        _ => DirectChange {},
     }
 }
 
@@ -79,25 +74,37 @@ fn signal_change(c: Circuit, small: Linearization, signal: Probe, dx: Vec<f64>, 
         difference(dx, be) * bias.base + difference(small.bias, be) * db
 }
 
-fn dc_sensitivity(c: Circuit, small: Linearization, signal: Probe, spec: Tolerances, group: u64) -> f64 fails { Invalid } {
+fn stamp_change(mut rhs: Vec<f64>, c: Circuit, part: Part, delta: DirectChange) {
+    if part.branch != 0 { rhs[branch_id(c, part) - 1] += delta.volts }
+    current(mut rhs, part.port, delta.amps)
+    if part.kind == .Transistor {
+        current(mut rhs, Port { p: part.base, n: part.port.n }, delta.base)
+    }
+}
+
+struct BiasChange { dx: Vec<f64>, direct: DirectChange }
+
+fn bias_change(c: Circuit, small: Linearization, watch: u64, spec: Tolerances, group: u64) -> BiasChange fails { Invalid } {
     let rhs: Vec<f64> = Vec.filled(variable_count(c), 0.0)
     let own = DirectChange {}
     for item in spec.items {
         if item.group != group { continue }
         let part = c.parts[item.target.index]
-        let delta = direct_change(c, small, item)?
-        if part.branch != 0 { rhs[branch_id(c, part) - 1] += delta.volts }
-        current(mut rhs, part.port, delta.amps)
-        if part.kind == .Transistor {
-            current(mut rhs, Port { p: part.base, n: part.port.n }, delta.base)
-        }
-        if item.target.index == signal.index {
+        let delta = if part.kind == .Diode || part.kind == .Transistor { junction_change(c, small, part, item) }
+                    else { coefficient_change(c, part, small.bias, item.radius) }
+        stamp_change(mut rhs, c, part, delta)
+        if item.target.index == watch {
             own.amps += delta.amps
             own.base += delta.base
         }
     }
     let dx = solve(small.factorization, rhs)?.x
-    let slope = signal_change(c, small, signal, dx, own)
+    BiasChange { dx, direct: own }
+}
+
+fn dc_sensitivity(c: Circuit, small: Linearization, signal: Probe, spec: Tolerances, group: u64) -> f64 fails { Invalid } {
+    let change = bias_change(c, small, signal.index, spec, group)?
+    let slope = signal_change(c, small, signal, change.dx, change.direct)
     if !slope.is_finite() { fail Invalid { why: "sensitivity of ${signal.column.name} out of range" } }
     slope
 }

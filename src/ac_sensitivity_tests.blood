@@ -1,0 +1,66 @@
+namespace farad
+
+fn check_ac_slopes(c: Circuit, spec: Tolerances, hz: f64, reference: Option<Probe>, names: Vec<str>) fails { Invalid } {
+    let point = ac_point(c, hz)?
+    let at = Conditions { frequency: .Some(hz), reference }
+    let signals = select_probes(c, names, 0)?.probes
+    let h = 0.00005
+    for group in 0..spec.groups.len() {
+        let work = c.clone()
+        let rows: Vec<Vec<f64>> = []
+        let offsets: Vec<f64> = Vec.filled(spec.groups.len(), 0.0)
+        for t in [-h, h] {
+            offsets[group] = t
+            apply_settings(mut work, spec, settings(spec, offsets))?
+            let row: Vec<f64> = []
+            measure_at(mut row, work, at, signals)?
+            rows.push(move row)
+        }
+        let change = ac_change(c, point, spec, group)?
+        for k in 0..signals.len() {
+            let slope = magnitude_change(point, change, observation(signals[k], at)?)?
+            let numerical = (rows[1][k] - rows[0][k]) / (2.0 * h)
+            assert near(slope, numerical, 5e-6 * slope.abs() + 1e-8 * rows[0][k].abs() + 1e-13)
+        }
+    }
+}
+
+test "RC gain sensitivity at cutoff is minus one half of relative capacitance change" {
+    let c = read_circuit("examples/lowpass.cir")?
+    let spec = tolerances(c, "C1 5%\nR1 4%", true)?
+    let hz = 1.0 / (TAU * 1e-4)
+    let point = ac_point(c, hz)?
+    let obs = observation(probe(c, "v(out)")?, Conditions { frequency: .Some(hz) })?
+    let change = ac_change(c, point, spec, 0)?
+    assert near(magnitude_change(point, change, obs)?, -0.025 / 2.0.sqrt(), 1e-15)
+    check_ac_slopes(c, spec, hz, .Some(probe(c, "i(c1)")?), ["v(in)", "v(out)", "i(r1)"])?
+}
+
+test "inductor and capacitor cross terms agree with perturbed series and parallel paths" {
+    let c = read_circuit("examples/resonator.cir")?
+    let spec = tolerances(c, "L1 3%\nC1 5%\nRw 10% coil\nRload 1% -coil", true)?
+    check_ac_slopes(c, spec, 1500.0, .None, ["v(out)", "i(l1)", "i(c1)", "i(vdrive)"])?
+    let floating = parse_circuit("I1 0 x AC 1m 37\nC1 x 0 1u")?
+    check_ac_slopes(floating, tolerances(floating, "C1 5%", true)?, 50.0, .None, ["v(x)", "i(i1)"])?
+}
+
+test "bias shift contributes to AC sensitivity of transistor terminal current" {
+    let c = read_circuit("examples/preamp.cir")?
+    let text = "Vrail 5%\nQgain[bf] 30\nQgain[is] 5%\nQgain[nf] 3%\nRtop 1% pair\nRe 2% -pair\nCin 10%"
+    check_ac_slopes(c, tolerances(c, text, true)?, 400.0, .Some(probe(c, "v(signal)")?),
+        ["v(out)", "ic(qgain)", "ib(qgain)", "ie(qgain)", "i(cin)"])?
+    let clamp = read_circuit("examples/clamp.cir")?
+    check_ac_slopes(clamp, tolerances(clamp, "Vdrive 0.2\nDpos[n] 5%\nDpos[is] 10%", true)?, 1000.0,
+        .None, ["v(out)", "i(dpos)"])?
+}
+
+test "the magnitude cusp at a perfect bridge null is explicit" {
+    let c = parse_circuit("Vin in 0 AC 1\nE1 out 0 in 0 0\nR1 out 0 1k")?
+    let spec = tolerances(c, "E1 0.1\nR1 1%", true)?
+    let point = ac_point(c, 1000.0)?
+    let obs = observation(probe(c, "v(out)")?, Conditions { frequency: .Some(1000.0) })?
+    let why = try { magnitude_change(point, ac_change(c, point, spec, 0)?, obs)?; "" }
+              catch { Invalid { why } => why }
+    assert why.contains("cusp")
+    assert magnitude_change(point, ac_change(c, point, spec, 1)?, obs)? == 0.0
+}

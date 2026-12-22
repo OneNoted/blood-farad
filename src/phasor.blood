@@ -15,6 +15,11 @@ struct Harmonic {
 }
 
 fn frequency_model(c: Circuit) -> FrequencyModel fails { Invalid } {
+    let circuit = if c.devices.len() == 0 { c } else { small_signal(c, dc_solution(c)?.x)? }
+    driven_model(circuit)?
+}
+
+fn driven_model(c: Circuit) -> FrequencyModel fails { Invalid } {
     let n = variable_count(c)
     let real: Vec<f64> = Vec.filled(n, 0.0)
     let imag: Vec<f64> = Vec.filled(n, 0.0)
@@ -37,8 +42,7 @@ fn frequency_model(c: Circuit) -> FrequencyModel fails { Invalid } {
         real.push(imag[i])
         labels.push("imag(${labels[i]})")
     }
-    let circuit = if c.devices.len() == 0 { c } else { small_signal(c, dc_solution(c)?.x)? }
-    FrequencyModel { circuit, g: dc_system(circuit).g, storage: storage_matrix(circuit), labels, drive: real }
+    FrequencyModel { circuit: c, g: dc_system(c).g, storage: storage_matrix(c), labels, drive: real }
 }
 
 fn harmonic_factor(model: FrequencyModel, hz: f64) -> Factor fails { Invalid } {

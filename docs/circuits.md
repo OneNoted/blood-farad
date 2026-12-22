@@ -21,6 +21,7 @@ Here a current source injects 4 mA into `a`. The voltage source forces `a` to si
 | `Iname p n [DC] value` | Ideal current source from p to n in amperes |
 | `Cname p n value`, `Lname p n value` | [Capacitance in farads and inductance in henries](frequency.md) |
 | `E`, `G`, `F`, `H` | [Controlled sources](sweeps.md#modeling-feedback) |
+| `Dname p n model` | [Exponential diode from anode to cathode](diodes.md) |
 | `.op` | Optional operating-point marker. The command line selects the analysis. |
 | `.end` | Optional end marker. Later statements are errors. |
 
@@ -34,7 +35,7 @@ Numbers accept a sign, decimal point, scientific exponent, optional scale and op
 
 `check FILE` validates syntax and limits. Run `op FILE` to check whether the circuit has a unique operating point. The `--json` form includes ground, node names and potentials, element names, terminal voltage, current and signed power, all in SI units. Reported voltage is V(p) − V(n), and current is positive entering p. Their product is absorbed power. A supply delivering energy therefore has negative watts.
 
-`port FILE POS NEG [LOAD]` observes an existing pair of nodes. Any elements already connected to them stay in the circuit. With no added load, the first solve gives the voltage between those nodes. A second solve sets independent sources to zero and injects one ampere from NEG to POS. The resulting voltage is the equivalent resistance in ohms. Supply a positive resistance to predict the new voltage, current and dissipation. Use `--json` last to obtain full precision.
+`port FILE POS NEG [LOAD]` observes an existing pair of nodes. Any elements already connected to them stay in the circuit. For a linear network with no added load, the first solve gives the voltage between those nodes. A second solve sets independent sources to zero and injects one ampere from NEG to POS. The resulting voltage is the equivalent resistance in ohms. Supply a positive resistance to predict the new voltage, current and dissipation. For nonlinear devices the [bias and loading rules](diodes.md#bias-and-incremental-loading) differ. Use `--json` last to obtain full precision.
 
 ## Numerical limits
 

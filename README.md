@@ -45,6 +45,8 @@ Bare values use SI units. Both `M` and `m` mean milli. Use `Meg` for mega, `u` o
 - [Signal probes and DC sweeps](docs/sweeps.md)
 - [Phasors, Bode curves and passbands](docs/frequency.md)
 - [Pulse sources and transient captures](docs/transient.md)
+- [Diode models and bias](docs/diodes.md)
+- [Nonlinear measurements in v0.5.0](docs/releases/v0.5.0.md)
 - [Time-domain analysis in v0.4.0](docs/releases/v0.4.0.md)
 - [Filter measurements in v0.3.0](docs/releases/v0.3.0.md)
 - [Controlled sources and component sweeps in v0.2.0](docs/releases/v0.2.0.md)

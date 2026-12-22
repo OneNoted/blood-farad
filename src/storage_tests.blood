@@ -24,5 +24,5 @@ test "reject nonphysical storage elements and identify singular DC returns" {
     }
     assert op_error("C1 out 0 1u").contains("no DC path")
     assert op_error("V1 a 0 1\nL1 a 0 1m").contains("ideal voltage loop")
-    assert (try dc_command(["dc", "examples/resonator.cir", "c1", "1n", "1u", "3", "v(out)"])) is .Err
+    assert (try sweep_command(["dc", "examples/resonator.cir", "c1", "1n", "1u", "3", "v(out)"])) is .Err
 }

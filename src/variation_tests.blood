@@ -32,6 +32,6 @@ test "diagnostics identify unmeasurable magnitudes and the setting at a singular
               catch { Invalid { why } => why }
     assert why.contains("e1=0") && why.contains("zero reference")
     assert (try measurement_column(at, probe(c, "p(e1)")?)) is .Err
-    assert (try vary_command(["vary", "examples/lowpass.cir", "c1", "1n", "10n", "5", "--at", "1k", "--at", "100", "v(out)"])) is .Err
-    assert (try vary_command(["vary", "examples/lowpass.cir", "c1", "1n", "10n", "5", "--ref", "v(in)", "v(out)"])) is .Err
+    assert (try sweep_command(["vary", "examples/lowpass.cir", "c1", "1n", "10n", "5", "--at", "1k", "--at", "100", "v(out)"])) is .Err
+    assert (try sweep_command(["vary", "examples/lowpass.cir", "c1", "1n", "10n", "5", "--ref", "v(in)", "v(out)"])) is .Err
 }

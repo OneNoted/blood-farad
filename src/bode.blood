@@ -141,9 +141,15 @@ fn bode_text(result: Bode, format: Format) -> str {
     out
 }
 
-fn ac_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+struct FrequencyRequest {
+    hz: Vec<f64>
+    log: bool
+    config: Response
+    format: Format
+}
+
+fn frequency_request(c: Circuit, args: Vec<str>) -> FrequencyRequest fails { Invalid } {
     if args.len() < 6 { fail Invalid { why: "expected ac FILE FIRST LAST POINTS [--linear] [--ref SIGNAL] [--unwrap] [--delay] SIGNAL..." } }
-    let c = read_circuit(args[1])?
     let first = positive(args[2], "Hz")?
     let last = positive(args[3], "Hz")?
     let count = bounded_count(args[4], 2, MAX_POINTS, "point count")?
@@ -167,6 +173,12 @@ fn ac_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     }
     let selection = select_probes(c, signals, 0)?
     let config = Response { signals: selection.probes, reference, unwrap, delay }
-    let result = bode(c, grid(first, last, count, !linear)?, config)?
-    bode_text(result, selection.format)
+    FrequencyRequest { hz: grid(first, last, count, !linear)?, log: !linear, config, format: selection.format }
+}
+
+fn ac_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+    if args.len() < 2 { fail Invalid { why: "expected ac FILE FIRST LAST POINTS SIGNAL..." } }
+    let c = read_circuit(args[1])?
+    let request = frequency_request(c, args)?
+    bode_text(bode(c, request.hz, request.config)?, request.format)
 }

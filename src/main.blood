@@ -35,8 +35,7 @@ fn command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if args[0] == "port" { return port_command(args)? }
     if args[0] == "transfer" { return transfer_command(args)? }
     if args[0] == "probe" { return probe_command(args)? }
-    if args[0] == "dc" { return dc_command(args)? }
-    if args[0] == "vary" { return vary_command(args)? }
+    if args[0] == "dc" || args[0] == "vary" { return sweep_command(args)? }
     if args[0] == "tolerance" { return tolerance_command(args)? }
     if args[0] == "sensitivity" { return sensitivity_command(args)? }
     if args[0] == "phasor" { return phasor_command(args)? }

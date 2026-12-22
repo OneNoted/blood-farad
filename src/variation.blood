@@ -63,22 +63,3 @@ fn ac_variation(c: Circuit, target: Parameter, values: Vec<f64>, at: Conditions,
     }
     table
 }
-
-fn vary_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
-    if args.len() < 9 { fail Invalid { why: "expected vary FILE PART FIRST LAST POINTS --at HZ [--ref SIGNAL] [--log] SIGNAL..." } }
-    let c = read_circuit(args[1])?
-    let target = parameter(c, args[2])?
-    let at = Conditions {}
-    let log = false
-    let words: Vec<str> = []
-    let i: u64 = 6
-    while i < args.len() {
-        if read_condition(mut at, c, args, i)? { i += 2; continue }
-        if args[i] == "--log" && !log { log = true }
-        else { words.push(args[i]) }
-        i += 1
-    }
-    let selection = select_probes(c, words, 0)?
-    let values = parameter_grid(target, args, log)?
-    render_table(ac_variation(c, target, values, at, selection.probes)?, selection.format)
-}

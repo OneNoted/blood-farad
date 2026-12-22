@@ -22,6 +22,7 @@ struct Experiment {
     viewport: Vec<str> = []
     comparisons: Vec<Comparison> = []
     measured: Option<RecordedFile> = .None
+    design: str = ""
 }
 
 struct SessionPlan {
@@ -88,6 +89,8 @@ fn add_study_line(mut entry: Experiment, head: str, body: str, line: str) fails 
     } else if head == "range" && entry.viewport.len() == 0 {
         entry.viewport = body.split_whitespace()
         if entry.viewport.len() != 2 { fail Invalid { why: "expected range MIN MAX" } }
+    } else if head == "design" && entry.design == "" {
+        entry.design = session_path(body, ".design")?
     } else if head == "measured" && entry.measured is .None {
         let pair = body.split("|")
         if pair.len() != 2 { fail Invalid { why: "expected measured LABEL | FILE.csv" } }

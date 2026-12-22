@@ -1,5 +1,11 @@
 namespace farad
 
+struct StudyFiles {
+    deck: str
+    csv: str = ""
+    brief: str = ""
+}
+
 struct ScopeStudy {
     key: str
     title: str
@@ -12,6 +18,7 @@ struct ScopeStudy {
     viewport: Vec<f64> = []
     runs: Vec<ScopeRun> = []
     measured: Option<ScopeMeasurement> = .None
+    design: Option<ScopeDesign> = .None
 }
 
 fn case_circuit(base: Circuit, args: Vec<str>, variant: Comparison) -> Circuit fails { Invalid } {
@@ -79,20 +86,31 @@ fn initialize_view(mut result: ScopeStudy, run: ScopeRun, item: Experiment) fail
     result.cursors = cursors
 }
 
-fn run_experiment(item: Experiment, deck: str, csv: str, mut remaining: u64) -> ScopeStudy fails { Invalid } {
-    if deck.len() > 131072 { fail Invalid { why: "scope netlist exceeds 128 KiB" } }
-    let base = parse_circuit(deck)?
+fn scope_source(deck: str) -> str {
     let source = ""
     for line in deck.split("\n") {
         let clean = content(line)
         if clean != "" { source.push("$clean\n") }
     }
+    source
+}
+
+fn run_experiment(item: Experiment, files: StudyFiles, mut remaining: u64) -> ScopeStudy fails { Invalid } {
+    if files.deck.len() > 131072 { fail Invalid { why: "scope netlist exceeds 128 KiB" } }
+    let base = parse_circuit(files.deck)?
+    let source = scope_source(files.deck)
     let args = analysis_args(item)
     let result = ScopeStudy {
         key: item.key, title: item.title, note: item.note, kind: args[0], file: item.circuit, source, analysis: item.analysis,
     }
     let variants = [Comparison { label: item.base }]
     for extra in item.comparisons { variants.push(extra) }
+    if item.design != "" {
+        let design = try { scope_design(base, item, files.brief, mut variants)? } catch {
+            Invalid { why } => fail Invalid { why: "${item.design}: $why" },
+        }
+        result.design = .Some(move design)
+    }
     for variant in variants {
         let run = try {
             let c = case_circuit(base, args, variant)?
@@ -106,7 +124,7 @@ fn run_experiment(item: Experiment, deck: str, csv: str, mut remaining: u64) -> 
     }
     if item.measured is .Some(input) {
         let overlay = try {
-            scope_measurement(base, args, variants, result.runs[0], input, csv, mut remaining)?
+            scope_measurement(base, args, variants, result.runs[0], input, files.csv, mut remaining)?
         } catch { Invalid { why } => fail Invalid { why: "${input.file}: $why" } }
         result.measured = .Some(move overlay)
     }

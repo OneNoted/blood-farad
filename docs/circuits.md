@@ -24,7 +24,7 @@ Here a current source injects 4 mA into `a`. The voltage source forces `a` to si
 | `.op` | Optional operating-point marker. The command line selects the analysis. |
 | `.end` | Optional end marker. Later statements are errors. |
 
-Voltage and current sources also accept [AC magnitude and phase](frequency.md).
+Voltage and current sources also accept [AC magnitude and phase](frequency.md) and [time-varying waveforms](transient.md).
 
 A star at the start of a trimmed line marks a comment. A semicolon or dollar sign ends a statement. Names are case-insensitive, 1 to 64 ASCII characters long, and may contain letters, digits and `_ . - + :` without spaces. Use `0` or `GND` for the common reference. Terminal names must be distinct. Element names must be unique.
 

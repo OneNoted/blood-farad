@@ -30,4 +30,5 @@ run = [
     "python3 tests/transistor.py",
     "python3 tests/tolerance.py",
     "python3 tests/waveform.py",
+    "python3 tests/session.py",
 ]

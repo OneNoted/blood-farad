@@ -6,6 +6,7 @@ fn usage() -> str {
     let text = "farad divider VOLTS UPPER LOWER [LOAD] [--json]"
     text.push("\nfarad check FILE")
     text.push("\nfarad op FILE [--json]")
+    text.push("\nfarad port FILE POS NEG [LOAD] [--json]")
     text.push("\nfarad --version")
     text.push("\nUse engineering prefixes such as 330, 4.7k and 1Meg. M and m both mean milli.")
     text
@@ -15,6 +16,7 @@ fn command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if args.len() == 0 || (args.len() == 1 && args[0] == "--help") { return usage() }
     if args.len() == 1 && args[0] == "--version" { return "farad $VERSION" }
     if args.len() == 2 && args[0] == "check" { return describe(read_circuit(args[1])?) }
+    if args[0] == "port" { return port_command(args)? }
     if args[0] == "op" { return op_command(args)? }
     if args[0] == "divider" { return divider_command(args)? }
     fail Invalid { why: "unknown command '${args[0]}'\n${usage()}" }

@@ -1,0 +1,7 @@
+.title Bridge before connecting the readout
+Vrail rail 0 3.3
+Rbias rail sense 10k
+Rprobe sense 0 12k
+Rtop rail ref 10k
+Rbottom ref 0 10k
+.end

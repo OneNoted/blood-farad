@@ -1,0 +1,137 @@
+namespace farad
+
+const MAX_FFT: u64 = 16384
+
+@derive(Copy, Eq)
+enum Window { Rectangular, Hann, BlackmanHarris }
+
+fn window_name(window: Window) -> str {
+    match window {
+        .Rectangular => "rect",
+        .Hann => "hann",
+        .BlackmanHarris => "blackman-harris",
+    }
+}
+
+fn window_weight(window: Window, i: u64, n: u64) -> f64 {
+    let angle = TAU * i.to_f64() / n.to_f64()
+    match window {
+        .Rectangular => 1.0,
+        .Hann => 0.5 - 0.5 * angle.cos(),
+        .BlackmanHarris => 0.35875 - 0.48829 * angle.cos() + 0.14128 * (2.0 * angle).cos() - 0.01168 * (3.0 * angle).cos(),
+    }
+}
+
+fn check_fft_size(n: u64) fails { Invalid } {
+    let size: u64 = 8
+    while size < n && size < MAX_FFT { size *= 2 }
+    if n != size { fail Invalid { why: "choose a power of two from 8 to $MAX_FFT samples" } }
+}
+
+fn bit_reverse(mut values: Vec<Phasor>) {
+    let n = values.len()
+    let j: u64 = 0
+    for i in 1..n {
+        let bit = n / 2
+        while j >= bit { j -= bit; bit /= 2 }
+        j += bit
+        if j > i {
+            let swap = values[i]
+            values[i] = values[j]
+            values[j] = swap
+        }
+    }
+}
+
+fn fft(mut values: Vec<Phasor>) fails { Invalid } {
+    let n = values.len()
+    check_fft_size(n)?
+    bit_reverse(mut values)
+    let size: u64 = 2
+    while size <= n {
+        let half = size / 2
+        for j in 0..half {
+            let angle = -TAU * j.to_f64() / size.to_f64()
+            let wr = if 4 * j == size { 0.0 } else { angle.cos() }
+            let wi = angle.sin()
+            let i = j
+            while i < n {
+                let left = values[i]
+                let right = values[i + half]
+                let re = wr * right.re - wi * right.im
+                let im = wr * right.im + wi * right.re
+                values[i] = Phasor { re: left.re + re, im: left.im + im }
+                values[i + half] = Phasor { re: left.re - re, im: left.im - im }
+                i += size
+            }
+        }
+        size *= 2
+    }
+}
+
+struct Bin {
+    frequency_hz: f64
+    peak: f64
+    db: Option<f64> = .None
+    phase_deg: Option<f64> = .None
+}
+
+struct Spectrum {
+    samples: u64
+    rate_hz: f64
+    resolution_hz: f64
+    window: str
+    removed_dc: Option<f64> = .None
+    bins: Vec<Bin> = []
+}
+
+fn spectrum(values: Vec<f64>, interval: f64, window: Window, detrend: bool) -> Spectrum fails { Invalid } {
+    let n = values.len()
+    check_fft_size(n)?
+    let rate = 1.0 / interval
+    let resolution = rate / n.to_f64()
+    if !rate.is_finite() || resolution <= 0.0 { fail Invalid { why: "invalid sample interval" } }
+    let result = Spectrum { samples: n, rate_hz: rate, resolution_hz: resolution, window: window_name(window) }
+    let anchor = if detrend { values[0] } else { 0.0 }
+    let scale = 0.0
+    for value in values {
+        if !value.is_finite() { fail Invalid { why: "nonfinite FFT sample" } }
+        scale = scale.max((value - anchor).abs())
+    }
+    if !scale.is_finite() {
+        anchor = 0.0
+        scale = 0.0
+        for value in values { scale = scale.max(value.abs()) }
+    }
+    if scale == 0.0 { scale = 1.0 }
+    let center = 0.0
+    if detrend {
+        let sum = Accumulator {}
+        for value in values { accumulate(mut sum, (value - anchor) / scale) }
+        center = (sum.total + sum.residual) / n.to_f64()
+        let removed = center.mul_add(scale, anchor)
+        if !removed.is_finite() { fail Invalid { why: "DC level out of range" } }
+        result.removed_dc = .Some(removed)
+    }
+    let data: Vec<Phasor> = []
+    let gain = Accumulator {}
+    for i in 0..n {
+        let weight = window_weight(window, i, n)
+        accumulate(mut gain, weight)
+        data.push(Phasor { re: ((values[i] - anchor) / scale - center) * weight })
+    }
+    fft(mut data)?
+    let correction = 1.0 / (gain.total + gain.residual)
+    for k in 0..(n / 2 + 1) {
+        let factor = if k == 0 || k == n / 2 { correction } else { 2.0 * correction }
+        let peak = data[k].re.hypot(data[k].im) * factor * scale
+        if !peak.is_finite() { fail Invalid { why: "spectral amplitude out of range in bin $k" } }
+        let bin = Bin { frequency_hz: k.to_f64() * resolution, peak }
+        if peak > 0.0 {
+            bin.db = .Some(20.0 * peak.log10())
+            bin.phase_deg = .Some(phase(data[k]))
+        }
+        result.bins.push(bin)
+    }
+    result
+}

@@ -17,7 +17,7 @@ test "a memoryless nonlinear transient agrees with the same DC bias sweep" {
     let c = parse_circuit("Vin a 0 PWL(0 -2 1m 2)\nR1 a b 1k\nDp b 0 m\nDn 0 b m\n.model m D")?
     let signals = select_probes(c, ["v(b)", "i(dp)", "p(dn)"], 0)?.probes
     let record = transient(c, TimeRequest { interval: 0.0001, stop: 0.001 }, signals)?
-    let dc = dc_sweep(c, 0, grid(-2.0, 2.0, 11, false)?, signals)?
+    let dc = dc_sweep(c, part_parameter(c, 0)?, grid(-2.0, 2.0, 11, false)?, signals)?
     for i in 0..record.rows.len() {
         for j in 1..4 { assert near(record.rows[i][j], dc.rows[i][j], 1e-11) }
     }

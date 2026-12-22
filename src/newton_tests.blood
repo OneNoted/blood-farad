@@ -21,7 +21,7 @@ test "a simplified indicator agrees with the external resistor load line" {
 test "opposed junctions mirror one another over a bipolar sweep" {
     let c = read_circuit("examples/clamp.cir")?
     let probes = select_probes(c, ["v(out)", "i(dpos)", "i(dneg)", "p(dpos)"], 0)?.probes
-    let table = dc_sweep(c, 0, [-5.0, -0.5, 0.0, 0.5, 5.0], probes)?
+    let table = dc_sweep(c, part_parameter(c, 0)?, [-5.0, -0.5, 0.0, 0.5, 5.0], probes)?
     for i in 0..5 {
         let left = table.rows[i]
         let right = table.rows[4 - i]

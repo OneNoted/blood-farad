@@ -25,7 +25,7 @@ test "DC and switching traces include base-input power with consistent signed te
     let c = read_circuit("examples/switch.cir")?
     let signals = select_probes(c, ["ic(qswitch)", "ib(qswitch)", "ie(qswitch)", "v(base)", "v(out)", "p(qswitch)"], 0)?.probes
     let record = transient(c, TimeRequest { interval: 10e-6, stop: 0.0001, edges: true }, signals)?
-    let sweep = dc_sweep(c, 1, [0.0, 0.25, 0.65, 1.0, 3.3], signals)?
+    let sweep = dc_sweep(c, part_parameter(c, 1)?, [0.0, 0.25, 0.65, 1.0, 3.3], signals)?
     for rows in [record.rows, sweep.rows] {
         for row in rows {
             assert near(row[1] + row[2] + row[3], 0.0, 1e-14)

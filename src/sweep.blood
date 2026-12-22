@@ -1,24 +1,5 @@
 namespace farad
 
-fn component_unit(kind: Kind) -> str {
-    match kind {
-        .Resistor => "ohm",
-        .Capacitor => "F",
-        .Inductor => "H",
-        .Voltage => "V",
-        .Current => "A",
-        .Vccs => "S",
-        .Ccvs => "ohm",
-        _ => "",
-    }
-}
-
-fn parameter_value(kind: Kind, raw: str) -> f64 fails { Invalid } {
-    if kind == .Resistor { return resistance(raw)? }
-    if kind == .Inductor || kind == .Capacitor { return positive(raw, component_unit(kind))? }
-    quantity(raw, component_unit(kind))?
-}
-
 struct SourcePlan {
     factorization: Factor
     bias: Vec<f64>
@@ -42,23 +23,24 @@ fn sweep_solution(c: Circuit, index: u64, plan: Option<SourcePlan>) -> Solution 
     dc_solution(c)?
 }
 
-fn dc_sweep(c: Circuit, index: u64, values: Vec<f64>, probes: Vec<Probe>) -> Table fails { Invalid } {
+fn dc_sweep(c: Circuit, target: Parameter, values: Vec<f64>, probes: Vec<Probe>) -> Table fails { Invalid } {
+    require_dc_effect(target)?
+    let index = target.index
     let part = c.parts[index]
-    let axis = Column { name: part.name, unit: component_unit(part.kind) }
-    let table = signal_table(c, probes, .Some(axis))
+    let table = signal_table(c, probes, .Some(target.column))
     let work = c.clone()
     let plan: Option<SourcePlan> = .None
     if c.devices.len() == 0 && (part.kind == .Voltage || part.kind == .Current) {
         plan = .Some(source_plan(c, index)?)
     }
     for value in values {
-        work.parts[index].value = value
         let row: Vec<f64> = [value]
         try {
+            set_parameter(mut work, target, value)?
             let result = sweep_solution(work, index, plan)?
             dc_signals(mut row, work, probes, result.x)?
         } catch {
-            Invalid { why } => fail Invalid { why: "${part.name}=$value: $why" },
+            Invalid { why } => fail Invalid { why: "${target.column.name}=$value: $why" },
         }
         table.rows.push(move row)
     }
@@ -70,17 +52,12 @@ fn dc_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
         fail Invalid { why: "expected dc FILE PART FIRST LAST POINTS [--log] SIGNAL... [--json|--csv]" }
     }
     let c = read_circuit(args[1])?
-    let index = lookup_part(c, args[2])?
-    let kind = c.parts[index].kind
-    if kind == .Diode || kind == .Transistor { fail Invalid { why: "sweep a bias source or resistor instead of a device model" } }
-    if kind == .Inductor || kind == .Capacitor {
-        fail Invalid { why: "inductance and capacitance do not affect a DC operating point" }
-    }
-    let first = parameter_value(kind, args[3])?
-    let last = parameter_value(kind, args[4])?
+    let target = parameter(c, args[2])?
+    let first = parameter_value(target, args[3])?
+    let last = parameter_value(target, args[4])?
     let count = bounded_count(args[5], 2, MAX_POINTS, "point count")?
     let log = args[6] == "--log"
     let selection = select_probes(c, args, if log { 7u64 } else { 6u64 })?
     let values = grid(first, last, count, log)?
-    render_table(dc_sweep(c, index, values, selection.probes)?, selection.format)
+    render_table(dc_sweep(c, target, values, selection.probes)?, selection.format)
 }

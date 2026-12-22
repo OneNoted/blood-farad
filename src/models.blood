@@ -60,7 +60,7 @@ fn diode_model(spec: ModelSpec) -> Junction fails { Invalid } {
             _ => fail Invalid { why: "unsupported diode parameter '${item.key}', use IS or N" },
         }
     }
-    if result.saturation < 1e-30 || result.saturation > 1.0 { fail Invalid { why: "IS must lie between 1e-30 and 1 A" } }
-    if result.ideality < 0.1 || result.ideality > 20.0 { fail Invalid { why: "N must lie between 0.1 and 20" } }
+    check_field(.Saturation, result.saturation)?
+    check_field(.ForwardFactor, result.ideality)?
     result
 }

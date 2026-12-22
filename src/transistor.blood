@@ -18,13 +18,11 @@ fn device_model(spec: ModelSpec) -> DeviceModel fails { Invalid } {
             _ => fail Invalid { why: "unsupported bipolar parameter '${field.key}', use IS, BF, BR, NF or NR" },
         }
     }
-    if model.saturation < 1e-30 || model.saturation > 1.0 { fail Invalid { why: "IS must lie between 1e-30 and 1 A" } }
-    if model.bf.min(model.br) < 0.001 || model.bf.max(model.br) > 1e6 {
-        fail Invalid { why: "BF and BR must lie between 0.001 and 1000000" }
-    }
-    if model.nf.min(model.nr) < 0.1 || model.nf.max(model.nr) > 20.0 {
-        fail Invalid { why: "NF and NR must lie between 0.1 and 20" }
-    }
+    check_field(.Saturation, model.saturation)?
+    check_field(.ForwardGain, model.bf)?
+    check_field(.ReverseGain, model.br)?
+    check_field(.ForwardFactor, model.nf)?
+    check_field(.ReverseFactor, model.nr)?
     .ThreeTerminal(model)
 }
 

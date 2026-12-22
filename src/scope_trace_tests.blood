@@ -1,0 +1,50 @@
+namespace farad
+
+fn test_experiment(text: str, deck: str) -> ScopeStudy fails { Invalid } {
+    let plan = parse_session("title Bench\nstudy one One\ncircuit sample.cir\n$text")?
+    let remaining = SCOPE_VALUES
+    run_experiment(plan.experiments[0], deck, mut remaining)?
+}
+
+test "session comparisons begin from the same deck and preserve nonuniform time grids and measurements" {
+    let deck = "* note\nVin a 0 PWL(0 0 300u 1 400u 2)\nR1 a 0 1k ; removed"
+    let query = "tran 200u 510u i(r1) --edges\ncompare Half | R1=2k\ncompare Double | R1=500"
+    let result = test_experiment(query, deck)?
+    assert !result.source.contains("note") && !result.source.contains("removed")
+    assert result.runs[0].x.len() == 5 && result.runs[0].x == result.runs[2].x
+    assert result.runs[0].channels[0].values[3] == .Some(0.002)
+    assert result.runs[1].channels[0].values[3] == .Some(0.001)
+    assert result.runs[2].channels[0].values[3] == .Some(0.004)
+    let stats = result.runs[2].channels[0].stats ?? fail Invalid { why: "missing time statistics" }
+    assert stats.integral_unit == "C" && near(stats.maximum_s, 400e-6, 1e-14)
+}
+
+test "AC records keep exact nulls, response units and log axis order" {
+    let result = test_experiment("ac 10k 10 5 --delay --ref v(in) v(out)\ncursors 1k 100",
+        "Vin in 0 AC 1\nE1 out 0 in 0 0\nR1 out 0 1k")?
+    let run = result.runs[0]
+    assert run.log && run.x[0] == 10000.0 && run.x[4] == 10.0 && result.cursors[1] == 100.0
+    assert run.channels[0].values[0] == .Some(0.0) && run.channels[0].signal.unit == ""
+    assert run.channels[1].values[0] is .None && run.channels[2].values[2] is .None
+    assert run.channels[3].view == "delay" && run.channels[3].values[1] is .None
+}
+
+test "changing a sine amplitude is independent of the DC source and the baseline FFT" {
+    let deck = "Vin in 0 SIN(0 1 1k)\nR1 in 0 1k"
+    let result = test_experiment("spectrum 15.625u 64 v(in) --window rect\ncompare Small | Vin[peak]=300mV", deck)?
+    assert result.runs[0].x.len() == 33 && result.runs[0].channels[0].view == "peak"
+    assert near(result.runs[0].channels[0].values[1] ?? 0.0, 1.0, 1e-13)
+    assert near(result.runs[1].channels[0].values[1] ?? 0.0, 0.3, 1e-13)
+}
+
+test "scope catches conflicting comparisons, out-of-range markers and oversized analyses" {
+    let deck = "Vin in 0 AC 1 SIN(0 1 1k)\nR1 in out 1k\nC1 out 0 100n"
+    for query in ["dc R1 1k 2k 5 i(r1)\ncompare Same | R1=2k", "dc Vin 0 3 3 v(out)\ncompare Other | C1=1n",
+        "ac 1k 10k 101 v(out)\ncompare Same | Vin=0.5", "tran 1u 20u v(in)\ncompare Other | Vin=2",
+        "tran 1u 20u v(in)\ncursors 1u 4m", "tran 1u", "tran 1u 1m v(out) --csv", "ac 1 10k 10000 v(out)"] {
+        assert (try test_experiment(query, deck)) is .Err
+    }
+    assert (try scope_size(2000, 3, 7000)) is .Err
+    let valid = test_experiment("vary C1 1n 1u 4 --at 500 --log v(out)\ncompare Series | R1=2k", deck)?
+    assert valid.runs[1].log && valid.runs[0].axis.name == "c1"
+}

@@ -1,0 +1,5 @@
+.title RC response to a short logic pulse
+Vdrive in 0 PULSE(0 3.3 50u 2u 2u 250u 500u)
+Rin in out 1k
+Cout out 0 100n
+.end

@@ -1,0 +1,144 @@
+namespace farad
+
+@derive(Copy)
+struct Knot { time: f64, value: f64 }
+
+struct Tone {
+    offset: f64
+    amplitude: f64
+    frequency: f64
+    damping: f64
+    radians: f64
+}
+
+struct Wave {
+    knots: Vec<Knot> = []
+    delay: f64 = 0.0
+    period: f64 = 0.0
+    tone: Option<Tone> = .None
+}
+
+fn next_knot(knots: Vec<Knot>, time: f64) -> u64 {
+    let a: u64 = 0
+    let b = knots.len()
+    while a < b {
+        let middle = a + (b - a) / 2
+        if knots[middle].time <= time { a = middle + 1 }
+        else { b = middle }
+    }
+    a
+}
+
+fn wave_at(wave: Wave, time: f64) -> f64 {
+    let elapsed = (time - wave.delay).max(0.0)
+    if wave.tone is .Some(tone) {
+        let angle = TAU * tone.frequency * elapsed + tone.radians
+        let envelope = (-tone.damping * elapsed).exp()
+        return tone.offset + tone.amplitude * angle.sin() * envelope
+    }
+    if wave.period > 0.0 { elapsed -= (elapsed / wave.period).floor() * wave.period }
+    let right = next_knot(wave.knots, elapsed)
+    if right == 0 { return wave.knots[0].value }
+    let a = wave.knots[right - 1]
+    if right == wave.knots.len() { return a.value }
+    let b = wave.knots[right]
+    let t = (elapsed - a.time) / (b.time - a.time)
+    a.value * (1.0 - t) + b.value * t
+}
+
+fn wave_break(wave: Wave, after: f64, limit: f64) -> f64 {
+    if after < wave.delay { return limit.min(wave.delay) }
+    if wave.tone is .Some { .. } { return limit }
+    if wave.period == 0.0 {
+        let at = next_knot(wave.knots, after)
+        if at == wave.knots.len() { return limit }
+        return limit.min(wave.knots[at].time)
+    }
+    let cycle = ((after - wave.delay) / wave.period).floor()
+    for n in 0..2 {
+        let start = wave.delay + (cycle + n.to_f64()) * wave.period
+        for knot in wave.knots {
+            if knot.time == wave.period { continue }
+            let time = start + knot.time
+            if time > after { return time.min(limit) }
+        }
+    }
+    limit
+}
+
+fn nonnegative(raw: str, unit: str) -> f64 fails { Invalid } {
+    let value = quantity(raw, unit)?
+    if value < 0.0 { fail Invalid { why: "expected a nonnegative value, got '$raw'" } }
+    value
+}
+
+fn pulse_wave(fields: Vec<str>, unit: str) -> Wave fails { Invalid } {
+    if fields.len() != 7 { fail Invalid { why: "expected PULSE(low high delay rise fall width period)" } }
+    let low = quantity(fields[0], unit)?
+    let high = quantity(fields[1], unit)?
+    let delay = nonnegative(fields[2], "s")?
+    let rise = positive(fields[3], "s")?
+    let fall = positive(fields[4], "s")?
+    let width = positive(fields[5], "s")?
+    let period = positive(fields[6], "s")?
+    let upper = rise + width
+    let end = upper + fall
+    if end > period && end - period > 1e-14 * period {
+        fail Invalid { why: "pulse rise, width and fall exceed the period" }
+    }
+    if !(delay + period).is_finite() || delay + rise <= delay || delay + upper <= delay + rise || delay + end.min(period) <= delay + upper {
+        fail Invalid { why: "pulse edges indistinguishable at this precision" }
+    }
+    Wave { delay, period, knots: [
+        Knot { time: 0.0, value: low }, Knot { time: rise, value: high },
+        Knot { time: upper, value: high }, Knot { time: end.min(period), value: low },
+    ] }
+}
+
+fn piecewise_wave(fields: Vec<str>, unit: str) -> Wave fails { Invalid } {
+    if fields.len() < 4 || fields.len() % 2 != 0 { fail Invalid { why: "expected PWL(time value time value ...)" } }
+    let knots: Vec<Knot> = []
+    for i in 0..(fields.len() / 2) {
+        let time = nonnegative(fields[2 * i], "s")?
+        let value = quantity(fields[2 * i + 1], unit)?
+        if i == 0 && time != 0.0 { fail Invalid { why: "PWL must start at zero seconds" } }
+        if i > 0 && time <= knots[i - 1].time { fail Invalid { why: "PWL times must increase strictly" } }
+        knots.push(Knot { time, value })
+    }
+    Wave { knots }
+}
+
+fn sine_wave(fields: Vec<str>, unit: str) -> Wave fails { Invalid } {
+    if fields.len() < 3 || fields.len() > 6 {
+        fail Invalid { why: "expected SIN(offset amplitude frequency [delay [damping [phase]]])" }
+    }
+    let offset = quantity(fields[0], unit)?
+    let amplitude = quantity(fields[1], unit)?
+    let frequency = positive(fields[2], "Hz")?
+    let delay = if fields.len() >= 4 { nonnegative(fields[3], "s")? } else { 0.0 }
+    let damping = if fields.len() >= 5 { nonnegative(fields[4], "Hz")? } else { 0.0 }
+    let phase = if fields.len() == 6 { quantity(fields[5], "deg")? } else { 0.0 }
+    if !(offset.abs() + amplitude.abs()).is_finite() || !(TAU * frequency).is_finite() || phase.abs() > 360000.0 {
+        fail Invalid { why: "sine parameters out of range" }
+    }
+    Wave { delay, tone: .Some(Tone { offset, amplitude, frequency, damping, radians: phase * TAU / 360.0 }) }
+}
+
+fn parse_wave(words: Vec<str>, start: u64, unit: str) -> Wave fails { Invalid } {
+    let expression = words[start].clone()
+    for i in (start + 1)..words.len() { expression.push(" ${words[i]}") }
+    let parts = expression.split("(")
+    if parts.len() != 2 || !expression.ends_with(")") { fail Invalid { why: "expected a parenthesized waveform" } }
+    let body = parts[1][0..parts[1].len() - 1]
+    let fields: Vec<str> = []
+    for segment in body.split(",") {
+        if segment.trim() == "" { fail Invalid { why: "empty waveform argument" } }
+        for item in segment.split_whitespace() { fields.push(item) }
+    }
+    match parts[0].trim().to_lowercase() {
+        "pulse" => pulse_wave(fields, unit)?,
+        "pwl" => piecewise_wave(fields, unit)?,
+        "sin" => sine_wave(fields, unit)?,
+        _ => fail Invalid { why: "unsupported waveform '${parts[0]}'" },
+    }
+}

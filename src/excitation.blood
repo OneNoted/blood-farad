@@ -5,7 +5,7 @@ const TAU: f64 = 6.283185307179586
 @derive(Copy)
 struct Phasor { re: f64 = 0.0, im: f64 = 0.0 }
 
-struct Drive { dc: f64 = 0.0, ac: Phasor = Phasor {} }
+struct Drive { dc: f64 = 0.0, ac: Phasor = Phasor {}, wave: Option<Wave> = .None }
 
 fn polar(amplitude: f64, degrees: f64) -> Phasor fails { Invalid } {
     if amplitude < 0.0 { fail Invalid { why: "AC magnitude cannot be negative, use a phase of 180 degrees" } }
@@ -21,10 +21,21 @@ fn polar(amplitude: f64, degrees: f64) -> Phasor fails { Invalid } {
 
 fn source_drive(words: Vec<str>, kind: Kind) -> Drive fails { Invalid } {
     let count = words.len()
-    let syntax = "expected source p n [DC value] [AC magnitude [phase]]"
+    let syntax = "expected source p n [DC value] [AC magnitude [phase]] [waveform]"
     if count < 4 { fail Invalid { why: syntax } }
     let unit = component_unit(kind)
     let drive = Drive {}
+    for j in 3..words.len() {
+        let token = words[j].to_lowercase()
+        if token.contains("(") || token == "pwl" || token == "sin" || token == "pulse" {
+            let wave = parse_wave(words, j, unit)?
+            drive.dc = wave_at(wave, 0.0)
+            drive.wave = .Some(move wave)
+            count = j
+            break
+        }
+    }
+    if count == 3 { return drive }
     let i: u64 = 3
     if words[i].to_lowercase() != "ac" {
         if words[i].to_lowercase() == "dc" { i += 1 }

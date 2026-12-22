@@ -1,0 +1,55 @@
+namespace farad
+
+fn test_wave(spec: str) -> Wave fails { Invalid } {
+    let c = parse_circuit("V1 x 0 $spec")?
+    c.parts[0].wave ?? fail Invalid { why: "missing waveform" }
+}
+
+test "pulse timing covers finite transitions and the next cycle" {
+    let wave = test_wave("PULSE(0, 3.3V, 10us, 2us, 4us, 10us, 30us)")?
+    assert wave_at(wave, 0.0) == 0.0 && near(wave_at(wave, 11e-6), 1.65, 1e-12)
+    assert near(wave_at(wave, 24e-6), 1.65, 1e-12) && wave_at(wave, 30e-6) == 0.0
+    assert near(wave_at(wave, 43e-6), 3.3, 1e-12)
+    let t = 0.0
+    for target in [10.0, 12.0, 22.0, 26.0, 40.0, 42.0, 52.0, 56.0] {
+        t = wave_break(wave, t, 1.0)
+        assert near(t, target * 1e-6, 1e-18)
+    }
+}
+
+test "pulse edges stay distinct when fall completes exactly at the next cycle" {
+    let wave = test_wave("PULSE(0 1 0 1u 1u 3u 5u)")?
+    let t = 0.0
+    for i in 0..200 {
+        let next = wave_break(wave, t, 1.0)
+        assert next - t > 0.99e-6 && next - t < 3.01e-6
+        t = next
+    }
+}
+
+test "PWL interpolates and holds the last level without creating future edges" {
+    let w = test_wave("pwl (0 -1, 2m 1, 4m 4)")?
+    assert wave_at(w, 0.0) == -1.0 && near(wave_at(w, 0.003), 2.5, 1e-14)
+    assert wave_at(w, 0.002) == 1.0 && wave_at(w, 0.02) == 4.0
+    assert wave_break(w, 0.002, 0.01) == 0.004 && wave_break(w, 0.004, 0.01) == 0.01
+}
+
+test "DC, AC and time-domain settings coexist on a source" {
+    let c = parse_circuit("V1 x 0 DC 3 AC 2 90 SIN(1 0.5 1k 1m 10 90)")?
+    let p = c.parts[0]
+    let w = p.wave ?? fail Invalid { why: "missing sine" }
+    assert p.value == 3.0 && p.ac.re == 0.0 && p.ac.im == 2.0
+    assert wave_at(w, 0.0) == 1.5 && wave_at(w, 0.001) == 1.5
+    assert near(wave_at(w, 0.0015), 1.0 - 0.5 * (-0.005).exp(), 1e-14)
+    assert wave_break(w, 0.0, 1.0) == 0.001 && wave_break(w, 0.001, 1.0) == 1.0
+    let sensor = read_circuit("examples/sensor.cir")?
+    assert near(sensor.parts[0].value, 2e-6, 1e-18)
+}
+
+test "ambiguous schedules, bad units and incomplete sources fail at the netlist line" {
+    for spec in ["PULSE(1 0 0 0 1 1 2)", "PULSE(0 1 1 2 3 4 5)", "PULSE(0 1 1e20 1 1 2 7)",
+                 "PWL(0 0 0 1)", "PWL(1 1 2 2)", "PWL(0 0 1)", "PWL(0 1 2 1A)",
+                 "PWL(0 0,,2 2)", "SIN(1 2 -1)", "SIN(0 1 1k", "SIN(0 1 1k) AC 1", "DC SIN(0 1 1)"] {
+        assert netlist_error("V1 x 0 $spec").contains("line 1")
+    }
+}

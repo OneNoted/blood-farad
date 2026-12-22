@@ -1,0 +1,7 @@
+.title Photocurrent ramp with input capacitance
+Ilight 0 raw PWL(0 2u 100u 2u 150u 24u 350u 24u 370u 8u 600u 8u)
+Rbias raw 0 100k
+Cinput raw 0 330p
+Ebuffer out 0 raw out 100k
+Rload out 0 10k
+.end

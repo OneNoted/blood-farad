@@ -20,6 +20,7 @@ struct Part {
     sensor_name: str = ""
     sensor: u64 = 0
     ac: Phasor = Phasor {}
+    wave: Option<Wave> = .None
 }
 
 struct Circuit {
@@ -112,7 +113,7 @@ fn add_element(mut c: Circuit, words: Vec<str>, line: u64) fails { Invalid } {
     let drive = if kind == .Voltage || kind == .Current { source_drive(words, kind)? }
                 else { Drive { dc: dc_value(words, kind)? } }
     let port = connect(mut c, words[1], words[2])?
-    let part = Part { name: name.clone(), line, kind, port, value: drive.dc, ac: drive.ac }
+    let part = Part { name: name.clone(), line, kind, port, value: drive.dc, ac: drive.ac, wave: drive.wave }
     if kind == .Vcvs || kind == .Vccs {
         part.control = connect(mut c, words[3], words[4])?
     }

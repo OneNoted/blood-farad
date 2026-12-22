@@ -10,6 +10,7 @@ fn usage() -> str {
     text.push("\nfarad probe FILE SIGNAL... [--json|--csv]")
     text.push("\nfarad dc FILE PART FIRST LAST POINTS [--log] SIGNAL... [--json|--csv]")
     text.push("\nfarad phasor FILE FREQUENCY SIGNAL... [--json|--csv]")
+    text.push("\nfarad ac FILE FIRST LAST POINTS [--linear] [--ref SIGNAL] [--unwrap] SIGNAL... [--json|--csv]")
     text.push("\nSignals are 'v(out)', 'v(p,n)', 'i(part)' or 'p(part)'.")
     text.push("\nfarad --version")
     text.push("\nUse engineering prefixes such as 330, 4.7k and 1Meg. M and m both mean milli.")
@@ -24,6 +25,7 @@ fn command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if args[0] == "probe" { return probe_command(args)? }
     if args[0] == "dc" { return dc_command(args)? }
     if args[0] == "phasor" { return phasor_command(args)? }
+    if args[0] == "ac" { return ac_command(args)? }
     if args[0] == "op" { return op_command(args)? }
     if args[0] == "divider" { return divider_command(args)? }
     fail Invalid { why: "unknown command '${args[0]}'\n${usage()}" }

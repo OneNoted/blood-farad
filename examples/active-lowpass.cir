@@ -1,0 +1,9 @@
+.title Two-pole unity-gain active low-pass
+Vin input 0 DC 0.5 AC 0.1 20
+R1 input tap 10k
+R2 tap sense 10k
+Cfeedback tap out 22n
+Cground sense 0 10n
+Ebuffer out 0 sense out 100k
+Rload out 0 47k
+.end

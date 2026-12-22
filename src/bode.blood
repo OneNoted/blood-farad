@@ -1,0 +1,148 @@
+namespace farad
+
+struct Response {
+    signals: Vec<Probe>
+    reference: Option<Probe> = .None
+    unwrap: bool = false
+}
+
+struct Bode {
+    title: str
+    columns: Vec<Column> = []
+    rows: Vec<Vec<Option<f64>>> = []
+}
+
+fn normalized(value: Phasor, reference: Phasor) -> Phasor fails { Invalid } {
+    let peak = reference.re.abs().max(reference.im.abs())
+    if peak == 0.0 { fail Invalid { why: "zero reference signal" } }
+    let a = reference.re / peak
+    let b = reference.im / peak
+    let factor = a * a + b * b
+    let x = value.re / peak
+    let y = value.im / peak
+    let result = Phasor { re: (x * a + y * b) / factor, im: (y * a - x * b) / factor }
+    if !result.re.is_finite() || !result.im.is_finite() { fail Invalid { why: "signal ratio out of range" } }
+    result
+}
+
+fn response_name(signal: Probe, reference: Option<Probe>) -> Column {
+    if reference is .Some(base) {
+        let unit = ""
+        if signal.kind != base.kind { unit = if signal.kind == .Volts { "ohm" } else { "S" } }
+        return Column { name: "${signal.column.name}/${base.column.name}", unit }
+    }
+    signal.column
+}
+
+fn response_at(c: Circuit, model: FrequencyModel, hz: f64, config: Response) -> Vec<Phasor> fails { Invalid } {
+    let state = harmonic(model, hz)?
+    let base = Phasor { re: 1.0 }
+    if config.reference is .Some(item) {
+        base = ac_signal(c, item, state)?
+        if base.re == 0.0 && base.im == 0.0 {
+            fail Invalid { why: "zero reference ${item.column.name} at $hz Hz" }
+        }
+    }
+    let result: Vec<Phasor> = []
+    for item in config.signals {
+        let value = ac_signal(c, item, state)?
+        result.push(normalized(value, base)?)
+    }
+    result
+}
+
+fn continued_angle(degrees: f64, previous: Option<f64>) -> f64 {
+    if previous is .Some(last) {
+        if (last - degrees).abs() > 180.0 {
+            return degrees + 360.0 * ((last - degrees) / 360.0).round()
+        }
+    }
+    degrees
+}
+
+fn phase(value: Phasor) -> f64 {
+    value.im.atan2(value.re) * 360.0 / TAU
+}
+
+fn bode_sample(mut row: Vec<Option<f64>>, value: Phasor, before: Option<f64>) -> Option<f64> fails { Invalid } {
+    let amplitude = value.re.hypot(value.im)
+    if !amplitude.is_finite() { fail Invalid { why: "response magnitude out of range" } }
+    row.push(.Some(amplitude))
+    if amplitude == 0.0 {
+        row.push(.None)
+        row.push(.None)
+        return .None
+    }
+    let degrees = continued_angle(phase(value), before)
+    row.push(.Some(20.0 * amplitude.log10()))
+    row.push(.Some(degrees))
+    .Some(degrees)
+}
+
+fn bode(c: Circuit, hz: Vec<f64>, config: Response) -> Bode fails { Invalid } {
+    if config.signals.len() * hz.len() > 100000 { fail Invalid { why: "more than 100000 frequency and signal pairs" } }
+    let model = frequency_model(c)?
+    let output = Bode { title: c.title, columns: [Column { name: "frequency", unit: "Hz" }] }
+    let previous: Vec<Option<f64>> = []
+    for item in config.signals {
+        let col = response_name(item, config.reference)
+        output.columns.push(Column { name: "mag(${col.name})", unit: col.unit })
+        output.columns.push(Column { name: "db(${col.name})", unit: "dB${col.unit}" })
+        output.columns.push(Column { name: "phase(${col.name})", unit: "deg" })
+        previous.push(.None)
+    }
+    for frequency in hz {
+        let values = response_at(c, model, frequency, config)?
+        let row: Vec<Option<f64>> = [.Some(frequency)]
+        for i in 0..values.len() {
+            let last = if config.unwrap { previous[i] } else { .None }
+            previous[i] = bode_sample(mut row, values[i], last)?
+        }
+        output.rows.push(move row)
+    }
+    output
+}
+
+fn bode_text(result: Bode, format: Format) -> str {
+    if format == .Json { return std.json.encode(result) }
+    let csv = format == .Csv
+    let out = table_header(result.title, result.columns, csv)
+    for row in result.rows {
+        out.push("\n")
+        for i in 0..row.len() {
+            if i != 0 { out.push(if csv { "," } else { "  " }) }
+            if row[i] is .Some(value) {
+                out.push(table_cell(value, result.columns[i].unit, csv))
+            } else if !csv { out.push("–") }
+        }
+    }
+    out
+}
+
+fn ac_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+    if args.len() < 6 { fail Invalid { why: "expected ac FILE FIRST LAST POINTS [--linear] [--ref SIGNAL] [--unwrap] SIGNAL..." } }
+    let c = read_circuit(args[1])?
+    let first = positive(args[2], "Hz")?
+    let last = positive(args[3], "Hz")?
+    let count = bounded_count(args[4], 2, MAX_POINTS, "point count")?
+    let reference: Option<Probe> = .None
+    let linear = false
+    let unwrap = false
+    let signals: Vec<str> = []
+    let i: u64 = 5
+    while i < args.len() {
+        let word = args[i]
+        if word == "--ref" {
+            if i + 1 == args.len() || reference is .Some { .. } { fail Invalid { why: "expected one --ref SIGNAL" } }
+            i += 1
+            reference = .Some(probe(c, args[i])?)
+        } else if word == "--linear" && !linear { linear = true }
+        else if word == "--unwrap" && !unwrap { unwrap = true }
+        else { signals.push(word) }
+        i += 1
+    }
+    let selection = select_probes(c, signals, 0)?
+    let config = Response { signals: selection.probes, reference, unwrap }
+    let result = bode(c, grid(first, last, count, !linear)?, config)?
+    bode_text(result, selection.format)
+}

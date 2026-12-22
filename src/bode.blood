@@ -40,7 +40,8 @@ struct Reading {
     delay: Option<f64> = .None
 }
 
-fn response_at(c: Circuit, model: FrequencyModel, hz: f64, config: Response) -> Vec<Reading> fails { Invalid } {
+fn response_at(model: FrequencyModel, hz: f64, config: Response) -> Vec<Reading> fails { Invalid } {
+    let c = model.circuit
     let f = harmonic_factor(model, hz)?
     let state = harmonic_solution(f, model.drive, TAU * hz)?
     let slope: Option<Harmonic> = .None
@@ -112,7 +113,7 @@ fn bode(c: Circuit, hz: Vec<f64>, config: Response) -> Bode fails { Invalid } {
         previous.push(.None)
     }
     for frequency in hz {
-        let values = response_at(c, model, frequency, config)?
+        let values = response_at(model, frequency, config)?
         let row: Vec<Option<f64>> = [.Some(frequency)]
         for i in 0..values.len() {
             let last = if config.unwrap { previous[i] } else { .None }

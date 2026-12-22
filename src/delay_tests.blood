@@ -22,8 +22,8 @@ test "active and resonant circuit delays track independent centered phase differ
         for hz in [10.0, 1000.0, 1591.0, 100000.0] {
             let delta = hz * 1e-5
             let model = frequency_model(c)?
-            let low = phase(response_at(c, model, hz - delta, config)?[0].value)
-            let high = phase(response_at(c, model, hz + delta, config)?[0].value)
+            let low = phase(response_at(model, hz - delta, config)?[0].value)
+            let high = phase(response_at(model, hz + delta, config)?[0].value)
             let expected = (low - high) / (720.0 * delta)
             let row = bode(c, [hz], config)?.rows[0]
             assert near(row[4] ?? -1.0, expected, expected.abs() * 1e-6 + 1e-13)

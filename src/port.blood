@@ -19,27 +19,40 @@ struct Equivalent {
     negative: str
     open_volts: f64
     source_ohms: f64
+    incremental: bool = false
     load: Option<LoadResult> = .None
 }
 
 fn equivalent(c: Circuit, port: Port, load: Option<f64>) -> Equivalent fails { Invalid } {
-    if c.devices.len() != 0 { fail Invalid { why: "linear port analysis requires a circuit without junctions" } }
     let system = dc_system(c)
-    let f = dc_factor(c, system.g)?
-    let bias = solve(f, system.rhs)?
+    let nonlinear = c.devices.len() != 0
+    let x: Vec<f64> = []
+    let f = if nonlinear {
+        x = dc_solution(c)?.x
+        dc_factor(c, dc_system(small_signal(c, x)?).g)?
+    } else {
+        let linear = dc_factor(c, system.g)?
+        x = solve(linear, system.rhs)?.x
+        linear
+    }
     let injected: Vec<f64> = Vec.filled(variable_count(c), 0.0)
     current(mut injected, port, -1.0)
     let response = solve(f, injected)?
-    let open = difference(bias.x, port)
+    let open = difference(x, port)
     let source = difference(response.x, port)
     if !open.is_finite() || !source.is_finite() { fail Invalid { why: "port result out of range" } }
     let result = Equivalent {
-        positive: c.nodes[port.p], negative: c.nodes[port.n], open_volts: open, source_ohms: source,
+        positive: c.nodes[port.p], negative: c.nodes[port.n], open_volts: open, source_ohms: source, incremental: nonlinear,
     }
     if load is .Some(ohms) {
         if ohms <= 0.0 || !ohms.is_finite() { fail Invalid { why: "expected a positive, finite load" } }
-        if source == -ohms { fail Invalid { why: "load cancels source resistance" } }
-        let volts = tap_voltage(open, source, ohms)
+        let volts = if nonlinear {
+            conductance(mut system.g, port, port, 1.0 / ohms)
+            difference(newton(c, system, x)?.x, port)
+        } else {
+            if source == -ohms { fail Invalid { why: "load cancels source resistance" } }
+            tap_voltage(open, source, ohms)
+        }
         let amps = volts / ohms
         let watts = volts * amps
         if !watts.is_finite() { fail Invalid { why: "load power out of range" } }
@@ -51,7 +64,8 @@ fn equivalent(c: Circuit, port: Port, load: Option<f64>) -> Equivalent fails { I
 fn port_text(result: Equivalent) -> str {
     let text = "Port  ${result.positive} to ${result.negative}"
     text.push("\nOpen circuit  ${engineering(result.open_volts, "V")}")
-    text.push("\nSource resistance  ${engineering(result.source_ohms, "ohm")}")
+    let label = if result.incremental { "Incremental resistance" } else { "Source resistance" }
+    text.push("\n$label  ${engineering(result.source_ohms, "ohm")}")
     if result.load is .Some(item) {
         text.push("\nWith ${engineering(item.ohms, "ohm")}  ${engineering(item.volts, "V")}")
         text.push("  ${engineering(item.amps, "A")}  ${engineering(item.watts, "W")}")

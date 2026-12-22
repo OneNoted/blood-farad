@@ -1,0 +1,44 @@
+namespace farad
+
+test "incremental junction resistance comes from the actual bias current" {
+    let c = parse_circuit("Ib 0 out DC 1m AC 1u\nD1 out 0 m\n.model m D(IS=2p N=1.5)")?
+    let port = equivalent(c, lookup_port(c, "out", "0")?, .None)?
+    let slope = (0.001 + 2e-12) / (1.5 * THERMAL_VOLTAGE)
+    assert port.incremental && near(port.source_ohms, 1.0 / slope, 1e-10)
+    let row = phasor_row(c, 1000.0, ["v(out)", "i(d1)"])?
+    assert near(row[1], 1e-6 / slope, 1e-14) && near(row[3], 1e-6, 1e-15)
+    assert c.parts[1].kind == .Diode && c.devices.len() == 1
+}
+
+test "a heavy added load requires a fresh nonlinear operating point" {
+    let base = "V1 rail 0 3.3\nR1 rail led 330\nD1 led 0 m\n.model m D(IS=2e-20 N=1.8)"
+    let c = parse_circuit(base)?
+    let port = equivalent(c, lookup_port(c, "led", "0")?, .Some(100.0))?
+    let load = port.load ?? fail Invalid { why: "missing load" }
+    let measured = operating("$base\nRload led 0 100")?
+    assert near(load.volts, measured.parts[3].volts, 1e-12)
+    assert near(load.amps, measured.parts[3].amps, 1e-12)
+    assert (load.volts - tap_voltage(port.open_volts, port.source_ohms, 100.0)).abs() > 0.5
+}
+
+test "AC and DC finite differences agree on a bidirectional clamp" {
+    let c = read_circuit("examples/clamp.cir")?
+    let signals = select_probes(c, ["v(out)", "i(dpos)", "i(dneg)"], 0)?.probes
+    let h = 0.000001
+    let dc = dc_sweep(c, 0, [1.2 - h, 1.2 + h], signals)?
+    let ac = phasors(c, 600.0, signals)?.rows[0]
+    for i in 0..signals.len() {
+        let response = (dc.rows[1][i + 1] - dc.rows[0][i + 1]) / (2.0 * h)
+        assert near(response, ac[2 * i + 1], 1e-9) && ac[2 * i + 2] == 0.0
+    }
+}
+
+test "frequency response includes a biased junction shunting a capacitor" {
+    let c = parse_circuit("Ib 0 x DC 0.1m AC 1\nD1 x 0 m\nC1 x 0 1u\n.model m D(IS=1p)")?
+    let r = THERMAL_VOLTAGE / (0.0001 + 1e-12)
+    let config = relative_response(c, "v(x)", "i(ib)")?
+    config.delay = true
+    let row = bode(c, [1.0 / (TAU * r * 1e-6)], config)?.rows[0]
+    assert near(row[1] ?? 0.0, r / 2.0.sqrt(), 1e-8)
+    assert near(row[3] ?? 0.0, -45.0, 1e-9) && near(row[4] ?? 0.0, 0.5 * r * 1e-6, 1e-12)
+}

@@ -1,6 +1,7 @@
 namespace farad
 
 struct FrequencyModel {
+    circuit: Circuit
     g: Matrix
     storage: Matrix
     labels: Vec<str>
@@ -14,7 +15,6 @@ struct Harmonic {
 }
 
 fn frequency_model(c: Circuit) -> FrequencyModel fails { Invalid } {
-    if c.devices.len() != 0 { fail Invalid { why: "AC analysis needs a linearized junction model" } }
     let n = variable_count(c)
     let real: Vec<f64> = Vec.filled(n, 0.0)
     let imag: Vec<f64> = Vec.filled(n, 0.0)
@@ -37,7 +37,8 @@ fn frequency_model(c: Circuit) -> FrequencyModel fails { Invalid } {
         real.push(imag[i])
         labels.push("imag(${labels[i]})")
     }
-    FrequencyModel { g: dc_system(c).g, storage: storage_matrix(c), labels, drive: real }
+    let circuit = if c.devices.len() == 0 { c } else { small_signal(c, dc_solution(c)?.x)? }
+    FrequencyModel { circuit, g: dc_system(circuit).g, storage: storage_matrix(circuit), labels, drive: real }
 }
 
 fn harmonic_factor(model: FrequencyModel, hz: f64) -> Factor fails { Invalid } {
@@ -102,11 +103,12 @@ fn ac_signal(c: Circuit, item: Probe, state: Harmonic) -> Phasor fails { Invalid
 }
 
 fn phasors(c: Circuit, hz: f64, probes: Vec<Probe>) -> Table fails { Invalid } {
-    let state = harmonic(frequency_model(c)?, hz)?
+    let model = frequency_model(c)?
+    let state = harmonic(model, hz)?
     let table = Table { title: c.title, columns: [Column { name: "frequency", unit: "Hz" }] }
     let row: Vec<f64> = [hz]
     for item in probes {
-        let value = ac_signal(c, item, state)?
+        let value = ac_signal(model.circuit, item, state)?
         let col = item.column
         table.columns.push(Column { name: "re(${col.name})", unit: col.unit })
         table.columns.push(Column { name: "im(${col.name})", unit: col.unit })

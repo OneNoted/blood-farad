@@ -10,6 +10,7 @@ fn usage() -> str {
     text.push("\nfarad transfer FILE SOURCE SIGNAL [--json]")
     text.push("\nfarad probe FILE SIGNAL... [--json|--csv]")
     text.push("\nfarad dc FILE PART FIRST LAST POINTS [--log] SIGNAL... [--json|--csv]")
+    text.push("\nfarad vary FILE PART FIRST LAST POINTS --at HZ [--ref SIGNAL] [--log] SIGNAL... [--json|--csv]")
     text.push("\nfarad phasor FILE FREQUENCY SIGNAL... [--json|--csv]")
     text.push("\nfarad ac FILE FIRST LAST POINTS [--linear] [--ref SIGNAL] [--unwrap] [--delay] SIGNAL... [--json|--csv]")
     text.push("\nfarad band FILE FIRST LAST POINTS SIGNAL [--ref SIGNAL] [--drop DB] [--json]")
@@ -28,6 +29,7 @@ fn command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if args[0] == "transfer" { return transfer_command(args)? }
     if args[0] == "probe" { return probe_command(args)? }
     if args[0] == "dc" { return dc_command(args)? }
+    if args[0] == "vary" { return vary_command(args)? }
     if args[0] == "phasor" { return phasor_command(args)? }
     if args[0] == "ac" { return ac_command(args)? }
     if args[0] == "band" { return band_command(args)? }

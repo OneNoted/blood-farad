@@ -47,17 +47,21 @@ fn dc_sweep(c: Circuit, target: Parameter, values: Vec<f64>, probes: Vec<Probe>)
     table
 }
 
+fn parameter_grid(target: Parameter, args: Vec<str>, log: bool) -> Vec<f64> fails { Invalid } {
+    let first = parameter_value(target, args[3])?
+    let last = parameter_value(target, args[4])?
+    let count = bounded_count(args[5], 2, MAX_POINTS, "point count")?
+    grid(first, last, count, log)?
+}
+
 fn dc_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     if args.len() < 7 {
         fail Invalid { why: "expected dc FILE PART FIRST LAST POINTS [--log] SIGNAL... [--json|--csv]" }
     }
     let c = read_circuit(args[1])?
     let target = parameter(c, args[2])?
-    let first = parameter_value(target, args[3])?
-    let last = parameter_value(target, args[4])?
-    let count = bounded_count(args[5], 2, MAX_POINTS, "point count")?
     let log = args[6] == "--log"
     let selection = select_probes(c, args, if log { 7u64 } else { 6u64 })?
-    let values = grid(first, last, count, log)?
+    let values = parameter_grid(target, args, log)?
     render_table(dc_sweep(c, target, values, selection.probes)?, selection.format)
 }

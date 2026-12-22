@@ -19,9 +19,12 @@ Here a current source injects 4 mA into `a`. The voltage source forces `a` to si
 | `Rname p n value` | Positive resistance in ohms |
 | `Vname p n [DC] value` | Ideal voltage source imposing the specified drop in volts |
 | `Iname p n [DC] value` | Ideal current source from p to n in amperes |
+| `Cname p n value`, `Lname p n value` | [Capacitance in farads and inductance in henries](frequency.md) |
 | `E`, `G`, `F`, `H` | [Controlled sources](sweeps.md#modeling-feedback) |
 | `.op` | Optional operating-point marker. The command line selects the analysis. |
 | `.end` | Optional end marker. Later statements are errors. |
+
+Voltage and current sources also accept [AC magnitude and phase](frequency.md).
 
 A star at the start of a trimmed line marks a comment. A semicolon or dollar sign ends a statement. Names are case-insensitive, 1 to 64 ASCII characters long, and may contain letters, digits and `_ . - + :` without spaces. Use `0` or `GND` for the common reference. Terminal names must be distinct. Element names must be unique.
 

@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">
+<title>Circuit lab</title>
+<style>{{SCOPE_STYLE}}</style>
+</head>
+<body>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<symbol id="i-wave" viewBox="0 0 32 24"><path d="M1 12h4l3-8 5 16 5-16 5 16 3-8h5"/></symbol>
+<symbol id="i-circuit" viewBox="0 0 24 24"><path d="M3 5h5m8 0h5v14h-7M3 5v14h7M8 3h8v4H8zM10 15v8m4-8v8"/></symbol>
+<symbol id="i-save" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+<symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 2.8c-1 .4-1 1-1 2M12 17v.1"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+<symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+<symbol id="i-fold" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+<symbol id="i-redo" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1.4 7M4 4v6h6"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 5V3H4v13h1"/></symbol>
+<symbol id="i-range" viewBox="0 0 24 24"><path d="M4 4v16m16-16v16M8 12h8m-6-3-3 3 3 3m4-6 3 3-3 3"/></symbol>
+</svg>
+<header class="masthead">
+  <div class="mast-title">
+    <svg aria-hidden="true" class="wave"><use href="#i-wave"/></svg>
+    <h1 id="lab-title">Circuit lab</h1>
+    <span id="lab-summary"></span>
+  </div>
+  <div class="actions">
+    <button id="help" class="plain" aria-label="Keyboard shortcuts and scope help" title="Scope help (?)"><svg><use href="#i-help"/></svg></button>
+    <button id="circuit"><svg><use href="#i-circuit"/></svg>Circuit</button>
+    <details id="export">
+      <summary><svg><use href="#i-save"/></svg>Export<svg class="down"><use href="#i-fold"/></svg></summary>
+      <div class="menu">
+        <button id="csv">Visible traces <b>CSV</b></button>
+        <button id="svg">Current plot <b>SVG</b></button>
+        <button id="raw">Complete session <b>JSON</b></button>
+      </div>
+    </details>
+  </div>
+</header>
+<div class="layout">
+  <aside>
+    <h2 class="nav-title"><span>Studies</span><span id="study-count"></span></h2>
+    <nav id="studies" aria-label="Circuit studies"></nav>
+    <div class="nav-foot" id="version"></div>
+  </aside>
+  <main>
+    <div class="mobile-nav">
+      <label for="picker">Study</label>
+      <select id="picker"></select>
+    </div>
+    <section class="study-intro" aria-labelledby="study-title">
+      <div class="eyebrow"><span id="kind"></span><span id="file"></span></div>
+      <h2 id="study-title" tabindex="-1"></h2>
+      <p id="note"></p>
+    </section>
+    <section id="instrument" aria-label="Signal comparison">
+      <div class="toolbar">
+        <div id="views" role="group" aria-label="Measurement view"></div>
+        <div class="navigation" role="group" aria-label="Plot range">
+          <button id="zoom-out" title="Zoom out (−)" aria-label="Zoom out"><svg><use href="#i-minus"/></svg></button>
+          <button id="zoom-in" title="Zoom in (+)" aria-label="Zoom in"><svg><use href="#i-plus"/></svg></button>
+          <button id="between" title="Show between cursors" aria-label="Show between cursors"><svg><use href="#i-range"/></svg></button>
+          <button id="fit" title="Fit full range (0)" aria-label="Fit full range"><svg><use href="#i-fit"/></svg>Fit</button>
+        </div>
+      </div>
+      <div class="screen">
+        <div class="screen-header">
+          <div id="legend" role="group" aria-label="Trace visibility"></div>
+          <span id="sample-count"></span>
+        </div>
+        <div id="stage">
+          <svg id="plot" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="plot-title plot-desc"></svg>
+          <div id="tooltip" hidden></div>
+        </div>
+        <div class="cursor-strip" id="cursors">
+          <div class="cursor-control a">
+            <button id="select-a" aria-label="Activate cursor A" title="Set cursor A on the plot (A)">A</button>
+            <input id="position-a" aria-label="Cursor A position" spellcheck="false" autocomplete="off">
+          </div>
+          <div class="cursor-control b">
+            <button id="select-b" aria-label="Activate cursor B" title="Set cursor B on the plot (B)">B</button>
+            <input id="position-b" aria-label="Cursor B position" spellcheck="false" autocomplete="off">
+          </div>
+          <div id="difference"></div>
+          <label id="snap-label"><input type="checkbox" id="snap">Snap to sample</label>
+          <button id="reset" title="Reset cursors" aria-label="Reset cursors"><svg><use href="#i-redo"/></svg></button>
+        </div>
+      </div>
+    </section>
+    <section class="readouts" aria-label="Measurements">
+      <div class="readout-bar">
+        <div class="tabs" role="group" aria-label="Measurement table">
+          <button id="read-cursors" aria-pressed="true">Cursors</button>
+          <button id="read-stats" aria-pressed="false">Statistics</button>
+        </div>
+        <span id="measurement-note"></span>
+      </div>
+      <div class="numbers">
+        <table id="readings"><thead></thead><tbody></tbody></table>
+      </div>
+    </section>
+    <div id="sr-status" class="sr" aria-live="polite"></div>
+    <noscript>Enable JavaScript in this file to examine the embedded simulation data.</noscript>
+  </main>
+</div>
+<dialog id="source-dialog">
+  <div class="dialog-head"><h2>Circuit</h2><button class="dismiss plain" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+  <div class="dialog-body">
+    <div class="code-head"><h3 id="sheet-name"></h3><button id="copy" class="plain"><svg><use href="#i-copy"/></svg>Copy</button></div>
+    <pre id="deck"></pre>
+    <h3>Analysis</h3>
+    <pre id="analysis"></pre>
+    <h3>Case settings</h3>
+    <dl id="settings"></dl>
+  </div>
+</dialog>
+<dialog id="help-dialog">
+  <div class="dialog-head"><h2>Using the scope</h2><button class="dismiss plain" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+  <div class="dialog-body">
+    <p>Every trace in this file comes from a saved simulation. Open Circuit to inspect the netlist, command and component changes for the selected study.</p>
+    <h3>Measure</h3>
+    <p>Drag a cursor, tap the plot or type a value with units in the A and B fields. The table shows B minus A. Values between samples follow straight lines on the displayed axes. Spectrum cursors always use sampled bins.</p>
+    <h3>Compare</h3>
+    <p>Select a trace name to hide or restore it. Double-click to isolate one case. Statistics use the entire record. Export saves the visible data, the current plot or the full session.</p>
+    <h3>Navigate</h3>
+    <p>Drag across the plot to zoom. Shift-drag to pan. Double-click the plot to fit all samples. On touch screens use the range buttons or drag a cursor.</p>
+    <dl class="shortcuts">
+      <dt><kbd>A</kbd> <kbd>B</kbd></dt><dd>Select a cursor</dd>
+      <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Step by one sample, or ten with Shift</dd>
+      <dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Zoom in, zoom out or fit</dd>
+      <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Previous or next study</dd>
+      <dt><kbd>?</kbd> <kbd>Esc</kbd></dt><dd>Show help or close a panel</dd>
+    </dl>
+  </div>
+</dialog>
+<script id="data" type="application/json">{{SCOPE_DATA}}</script>
+<script>{{SCOPE_PLOT}}</script>
+<script>{{SCOPE_SCRIPT}}</script>
+</body>
+</html>

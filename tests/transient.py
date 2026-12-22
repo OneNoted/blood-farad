@@ -25,10 +25,12 @@ def at_times(samples, targets):
             yield [(1 - w) * a + w * b for a, b in zip(samples[i - 1][1:], samples[i][1:], strict=True)]
 
 
-def compare(deck, signals, stop, step, *, tolerance=1e-6, bound=0.00035, edges=False):
+def compare(deck, signals, stop, step, *, tolerance=1e-6, bound=0.00035, edges=False,
+            settings="reltol=1e-9 abstol=1e-14 vntol=1e-11 method=trap"):
     reference_step = step / 40
-    ref = spice(deck + "\n.options reltol=1e-9 abstol=1e-14 vntol=1e-11 method=trap",
+    ref = spice(deck + "\n.options " + settings,
                 f"tran {reference_step:.14g} {stop:.14g} 0 {reference_step:.14g}", signals)
+    assert math.isclose(ref[-1][0], stop, rel_tol=1e-12), (ref[-1][0], stop)
     extra = ["--edges"] if edges else []
     result = analyze("tran", deck, str(step), str(stop), "--tol", str(tolerance), *extra, *signals)
     rows = result["rows"]
@@ -107,8 +109,15 @@ def main():
             raise AssertionError(f"case {i} seed {args.seed}\n{deck}") from err
         count += n
         largest = max(largest, error)
+    bridge = (ROOT / "examples/rectifier.cir").read_text().splitlines()
+    deck = "\n".join(s for s in bridge if not s.startswith((".title", ".end")))
+    for method in ["gear", "trap"]:
+        n, error = compare(deck, ["v(high,low)", "i(vin)"], 0.002, 2e-5, bound=0.0001,
+                           settings=f"reltol=1e-6 abstol=1e-12 vntol=1e-8 method={method} maxord=2")
+        count += n
+        largest = max(largest, error)
     check_capture()
-    print(f"Transient matched {count} ngspice samples on {len(suites)} networks, worst error {largest:.3g} of peak")
+    print(f"Transient matched {count} ngspice samples on {len(suites) + 1} networks, worst error {largest:.3g} of peak")
 
 
 if __name__ == "__main__":

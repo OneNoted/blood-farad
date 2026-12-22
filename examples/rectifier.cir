@@ -1,0 +1,12 @@
+.title Full-wave bridge with smoothing and a finite readout
+Vin source 0 SIN(0 3 500)
+Rsource source a 33
+D1 a high rect
+D2 0 high rect
+D3 low a rect
+D4 low 0 rect
+Chold high low 1u
+Rload high low 2.2k
+Rmeter low 0 10Meg
+.model rect D(IS=2n N=1.35)
+.end

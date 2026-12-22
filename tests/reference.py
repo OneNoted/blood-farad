@@ -48,7 +48,7 @@ def spice(deck, analysis, vectors, *, settings=""):
         result = subprocess.run(["ngspice", "-n", "-b", "test.cir"], text=True, cwd=work,
                                 capture_output=True, env=env, timeout=30)
         path = Path(work, "result.dat")
-        if result.returncode or not path.is_file() or "Error:" in result.stderr:
+        if result.returncode or not path.is_file() or "Error:" in result.stderr or "aborted" in result.stderr:
             raise AssertionError((source, result.stdout, result.stderr))
         rows = [list(map(float, s.split())) for s in path.read_text().splitlines() if s.strip()]
         if not rows or any(not math.isfinite(x) for row in rows for x in row):

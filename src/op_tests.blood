@@ -1,0 +1,48 @@
+namespace farad
+
+fn operating(input: str) -> Operating fails { Invalid } {
+    operating_point(parse_circuit(input)?)?
+}
+
+fn op_error(input: str) -> str {
+    try { operating(input)?; "" } catch { Invalid { why } => why }
+}
+
+test "loaded tap reproduces the closed form, including source sign" {
+    let point = operating("Vdc rail 0 6\nRa rail tap 1k\nRb tap 0 1k\nRc tap 0 1k")?
+    assert point.nodes[0].name == "0" && point.nodes[1].volts == 6.0
+    assert near(point.nodes[2].volts, 2.0, 1e-14)
+    assert near(point.parts[0].amps, -0.004, 1e-14) && near(point.parts[0].watts, -0.024, 1e-14)
+    assert near(point.parts[1].watts, 0.016, 1e-14) && point.max_kcl_amps < 1e-15
+    assert point.balance_watts.abs() < 1e-15 && point.residual < 1e-14
+}
+
+test "an ungrounded voltage source may sit between two biased nodes" {
+    let point = operating("Iup 0 a 4m\nR1 a 0 1k\nVmid a b 2\nR2 b 0 1k")?
+    assert near(point.nodes[1].volts, 3.0, 1e-14) && near(point.nodes[2].volts, 1.0, 1e-14)
+    assert near(point.parts[2].amps, 0.001, 1e-14) && near(point.parts[0].watts, -0.012, 1e-14)
+}
+
+test "the loaded bridge has its Thevenin differential across the meter" {
+    let c = read_circuit("examples/bridge.cir")?
+    let point = operating_point(c)?
+    let expected = 0.15 / (100000.0 + parallel(10000.0, 12000.0) + 5000.0)
+    assert near(point.parts[5].amps, expected, 1e-16)
+    assert near(point.parts[5].volts, expected * 100000.0, 1e-14)
+    assert point.parts[0].watts < 0.0 && point.parts[5].watts > 0.0
+}
+
+test "floating islands, current source cutsets and voltage loops name a useful repair" {
+    assert op_error("V1 a 0 3\nR1 b c 1k").contains("b has no DC path")
+    assert op_error("Is a 0 10u").contains("a has no DC path")
+    assert op_error("V1 a 0 1\nV2 b a 2\nV3 0 b -3").contains("line 3")
+    assert op_error("V1 a 0 1\nV2 0 a 2").contains("voltage loop")
+    assert op_error("V1 a 0 1e250\nR1 a 0 1").contains("power")
+}
+
+test "passive networks settle at zero and reversed supplies retain polarity" {
+    let rest = operating("R1 node 0 2M")?
+    assert rest.nodes[1].volts == 0.0 && rest.parts[0].watts == 0.0
+    let flipped = operating("V1 0 low 3\nR1 0 low 1k")?
+    assert flipped.nodes[1].volts == -3.0 && near(flipped.parts[1].amps, 0.003, 1e-16)
+}

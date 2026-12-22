@@ -1,0 +1,73 @@
+namespace farad
+
+struct NodeResult { name: str, volts: f64 }
+struct PartResult { name: str, volts: f64, amps: f64, watts: f64 }
+
+struct Operating {
+    title: str
+    nodes: Vec<NodeResult> = []
+    parts: Vec<PartResult> = []
+    residual: f64
+    max_kcl_amps: f64 = 0.0
+    balance_watts: f64 = 0.0
+}
+
+fn dc_amps(c: Circuit, part: Part, x: Vec<f64>) -> f64 {
+    match part.kind {
+        .Resistor => difference(x, part.port) / part.value,
+        .Voltage => x[branch_id(c, part) - 1],
+        .Current => part.value,
+    }
+}
+
+fn measurements(c: Circuit, result: Solution) -> Operating fails { Invalid } {
+    let point = Operating { title: c.title, residual: result.residual }
+    let kcl: Vec<f64> = Vec.filled(c.nodes.len(), 0.0)
+    for i in 0..c.nodes.len() {
+        point.nodes.push(NodeResult { name: c.nodes[i], volts: voltage(result.x, i) })
+    }
+    for part in c.parts {
+        let volts = difference(result.x, part.port)
+        let amps = dc_amps(c, part, result.x)
+        let watts = volts * amps
+        if !watts.is_finite() { fail Invalid { why: "power out of range at ${part.name}" } }
+        kcl[part.port.p] += amps
+        kcl[part.port.n] -= amps
+        point.balance_watts += watts
+        point.parts.push(PartResult { name: part.name, volts, amps, watts })
+    }
+    for delta in kcl {
+        if !delta.is_finite() { fail Invalid { why: "current balance out of range" } }
+        point.max_kcl_amps = point.max_kcl_amps.max(delta.abs())
+    }
+    if !point.balance_watts.is_finite() { fail Invalid { why: "power balance out of range" } }
+    point
+}
+
+fn operating_point(c: Circuit) -> Operating fails { Invalid } {
+    let system = dc_system(c)
+    let f = dc_factor(c, system.g)?
+    measurements(c, solve(f, system.rhs)?)?
+}
+
+fn op_text(point: Operating) -> str {
+    let output = if point.title == "" { "" } else { "${point.title}\n" }
+    output.push("Node voltages")
+    for node in point.nodes { output.push("\n  ${node.name}  ${engineering(node.volts, "V")}") }
+    output.push("\nBranch drop, current and absorbed power")
+    for part in point.parts {
+        output.push("\n  ${part.name}  ${engineering(part.volts, "V")}  ${engineering(part.amps, "A")}  ${engineering(part.watts, "W")}")
+    }
+    output.push("\nMax current imbalance  ${engineering(point.max_kcl_amps, "A")}")
+    output.push("\nNet absorbed power  ${engineering(point.balance_watts, "W")}")
+    output
+}
+
+fn op_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+    if args.len() < 2 || args.len() > 3 || (args.len() == 3 && args[2] != "--json") {
+        fail Invalid { why: "expected op FILE [--json]" }
+    }
+    let point = operating_point(read_circuit(args[1])?)?
+    if args.len() == 3 { return std.json.encode(point) }
+    op_text(point)
+}

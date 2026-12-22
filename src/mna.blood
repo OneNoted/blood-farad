@@ -1,0 +1,108 @@
+namespace farad
+
+struct System { g: Matrix, rhs: Vec<f64> }
+
+fn empty_system(c: Circuit) -> System {
+    let n = variable_count(c)
+    System { g: zero_matrix(n), rhs: Vec.filled(n, 0.0) }
+}
+
+fn variable_names(c: Circuit) -> Vec<str> {
+    let names: Vec<str> = []
+    for i in 1..c.nodes.len() { names.push("v(${c.nodes[i]})") }
+    for part in c.parts {
+        if part.branch != 0 { names.push("i(${part.name})") }
+    }
+    names
+}
+
+fn branch_id(c: Circuit, part: Part) -> u64 { c.nodes.len() - 1 + part.branch }
+
+fn voltage(x: Vec<f64>, node: u64) -> f64 {
+    if node == 0 { return 0.0 }
+    x[node - 1]
+}
+
+fn difference(x: Vec<f64>, port: Port) -> f64 { voltage(x, port.p) - voltage(x, port.n) }
+
+fn stamp(mut g: Matrix, row: u64, col: u64, value: f64) {
+    if row != 0 && col != 0 { g.a[(row - 1) * g.n + col - 1] += value }
+}
+
+fn conductance(mut g: Matrix, out: Port, control: Port, value: f64) {
+    stamp(mut g, out.p, control.p, value)
+    stamp(mut g, out.p, control.n, -value)
+    stamp(mut g, out.n, control.p, -value)
+    stamp(mut g, out.n, control.n, value)
+}
+
+fn current(mut rhs: Vec<f64>, port: Port, amps: f64) {
+    if port.p != 0 { rhs[port.p - 1] -= amps }
+    if port.n != 0 { rhs[port.n - 1] += amps }
+}
+
+fn voltage_link(mut g: Matrix, port: Port, branch: u64) {
+    stamp(mut g, port.p, branch, 1.0)
+    stamp(mut g, port.n, branch, -1.0)
+    stamp(mut g, branch, port.p, 1.0)
+    stamp(mut g, branch, port.n, -1.0)
+}
+
+fn dc_system(c: Circuit) -> System {
+    let system = empty_system(c)
+    for part in c.parts {
+        match part.kind {
+            .Resistor => conductance(mut system.g, part.port, part.port, 1.0 / part.value),
+            .Current => current(mut system.rhs, part.port, part.value),
+            .Voltage => {
+                let branch = branch_id(c, part)
+                voltage_link(mut system.g, part.port, branch)
+                system.rhs[branch - 1] = part.value
+            },
+        }
+    }
+    system
+}
+
+fn component(labels: Vec<u64>, node: u64) -> u64 {
+    let index = node
+    while labels[index] != index { index = labels[index] }
+    index
+}
+
+fn merge_nodes(mut labels: Vec<u64>, port: Port) -> bool {
+    let first = component(labels, port.p)
+    let second = component(labels, port.n)
+    if first == second { return false }
+    labels[first] = second
+    true
+}
+
+fn topology_hint(c: Circuit) -> str {
+    let paths: Vec<u64> = []
+    for i in 0..c.nodes.len() { paths.push(i) }
+    let links = paths.clone()
+    for part in c.parts {
+        if part.kind == .Voltage && !merge_nodes(mut links, part.port) {
+            return "line ${part.line}: ${part.name} closes an ideal voltage loop, remove a redundant source or add a series resistance"
+        }
+        if part.kind != .Current { merge_nodes(mut paths, part.port) }
+    }
+    let reference = component(paths, 0)
+    for i in 1..c.nodes.len() {
+        if component(paths, i) != reference {
+            return "node ${c.nodes[i]} has no DC path to ground, check return resistors"
+        }
+    }
+    ""
+}
+
+fn dc_factor(c: Circuit, g: Matrix) -> Factor fails { Invalid } {
+    try { factor(g, variable_names(c))? } catch {
+        Invalid { why } => {
+            let hint = topology_hint(c)
+            if hint == "" { fail Invalid { why } }
+            fail Invalid { why: "$hint ($why)" }
+        },
+    }
+}

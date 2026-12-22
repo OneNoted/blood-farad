@@ -1,0 +1,111 @@
+namespace farad
+
+struct Observation {
+    signal: Probe
+    at: Conditions
+    column: Column
+}
+
+fn observation(signal: Probe, at: Conditions) -> Observation fails { Invalid } {
+    Observation { signal, at, column: measurement_column(at, signal)? }
+}
+
+fn evaluate(c: Circuit, obs: Observation) -> f64 fails { Invalid } {
+    let row: Vec<f64> = []
+    measure_at(mut row, c, obs.at, [obs.signal])?
+    row[0]
+}
+
+struct Limits {
+    low: Option<f64> = .None
+    high: Option<f64> = .None
+}
+
+fn in_limits(limits: Limits, value: f64) -> bool {
+    if limits.low is .Some(low) { if value < low { return false } }
+    if limits.high is .Some(high) { if value > high { return false } }
+    true
+}
+
+struct Witness {
+    trial: u64
+    value: f64
+    settings: Vec<f64>
+}
+
+struct Study {
+    title: str
+    signal: Column
+    frequency: Option<f64>
+    parameters: Vec<Column>
+    method: str
+    seed: Option<u64>
+    count: u64
+    limits: Limits
+    passed: Option<u64>
+    nominal: f64
+    minimum: Witness
+    maximum: Witness
+    summary: Distribution
+}
+
+fn vary_one(mut work: Circuit, obs: Observation, spec: Tolerances, values: Vec<f64>, trial: u64) -> f64 fails { Invalid } {
+    try {
+        apply_settings(mut work, spec, values)?
+        evaluate(work, obs)?
+    } catch {
+        Invalid { why } => {
+            let context = "trial $trial"
+            for j in 0..values.len() {
+                context.push(" ${spec.items[j].target.column.name}=${values[j]}")
+            }
+            fail Invalid { why: "$context: $why" }
+        },
+    }
+}
+
+struct TrialLog { csv: bool = false, text: str = "" }
+
+fn study(c: Circuit, obs: Observation, spec: Tolerances, plan: Sampling, limits: Limits, mut log: TrialLog) -> Study fails { Invalid } {
+    let checked = !(limits.low is .None && limits.high is .None)
+    if plan.dimensions != spec.groups.len() { fail Invalid { why: "sampling dimensions do not match tolerance groups" } }
+    let params: Vec<Column> = []
+    for item in spec.items { params.push(item.target.column) }
+    if log.csv {
+        if (params.len() + 3) * plan.count > 250000 { fail Invalid { why: "CSV would exceed 250000 cells, reduce sample count" } }
+        log.text = "\"trial\""
+        for col in params { log.text.push(",${std.json.encode(column_label(col))}") }
+        log.text.push(",${std.json.encode(column_label(obs.column))}")
+        if checked { log.text.push(",\"pass\"") }
+    }
+    let nominal = evaluate(c, obs)?
+    let method = if plan.seed is .None { "corners" } else { "uniform" }
+    let work = c.clone()
+    let draws = plan.clone()
+    let measurements: Vec<f64> = []
+    let minimum = Witness { trial: 0, value: nominal, settings: [] }
+    let maximum = minimum.clone()
+    let passes: u64 = 0
+    for i in 0..plan.count {
+        let values = settings(spec, next_offsets(mut draws, i))
+        let trial = i + 1
+        let value = vary_one(mut work, obs, spec, values, trial)?
+        measurements.push(value)
+        let pass = in_limits(limits, value)
+        if pass { passes += 1 }
+        if i == 0 || value < minimum.value { minimum = Witness { trial, value, settings: values } }
+        if i == 0 || value > maximum.value { maximum = Witness { trial, value, settings: values } }
+        if log.csv {
+            log.text.push("\n$trial")
+            for x in values { log.text.push(",${std.json.encode(x)}") }
+            log.text.push(",${std.json.encode(value)}")
+            if checked { log.text.push(if pass { ",1" } else { ",0" }) }
+        }
+    }
+    let summary = distribution(mut measurements)?
+    Study {
+        title: c.title, signal: obs.column, frequency: obs.at.frequency, parameters: params,
+        method, seed: plan.seed, count: plan.count, limits, passed: if checked { .Some(passes) } else { .None },
+        nominal, minimum, maximum, summary,
+    }
+}

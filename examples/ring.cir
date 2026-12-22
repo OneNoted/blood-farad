@@ -1,0 +1,6 @@
+.title Damped step response of a coil and a capacitor
+Vin input 0 PWL(0 0 100u 0 110u 1)
+Rcoil input tap 30
+Lcoil tap out 10m
+Cout out 0 1u
+.end

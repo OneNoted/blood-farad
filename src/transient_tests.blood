@@ -1,0 +1,53 @@
+namespace farad
+
+fn capture_signal(c: Circuit, request: TimeRequest, signal: str) -> Transient fails { Invalid } {
+    transient(c, request, [probe(c, signal)?])?
+}
+
+test "an input pulse narrower than the output grid still charges a capacitor" {
+    let c = parse_circuit("Vin a 0 PULSE(0 1 1m 10u 10u 100u 5m)\nR1 a b 1k\nC1 b 0 1u")?
+    let req = TimeRequest { interval: 0.002, stop: 0.002, maximum: 0.000002 }
+    let sampled = capture_signal(c, req, "v(b)")?
+    assert sampled.rows.len() == 2 && sampled.stats.breaks == 4 && sampled.stats.factorizations <= 3
+    assert sampled.rows[1][1] > 0.04 && sampled.rows[1][1] < 0.05
+    req.edges = true
+    let with_edges = capture_signal(c, req, "v(b)")?
+    assert with_edges.rows.len() == 6 && near(with_edges.rows[2][0], 0.00101, 1e-16)
+    assert near(with_edges.rows[5][1], sampled.rows[1][1], 1e-14)
+}
+
+test "the final output sample lands exactly on a nonintegral stop time" {
+    let req = TimeRequest { interval: 0.1, stop: 0.35 }
+    let times = output_times(req)?
+    assert times.len() == 5 && times[4] == 0.35
+    let c = parse_circuit("Vx x 0 PWL(0 0 0.2 1 0.3 1)\nR1 x 0 1k")?
+    req.edges = true
+    let result = capture_signal(c, req, "v(x)")?
+    assert result.rows.len() == 5 && result.stats.breaks == 2 && result.rows[4][1] == 1.0
+}
+
+test "late capture still contains the startup history" {
+    let c = read_circuit("examples/ring.cir")?
+    let request = TimeRequest { interval: 0.0001, stop: 0.001, maximum: 0.000002 }
+    let full = capture_signal(c, request, "v(out)")?
+    request.start = 0.0004
+    let late = capture_signal(c, request, "v(out)")?
+    assert late.rows.len() == 7 && near(late.rows[0][1], full.rows[4][1], 1e-11)
+    assert late.rows[0][1] > 1.5 && near(late.rows[6][1], full.rows[10][1], 1e-11)
+}
+
+test "sine sources bound the internal step even on a sparse output grid" {
+    let c = parse_circuit("Vin a 0 SIN(0 1 1k)\nR1 a 0 1k")?
+    let result = capture_signal(c, TimeRequest { interval: 0.001, stop: 0.002 }, "i(r1)")?
+    assert result.stats.accepted == 64 && result.stats.largest_step_s < 0.000032
+    assert near(result.rows[2][1], 0.0, 1e-14)
+}
+
+test "guard step counts, capture budgets and malformed options before solving" {
+    let c = read_circuit("examples/pulse.cir")?
+    assert (try output_times(TimeRequest { interval: 1e-9, stop: 1.0 })) is .Err
+    assert (try output_times(TimeRequest { interval: 1.0, start: 5.0, stop: 5.0 })) is .Err
+    assert (try capture_signal(c, TimeRequest { interval: 0.1, stop: 1.0, maximum: 1e-12 }, "v(out)")) is .Err
+    assert (try time_options(c, ["tran", "x", "1m", "2m", "v(in)", "--method", "bad"])) is .Err
+    assert (try time_options(c, ["tran", "x", "1m", "2m", "v(in)", "--edges", "--edges"])) is .Err
+}

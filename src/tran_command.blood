@@ -1,0 +1,41 @@
+namespace farad
+
+struct Capture { request: TimeRequest, selection: Selection }
+
+fn time_options(c: Circuit, args: Vec<str>) -> Capture fails { Invalid } {
+    let request = TimeRequest { interval: positive(args[2], "s")?, stop: positive(args[3], "s")? }
+    let signals: Vec<str> = []
+    let i: u64 = 4
+    let from_set = false
+    let method_set = false
+    while i < args.len() {
+        let word = args[i]
+        if word == "--from" && !from_set && i + 1 < args.len() {
+            from_set = true
+            i += 1
+            request.start = nonnegative(args[i], "s")?
+        } else if word == "--max-step" && request.maximum == 0.0 && i + 1 < args.len() {
+            i += 1
+            request.maximum = positive(args[i], "s")?
+        } else if word == "--method" && !method_set && i + 1 < args.len() {
+            method_set = true
+            i += 1
+            request.rule = match args[i] {
+                "be" => .Euler,
+                "trap" => .Trapezoid,
+                _ => fail Invalid { why: "expected --method be or --method trap" },
+            }
+        } else if word == "--edges" && !request.edges { request.edges = true }
+        else { signals.push(word) }
+        i += 1
+    }
+    Capture { request, selection: select_probes(c, signals, 0)? }
+}
+
+fn tran_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+    if args.len() < 5 { fail Invalid { why: "expected tran FILE STEP STOP SIGNAL... [OPTIONS]" } }
+    let c = read_circuit(args[1])?
+    let options = time_options(c, args)?
+    let result = transient(c, options.request, options.selection.probes)?
+    transient_text(result, options.selection.format)
+}

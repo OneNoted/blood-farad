@@ -1,0 +1,38 @@
+namespace farad
+
+fn test_step(rows: Vec<Vec<f64>>, start: f64, target: f64) -> LevelCapture {
+    let col = Column { name: "v(out)", unit: "V" }
+    let data = Transient { title: "step", columns: [Column { name: "time", unit: "s" }, col], rows }
+    LevelCapture { signal: col, begin: start, end: target, data, json: false }
+}
+
+test "settling uses the last band entry and interpolates its time" {
+    let cap = test_step([[1.0, 0.0], [2.0, 1.25], [3.0, 1.0], [4.0, 0.9], [6.0, 1.0], [8.0, 0.99]], 0.0, 1.0)
+    let result = step_response(cap, 0.02)?
+    assert near(result.settled_s ?? 0.0, 5.6, 1e-14)
+    assert !result.always_in_band && near(result.overshoot, 0.25, 1e-15)
+    assert near(result.final_error, -0.01, 1e-14) && result.peak_s == 2.0
+}
+
+test "downward steps preserve the sign of final error and the direction of excursions" {
+    let cap = test_step([[0.0, 5.1], [1.0, 4.0], [2.0, 0.5], [3.0, 1.25]], 5.0, 1.0)
+    let result = step_response(cap, 0.05)?
+    assert result.peak == 0.5 && result.overshoot == 0.125 && near(result.undershoot, 0.025, 1e-14)
+    assert result.settled_s is .None && result.final_error == 0.25
+    let edge = result.transition ?? fail Invalid { why: "missing falling edge" }
+    assert !edge.rising
+    let tail = step_response(test_step([[2.0, 1.0], [3.0, 1.01]], 0.0, 1.0), 0.02)?
+    assert tail.always_in_band && tail.settled_s == .Some(2.0) && tail.transition is .None
+}
+
+test "a short input ramp approaches the underdamped series RLC step formula" {
+    let cap = level_capture(["step", "examples/ring.cir", "2u", "4m", "v(out)", "0", "1", "--tol", "1e-6"])?
+    let result = step_response(cap, 0.02)?
+    let alpha = 30.0 / (2.0 * 0.01)
+    let omega = (1.0 / (0.01 * 1e-6) - alpha * alpha).sqrt()
+    let delay = TAU / (2.0 * omega)
+    assert near(result.peak_s, 105e-6 + delay, 2e-6)
+    assert near(result.overshoot, (-alpha * delay).exp(), 0.001)
+    assert result.settled_s is .Some { .. }
+    assert (try step_command(["step", "examples/ring.cir", "10u", "1m", "v(out)", "0", "1", "--band", "2"])) is .Err
+}

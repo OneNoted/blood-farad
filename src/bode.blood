@@ -4,6 +4,7 @@ struct Response {
     signals: Vec<Probe>
     reference: Option<Probe> = .None
     unwrap: bool = false
+    delay: bool = false
 }
 
 struct Bode {
@@ -34,19 +35,37 @@ fn response_name(signal: Probe, reference: Option<Probe>) -> Column {
     signal.column
 }
 
-fn response_at(c: Circuit, model: FrequencyModel, hz: f64, config: Response) -> Vec<Phasor> fails { Invalid } {
-    let state = harmonic(model, hz)?
+struct Reading {
+    value: Phasor
+    delay: Option<f64> = .None
+}
+
+fn response_at(c: Circuit, model: FrequencyModel, hz: f64, config: Response) -> Vec<Reading> fails { Invalid } {
+    let f = harmonic_factor(model, hz)?
+    let state = harmonic_solution(f, model.drive, TAU * hz)?
+    let slope: Option<Harmonic> = .None
+    if config.delay { slope = .Some(harmonic_slope(f, state, model.storage)?) }
+    let base_delay = 0.0
     let base = Phasor { re: 1.0 }
     if config.reference is .Some(item) {
         base = ac_signal(c, item, state)?
         if base.re == 0.0 && base.im == 0.0 {
             fail Invalid { why: "zero reference ${item.column.name} at $hz Hz" }
         }
+        if slope is .Some(dx) { base_delay = group_delay(c, item, base, state, dx)? }
     }
-    let result: Vec<Phasor> = []
+    let result: Vec<Reading> = []
     for item in config.signals {
         let value = ac_signal(c, item, state)?
-        result.push(normalized(value, base)?)
+        let reading = Reading { value: normalized(value, base)? }
+        if slope is .Some(dx) {
+            if reading.value.re != 0.0 || reading.value.im != 0.0 {
+                let seconds = group_delay(c, item, value, state, dx)? - base_delay
+                if !seconds.is_finite() { fail Invalid { why: "group delay out of range at $hz Hz" } }
+                reading.delay = .Some(seconds)
+            }
+        }
+        result.push(reading)
     }
     result
 }
@@ -89,6 +108,7 @@ fn bode(c: Circuit, hz: Vec<f64>, config: Response) -> Bode fails { Invalid } {
         output.columns.push(Column { name: "mag(${col.name})", unit: col.unit })
         output.columns.push(Column { name: "db(${col.name})", unit: "dB${col.unit}" })
         output.columns.push(Column { name: "phase(${col.name})", unit: "deg" })
+        if config.delay { output.columns.push(Column { name: "delay(${col.name})", unit: "s" }) }
         previous.push(.None)
     }
     for frequency in hz {
@@ -96,7 +116,8 @@ fn bode(c: Circuit, hz: Vec<f64>, config: Response) -> Bode fails { Invalid } {
         let row: Vec<Option<f64>> = [.Some(frequency)]
         for i in 0..values.len() {
             let last = if config.unwrap { previous[i] } else { .None }
-            previous[i] = bode_sample(mut row, values[i], last)?
+            previous[i] = bode_sample(mut row, values[i].value, last)?
+            if config.delay { row.push(values[i].delay) }
         }
         output.rows.push(move row)
     }
@@ -120,7 +141,7 @@ fn bode_text(result: Bode, format: Format) -> str {
 }
 
 fn ac_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
-    if args.len() < 6 { fail Invalid { why: "expected ac FILE FIRST LAST POINTS [--linear] [--ref SIGNAL] [--unwrap] SIGNAL..." } }
+    if args.len() < 6 { fail Invalid { why: "expected ac FILE FIRST LAST POINTS [--linear] [--ref SIGNAL] [--unwrap] [--delay] SIGNAL..." } }
     let c = read_circuit(args[1])?
     let first = positive(args[2], "Hz")?
     let last = positive(args[3], "Hz")?
@@ -128,6 +149,7 @@ fn ac_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     let reference: Option<Probe> = .None
     let linear = false
     let unwrap = false
+    let delay = false
     let signals: Vec<str> = []
     let i: u64 = 5
     while i < args.len() {
@@ -137,12 +159,13 @@ fn ac_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
             i += 1
             reference = .Some(probe(c, args[i])?)
         } else if word == "--linear" && !linear { linear = true }
+        else if word == "--delay" && !delay { delay = true }
         else if word == "--unwrap" && !unwrap { unwrap = true }
         else { signals.push(word) }
         i += 1
     }
     let selection = select_probes(c, signals, 0)?
-    let config = Response { signals: selection.probes, reference, unwrap }
+    let config = Response { signals: selection.probes, reference, unwrap, delay }
     let result = bode(c, grid(first, last, count, !linear)?, config)?
     bode_text(result, selection.format)
 }

@@ -10,7 +10,7 @@ fn usage() -> str {
     text.push("\nfarad probe FILE SIGNAL... [--json|--csv]")
     text.push("\nfarad dc FILE PART FIRST LAST POINTS [--log] SIGNAL... [--json|--csv]")
     text.push("\nfarad phasor FILE FREQUENCY SIGNAL... [--json|--csv]")
-    text.push("\nfarad ac FILE FIRST LAST POINTS [--linear] [--ref SIGNAL] [--unwrap] SIGNAL... [--json|--csv]")
+    text.push("\nfarad ac FILE FIRST LAST POINTS [--linear] [--ref SIGNAL] [--unwrap] [--delay] SIGNAL... [--json|--csv]")
     text.push("\nSignals are 'v(out)', 'v(p,n)', 'i(part)' or 'p(part)'.")
     text.push("\nfarad --version")
     text.push("\nUse engineering prefixes such as 330, 4.7k and 1Meg. M and m both mean milli.")

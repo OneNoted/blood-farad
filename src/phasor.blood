@@ -39,7 +39,7 @@ fn frequency_model(c: Circuit) -> FrequencyModel fails { Invalid } {
     FrequencyModel { g: dc_system(c).g, storage: storage_matrix(c), labels, drive: real }
 }
 
-fn harmonic(model: FrequencyModel, hz: f64) -> Harmonic fails { Invalid } {
+fn harmonic_factor(model: FrequencyModel, hz: f64) -> Factor fails { Invalid } {
     let omega = TAU * hz
     if hz <= 0.0 || !omega.is_finite() { fail Invalid { why: "frequency must be positive and finite" } }
     let n = model.g.n
@@ -56,9 +56,14 @@ fn harmonic(model: FrequencyModel, hz: f64) -> Harmonic fails { Invalid } {
             a.a[lower + n + j] = real
         }
     }
-    let result = try { solve(factor(a, model.labels)?, model.drive)? } catch {
+    try { factor(a, model.labels)? } catch {
         Invalid { why } => fail Invalid { why: "at $hz Hz: $why" },
     }
+}
+
+fn harmonic_solution(f: Factor, drive: Vec<f64>, omega: f64) -> Harmonic fails { Invalid } {
+    let result = solve(f, drive)?
+    let n = result.x.len() / 2
     let real: Vec<f64> = []
     let imaginary: Vec<f64> = []
     for i in 0..n {
@@ -66,6 +71,10 @@ fn harmonic(model: FrequencyModel, hz: f64) -> Harmonic fails { Invalid } {
         imaginary.push(result.x[i + n])
     }
     Harmonic { omega, real, imaginary }
+}
+
+fn harmonic(model: FrequencyModel, hz: f64) -> Harmonic fails { Invalid } {
+    harmonic_solution(harmonic_factor(model, hz)?, model.drive, TAU * hz)?
 }
 
 fn ac_drop(state: Harmonic, port: Port) -> Phasor {

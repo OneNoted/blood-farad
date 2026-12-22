@@ -36,4 +36,5 @@ run = [
     "python3 tests/waveform.py",
     "python3 tests/session.py",
     "python3 tests/calibrate.py",
+    "python3 tests/noise.py",
 ]

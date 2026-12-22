@@ -7,7 +7,9 @@ struct AcPoint {
     state: Harmonic
 }
 
-fn ac_point(c: Circuit, hz: f64) -> AcPoint fails { Invalid } {
+struct AcLinearization { model: FrequencyModel, bias: Option<Linearization> }
+
+fn ac_linearization(c: Circuit) -> AcLinearization fails { Invalid } {
     let linear = c.clone()
     let bias: Option<Linearization> = .None
     if c.devices.len() != 0 {
@@ -15,10 +17,17 @@ fn ac_point(c: Circuit, hz: f64) -> AcPoint fails { Invalid } {
         linear = small.circuit
         bias = .Some(move small)
     }
-    let model = driven_model(linear)?
-    let factorization = harmonic_factor(model, hz)?
-    let state = harmonic_solution(factorization, model.drive, TAU * hz)?
-    AcPoint { linear, bias, factorization, state }
+    AcLinearization { model: driven_model(linear)?, bias }
+}
+
+fn ac_state(base: AcLinearization, hz: f64) -> AcPoint fails { Invalid } {
+    let factorization = harmonic_factor(base.model, hz)?
+    let state = harmonic_solution(factorization, base.model.drive, TAU * hz)?
+    AcPoint { linear: base.model.circuit, bias: base.bias, factorization, state }
+}
+
+fn ac_point(c: Circuit, hz: f64) -> AcPoint fails { Invalid } {
+    ac_state(ac_linearization(c)?, hz)?
 }
 
 struct Coefficients {
@@ -27,7 +36,7 @@ struct Coefficients {
     fractions: Vec<f64>
 }
 
-fn coefficient_slopes(c: Circuit, point: AcPoint, spec: Tolerances, group: u64) -> Coefficients fails { Invalid } {
+fn coefficient_slopes(c: Circuit, bias: Option<Linearization>, spec: Tolerances, group: u64) -> Coefficients fails { Invalid } {
     let result = Coefficients {
         values: Vec.filled(c.parts.len(), 0.0),
         slopes: Vec.filled(c.devices.len(), 0.0),
@@ -36,7 +45,7 @@ fn coefficient_slopes(c: Circuit, point: AcPoint, spec: Tolerances, group: u64) 
     for item in spec.items {
         if item.group == group && item.target.field == .Value { result.values[item.target.index] = item.radius }
     }
-    if point.bias is .Some(small) {
+    if bias is .Some(small) {
         let shift = bias_change(c, small, c.parts.len(), spec, group)?
         for k in 0..c.devices.len() {
             let path = c.devices[k]
@@ -113,7 +122,10 @@ struct AcChange {
 }
 
 fn ac_change(c: Circuit, point: AcPoint, spec: Tolerances, group: u64) -> AcChange fails { Invalid } {
-    let shifts = coefficient_slopes(c, point, spec, group)?
+    ac_response_change(point, coefficient_slopes(c, point.bias, spec, group)?)?
+}
+
+fn ac_response_change(point: AcPoint, shifts: Coefficients) -> AcChange fails { Invalid } {
     let x = point.state
     let r = quadrature_change(point.linear, shifts, x.real, x.imaginary, -x.omega)
     let i = quadrature_change(point.linear, shifts, x.imaginary, x.real, x.omega)

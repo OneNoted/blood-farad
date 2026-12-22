@@ -23,8 +23,8 @@
   window.addEventListener("error", event => result.errors.push(event.message));
   try {
     const data = JSON.parse(get("data").textContent);
-    expect(document.title === data.title && data.studies.length === 10,"session");
-    expect(get("picker").length === 10 && all("#studies button svg path").length === 10,"studies");
+    expect(document.title === data.title && data.studies.length === 12,"session");
+    expect(get("picker").length === 12 && all("#studies button svg path").length === 12,"studies");
     expect(!all("script[src],link,iframe,object").length,"external resources");
     const rows = () => all("#readings tbody tr");
     for (const [i,study] of data.studies.entries()) {
@@ -33,7 +33,7 @@
       expect(get("studies").children[i].getAttribute("aria-current") === "true",study.key + " current");
       expect(get("picker").value === String(i),study.key + " picker");
       const views = new Set(study.runs[0].channels.map(c => c.view + "/" + c.signal.unit));
-      expect(all("#views button").length === views.size,study.key + " views");
+      expect(all("#views button").length === views.size + Number(Boolean(study.measured)),study.key + " views");
       for (const button of all("#views button")) {
         button.click();
         const name = study.key + " " + button.textContent;
@@ -46,7 +46,7 @@
         expect(all("#plot text").every(t => t.getBBox().x >= -1),name + " clipped label");
         expect(["position-a","position-b"].every(id => get(id).clientWidth >= 64 && get(id).value),name + " input width");
         click("read-stats");
-        expect(get("measurement-note").textContent === "Full record" && rows()[0].children.length === (study.kind === "tran" ? 7 : 5),name + " stats");
+        expect(get("measurement-note").textContent === "Full record" && rows()[0].children.length === (button.textContent === "Residuals" ? 6 : study.kind === "tran" ? 7 : 5),name + " stats");
         click("read-cursors");
         expect(rows()[0].children.length === 4,name + " delta");
         if (legend.length > 1) {
@@ -58,7 +58,7 @@
       }
       click("circuit");
       expect(get("source-dialog").open && get("deck").textContent === study.source.trimEnd(),study.key + " circuit");
-      expect(all("#settings dd").length === study.runs.length && get("analysis").textContent === study.analysis,study.key + " recipe");
+      expect(all("#settings dd").length === study.runs.length + Number(Boolean(study.measured)) && get("analysis").textContent === study.analysis,study.key + " recipe");
       get("source-dialog").close();
     }
 
@@ -125,6 +125,24 @@
     expect(xml.documentElement.width.baseVal.value >= 900,"full width export");
     expect(xml.documentElement.textContent.includes("1.8 V") && !xml.documentElement.textContent.includes("750 mV"),"SVG visible traces");
     expect(JSON.stringify(JSON.parse(await captures.get("session.json").text())) === JSON.stringify(data),"raw export");
+
+    choose(11);
+    const measurements = data.studies[11].measured;
+    expect(get("snap").checked && get("snap").disabled,"snap to recorded grid");
+    expect(all("#plot [data-points]").length === 1 && all("#plot [data-uncertainty]").length === 1,"measurement overlay");
+    expect(rows().at(-1).cells[1].textContent === "0.6724","recorded cursor value");
+    key("ArrowRight");
+    expect(rows().at(-1).cells[1].textContent === "0.561","advance one reading");
+    all("#views button").at(-1).click();
+    expect(all("#plot [data-points]").length === 2,"paired errors");
+    click("read-stats");
+    expect(rows()[1].cells[2].textContent === "0.00070421","residual RMS");
+    click("read-cursors");
+    all("#legend button")[0].click();
+    click("csv");
+    const errorCSV = (await captures.get("filterfit.csv").text()).trim().split(/\r?\n/);
+    expect(errorCSV.length === 12 && errorCSV[0].includes("sigma") && !errorCSV[0].includes("100 nF"),"uncertainty export");
+    expect(errorCSV[6] === [1640,measurements.residuals[1].errors[5],.001].join(","),"residual export");
   } catch (error) {
     result.errors.push(error.message + " " + error.stack);
   }

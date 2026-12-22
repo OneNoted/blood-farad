@@ -15,8 +15,9 @@
   const base = () => study().runs[0];
   const view = () => state.views[state.view];
   const visible = () => view().traces.filter((_,i) => !state.hidden.has(i));
-  const snapped = () => state.snap || study().kind === "spectrum";
-  const xValues = () => view().traces[0].x;
+  const locked = () => study().kind === "spectrum" || Boolean(view().samples);
+  const snapped = () => state.snap || locked();
+  const xValues = () => view().samples || view().traces[0].x;
   const project = x => base().log ? Math.log(x) : x;
   const unproject = x => base().log ? Math.exp(x) : x;
   const axisValue = x => fmt(x,base().axis.unit,6);
@@ -30,7 +31,7 @@
   }
 
   function swatch(trace) {
-    const mark = node("span", "", "swatch");
+    const mark = node("span", "", trace.points ? "swatch point" : "swatch");
     mark.style.setProperty("--swatch", trace.color);
     return mark;
   }
@@ -51,6 +52,34 @@
       if (hi === -1 || v > values[hi]) hi = i;
     });
     return {min:values[lo], max:values[hi], lowAt:xs[lo], highAt:xs[hi]};
+  }
+
+  function addMeasurements(views,item) {
+    const record = item.measured;
+    const channel = record.channel;
+    const panel = views.find(v => v.columns.includes(channel));
+    const reverse = record.x[0] > record.x.at(-1);
+    const sorted = a => reverse ? a.slice().reverse() : a;
+    const x = sorted(record.x), y = sorted(record.y), sigma = sorted(record.sigma);
+    const signal = item.runs[0].channels[channel].signal.name;
+    panel.samples = x;
+    const errorView = {
+      key:"residual", name:"Residuals", unit:panel.unit, samples:x, columns:[channel], traces:[],
+      title:signal + " · Model − measured",
+    };
+    for (const [i,r] of record.residuals.entries()) {
+      const errors = sorted(r.errors), predictions = sorted(r.predictions);
+      const simulated = panel.traces.find(t => t.channel === channel && t.run === i);
+      if (simulated) simulated.exact = new Map(x.map((v,k) => [v,predictions[k]]));
+      errorView.traces.push({
+        signal:"residual(" + signal + ")", label:item.runs[i].label, view:"residual", x, y:errors, sigma,
+        points:true, stats:r.stats, color:simulated?.color || seriesColors(i),
+      });
+    }
+    panel.traces.push({
+      signal, label:record.label, view:"measurement", x, y, sigma, points:true, color:"#e0b0ff", summary:summary(y,x),
+    });
+    views.push(errorView);
   }
 
   function buildViews(item) {
@@ -78,13 +107,14 @@
           const title = channel.signal.name;
           const label = same || item.runs.length === 1 ? title : panel.columns.length > 1 ? run.label + " · " + title : run.label;
           panel.traces.push({
-            signal:title, label, x, y, stats:channel.stats, view:channel.view, summary:summary(y,x),
+            channel:j, run:i, signal:title, label, x, y, stats:channel.stats, view:channel.view, summary:summary(y,x),
             color:same ? "#acc6d8" : seriesColors(panel.traces.length), dash:same ? "5 4" : "",
           });
         }
       }
       panel.title = panel.columns.map(k => item.runs[0].channels[k].signal.name).join(" · ");
     }
+    if (item.measured) addMeasurements(views,item);
     return views;
   }
 
@@ -175,8 +205,8 @@
     state.active = 0;
     state.stats = params.has("stats");
     state.snap = params.has("snap");
-    const xs = xValues();
-    state.domain = [xs[0],xs.at(-1)];
+    const xs = base().x;
+    state.domain = [Math.min(xs[0],xs.at(-1)),Math.max(xs[0],xs.at(-1))];
     state.range = [...study().viewport];
     state.cursors = [...study().cursors];
     for (const [i,key] of ["a","b"].entries()) {
@@ -199,8 +229,6 @@
     $("note").textContent = study().note;
     $("note").hidden = !study().note;
     $("file").textContent = study().file;
-    $("snap").checked = snapped();
-    $("snap").disabled = study().kind === "spectrum";
     $("views").replaceChildren();
     for (const [i,panel] of state.views.entries()) {
       const button = node("button",panel.name);
@@ -239,6 +267,8 @@
   }
 
   function chooseView() {
+    $("snap").checked = snapped();
+    $("snap").disabled = locked();
     [...$("views").children].forEach((b,i) => b.setAttribute("aria-pressed",String(i === state.view)));
     $("legend").replaceChildren();
     view().traces.forEach((trace,i) => {
@@ -276,7 +306,8 @@
     const last = lowerBound(xs,state.range[1]);
     const n = last - lowerBound(xs,state.range[0]) + Number(xs[last] === state.range[1]);
     const count = (isFull ? "" : n + " of ") + xs.length;
-    $("sample-count").textContent = view().title + " · " + count + (study().kind === "spectrum" ? " bins" : " samples");
+    const suffix = view().samples ? " readings" : study().kind === "spectrum" ? " bins" : " samples";
+    $("sample-count").textContent = view().title + " · " + count + suffix;
     $("zoom-out").disabled = isFull;
     $("fit").disabled = isFull;
     markers();
@@ -333,13 +364,15 @@
     const unit = view().unit;
     const time = study().kind === "tran";
     const value = n => fmt(n,unit,5);
-    const first = study().runs.length === 1 ? "Signal" : view().columns.length === 1 ? view().title : "Case";
-    const heads = state.stats
-      ? time ? [first,"Low","High","Mean","RMS","AC RMS","Integral"] : [first,"Low","Position","High","Position"]
-      : [first,"A","B","Δ (B − A)"];
+    const errors = view().key === "residual";
+    const first = errors ? "Model − measured" : study().runs.length === 1 ? "Signal" : view().columns.length === 1 ? view().title : "Case";
+    const statsHeads = errors ? [first,"Bias","RMS","Max |error|","Position","RMS / σ"]
+      : time ? [first,"Low","High","Mean","RMS","AC RMS","Integral"] : [first,"Low","Position","High","Position"];
+    const heads = state.stats ? statsHeads : [first,"A","B","Δ (B − A)"];
     $("read-stats").setAttribute("aria-pressed",String(state.stats));
     $("read-cursors").setAttribute("aria-pressed",String(!state.stats));
-    $("measurement-note").textContent = state.stats ? "Full record" : snapped() ? "Sampled values" : "Interpolated values";
+    const measured = study().measured?.sigma.length ? "Recorded grid · ±1σ" : "Recorded grid";
+    $("measurement-note").textContent = state.stats ? "Full record" : view().samples ? measured : snapped() ? "Sampled values" : "Interpolated values";
     const header = node("tr");
     for (const name of heads) header.append(node("th",name));
     const body = node("tbody");
@@ -351,7 +384,8 @@
       const stats = trace.stats, s = trace.summary;
       let cells;
       if (state.stats) {
-        cells = time ? [value(stats.minimum),value(stats.maximum),value(stats.mean),value(stats.rms),value(stats.ac_rms),fmt(stats.integral,stats.integral_unit)]
+        cells = errors ? [value(stats.bias),value(stats.rms),value(stats.max_abs),axisValue(stats.worst_at),fmt(stats.standardized_rms,"")]
+          : time ? [value(stats.minimum),value(stats.maximum),value(stats.mean),value(stats.rms),value(stats.ac_rms),fmt(stats.integral,stats.integral_unit)]
           : [value(s.min),axisValue(s.lowAt),value(s.max),axisValue(s.highAt)];
       } else {
         const va = at(trace,a,base().log,snapped()), vb = at(trace,b,base().log,snapped());
@@ -367,7 +401,7 @@
 
   function validRange(lo,hi) {
     if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo < state.domain[0] || hi > state.domain[1]) return false;
-    const minSpan = (project(state.domain[1]) - project(state.domain[0])) / (xValues().length * 2);
+    const minSpan = (project(state.domain[1]) - project(state.domain[0])) / (base().x.length * 2);
     return project(hi) - project(lo) > minSpan;
   }
 
@@ -539,6 +573,10 @@
       const changes = run.changes.map(c => c.key + "=" + c.raw).join("  ") || "As listed";
       settings.append(node("dt",run.label),node("dd",changes));
     }
+    if (study().measured) {
+      const input = study().measured;
+      settings.append(node("dt",input.label),node("dd",input.file + " · " + input.x.length + " recorded points"));
+    }
     $("source-dialog").showModal();
   }
 
@@ -572,6 +610,8 @@
   function saveCSV() {
     const quote = text => '"' + text.replaceAll('"','""') + '"';
     const series = visible(), unit = view().unit;
+    const recorded = series.find(trace => trace.sigma?.length);
+    if (recorded) series.push({signal:"sigma",label:study().measured.label,x:recorded.x,y:recorded.sigma});
     const label = (name,unit) => name + (unit ? " [" + unit + "]" : "");
     const header = [label(base().axis.name,base().axis.unit), ...series.map(trace =>
       label(trace.signal + " / " + trace.label,unit))];
@@ -580,8 +620,12 @@
     for (const trace of series) for (const x of trace.x) {
       if (x >= state.range[0] && x <= state.range[1]) times.add(x);
     }
+    for (const trace of series) if (trace.exact) {
+      for (const x of trace.exact.keys()) if (x >= state.range[0] && x <= state.range[1]) times.add(x);
+    }
     for (const x of Array.from(times).sort((a,b) => a-b)) {
       rows.push([x,...series.map(trace => {
+        if (trace.exact?.has(x)) return trace.exact.get(x);
         const k = lowerBound(trace.x,x);
         return trace.x[k] === x ? trace.y[k] : null;
       })].join(","));

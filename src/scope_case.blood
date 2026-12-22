@@ -11,6 +11,7 @@ struct ScopeStudy {
     cursors: Vec<f64> = []
     viewport: Vec<f64> = []
     runs: Vec<ScopeRun> = []
+    measured: Option<ScopeMeasurement> = .None
 }
 
 fn case_circuit(base: Circuit, args: Vec<str>, variant: Comparison) -> Circuit fails { Invalid } {
@@ -79,7 +80,7 @@ fn initialize_view(mut result: ScopeStudy, run: ScopeRun, item: Experiment) fail
     result.cursors = cursors
 }
 
-fn run_experiment(item: Experiment, deck: str, mut remaining: u64) -> ScopeStudy fails { Invalid } {
+fn run_experiment(item: Experiment, deck: str, csv: str, mut remaining: u64) -> ScopeStudy fails { Invalid } {
     if deck.len() > 131072 { fail Invalid { why: "scope netlist exceeds 128 KiB" } }
     let base = parse_circuit(deck)?
     let source = ""
@@ -103,6 +104,12 @@ fn run_experiment(item: Experiment, deck: str, mut remaining: u64) -> ScopeStudy
         if result.runs.len() == 0 { initialize_view(mut result, run, item)? }
         remaining -= run.x.len() * (run.channels.len() + 1)
         result.runs.push(move run)
+    }
+    if item.measured is .Some(input) {
+        let overlay = try {
+            scope_measurement(base, args, variants, result.runs[0], input, csv, mut remaining)?
+        } catch { Invalid { why } => fail Invalid { why: "${input.file}: $why" } }
+        result.measured = .Some(move overlay)
     }
     result
 }

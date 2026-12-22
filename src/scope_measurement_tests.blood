@@ -1,0 +1,25 @@
+namespace farad
+
+test "measurement overlays retain the bench grid and exact residuals for both circuits" {
+    let plan = parse_session("title Bench\nstudy one Check\ncircuit lowpass.cir\nac 40 14k 20 --ref v(in) v(out)\nmeasured Test | lowpass.csv\ncompare Fit | C1=107n")?
+    let scope = compile_scope(plan, "examples/")?
+    let data = scope.studies[0].measured ?? fail Invalid { why: "missing samples" }
+    assert scope.values == 20 * 4 * 2 + 11 * 7 && data.channel == 0 && data.x[6] == 2200.0
+    assert data.sigma.len() == 11 && data.residuals.len() == 2
+    assert data.residuals[1].stats.rms < data.residuals[0].stats.rms / 10.0
+    assert near(data.residuals[0].predictions[6],data.y[6] + data.residuals[0].errors[6], 1e-14)
+    assert near(data.residuals[0].predictions[6], 1.0 / (TAU * 2200.0 * 1e-4).hypot(1.0), 1e-13)
+}
+
+test "overlay diagnostics include the input and reject wrong axes, signals and range" {
+    let prefix = "title Bench\nstudy one Check\ncircuit bridge.cir\nmeasured Data | bridge.csv\n"
+    for query in ["dc Rmeter 1k 100k 20 v(sense,ref)", "dc Rprobe 6k 19k 31 v(ref)", "dc Rprobe 7k 16k 30 v(sense,ref)"] {
+        let plan = parse_session("$prefix$query")?
+        let reason = try { compile_scope(plan, "examples/")?; "" } catch { Invalid { why } => why }
+        assert reason.contains("bridge.csv") && reason.contains("study 'one'")
+    }
+    for bad in ["tran 1u 20u v(ref)", "dc Rprobe 6k 19k 20 v(ref)\nbase Data", "dc Rprobe 6k 19k 20 v(ref)\ncompare Data | Rmeter=123"] {
+        assert (try parse_session("$prefix$bad")) is .Err
+    }
+    assert (try session_path("../hidden.csv", ".csv")) is .Err
+}

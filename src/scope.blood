@@ -22,7 +22,12 @@ fn compile_scope(plan: SessionPlan, directory: str) -> Scope needs { std.sys.Fs 
         let path = "$directory${entry.circuit}"
         let label = "line ${entry.line}, study '${entry.key}'"
         let deck = std.sys.Fs.read_text(path) ?? fail Invalid { why: "$label: cannot read '$path' as UTF-8" }
-        let item = try { run_experiment(entry, deck, mut remaining)? } catch {
+        let csv = ""
+        if entry.measured is .Some(input) {
+            let file = "$directory${input.file}"
+            csv = std.sys.Fs.read_text(file) ?? fail Invalid { why: "$label: cannot read '$file' as UTF-8" }
+        }
+        let item = try { run_experiment(entry, deck, csv, mut remaining)? } catch {
             Invalid { why } => fail Invalid { why: "$label (${entry.circuit}): $why" },
         }
         scope.runs += item.runs.len()
@@ -47,6 +52,7 @@ fn scope_summary(scope: Scope) -> str {
         let first = item.runs[0]
         let channels = if first.channels.len() == 1 { "channel" } else { "channels" }
         out.push("\n${item.key}  ${item.kind}  ${item.runs.len()} × ${first.x.len()} points, ${first.channels.len()} $channels")
+        if item.measured is .Some(record) { out.push(" and ${record.x.len()} measurements") }
     }
     out
 }

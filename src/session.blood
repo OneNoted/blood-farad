@@ -8,6 +8,8 @@ struct Comparison {
     changes: Vec<Setting> = []
 }
 
+struct RecordedFile { label: str, file: str }
+
 struct Experiment {
     key: str
     title: str
@@ -19,6 +21,7 @@ struct Experiment {
     cursors: Vec<str> = []
     viewport: Vec<str> = []
     comparisons: Vec<Comparison> = []
+    measured: Option<RecordedFile> = .None
 }
 
 struct SessionPlan {
@@ -54,14 +57,11 @@ fn comparison(text: str) -> Comparison fails { Invalid } {
     item
 }
 
-fn relative_deck(text: str) -> str fails { Invalid } {
-    if !text.to_lowercase().ends_with(".cir") || text.contains("\\") || text.contains(":") {
-        fail Invalid { why: "expected a relative .cir path below the session directory" }
-    }
+fn session_path(text: str, extension: str) -> str fails { Invalid } {
+    let why = "expected a relative $extension path below the session directory"
+    if !text.to_lowercase().ends_with(extension) || text.contains("\\") || text.contains(":") { fail Invalid { why } }
     for part in text.split("/") {
-        if part == "" || part == "." || part == ".." {
-            fail Invalid { why: "expected a relative .cir path below the session directory" }
-        }
+        if part == "" || part == "." || part == ".." { fail Invalid { why } }
     }
     text
 }
@@ -79,7 +79,7 @@ fn add_experiment(mut result: SessionPlan, body: str, number: u64) fails { Inval
 }
 
 fn add_study_line(mut entry: Experiment, head: str, body: str, line: str) fails { Invalid } {
-    if head == "circuit" && entry.circuit == "" { entry.circuit = relative_deck(body)? }
+    if head == "circuit" && entry.circuit == "" { entry.circuit = session_path(body, ".cir")? }
     else if head == "note" && entry.note == "" { entry.note = caption(body, 500, "note")? }
     else if head == "base" && entry.base == "" { entry.base = caption(body, 60, "base label")? }
     else if head == "cursors" && entry.cursors.len() == 0 {
@@ -88,6 +88,12 @@ fn add_study_line(mut entry: Experiment, head: str, body: str, line: str) fails 
     } else if head == "range" && entry.viewport.len() == 0 {
         entry.viewport = body.split_whitespace()
         if entry.viewport.len() != 2 { fail Invalid { why: "expected range MIN MAX" } }
+    } else if head == "measured" && entry.measured is .None {
+        let pair = body.split("|")
+        if pair.len() != 2 { fail Invalid { why: "expected measured LABEL | FILE.csv" } }
+        let label = caption(pair[0].trim(), 60, "measurement label")?
+        let file = session_path(pair[1].trim(), ".csv")?
+        entry.measured = .Some(RecordedFile { label, file })
     } else if head == "compare" {
         if entry.comparisons.len() >= MAX_COMPARISONS { fail Invalid { why: "at most $MAX_COMPARISONS comparisons" } }
         let variant = comparison(body)?
@@ -136,8 +142,17 @@ fn parse_session(text: str) -> SessionPlan fails { Invalid } {
         if item.circuit == "" { fail Invalid { why: "$label: missing circuit" } }
         if item.analysis == "" { fail Invalid { why: "$label: missing analysis" } }
         let base = if item.base == "" { "Nominal" } else { item.base }
+        let reserved = ""
+        if item.measured is .Some(input) {
+            let mode = item.analysis.split_whitespace()[0]
+            if mode != "ac" && mode != "dc" {
+                fail Invalid { why: "$label: measurements require a dc or ac study" }
+            }
+            reserved = input.label
+            if reserved == base { fail Invalid { why: "$label: repeated label '$base'" } }
+        }
         for other in item.comparisons {
-            if other.label == base { fail Invalid { why: "$label: repeated label '$base'" } }
+            if other.label == base || other.label == reserved { fail Invalid { why: "$label: repeated label '${other.label}'" } }
         }
         result.experiments[i].base = base
     }

@@ -31,8 +31,22 @@ def check_runs(session):
         deck = (ROOT / "examples" / study["file"]).read_text()
         assert study["source"] == deck
         command, *args = study["analysis"].split()
-        for case in study["runs"]:
-            run = analyze(command, apply_settings(deck, case["changes"]), *args)
+        measured = study["measured"]
+        if measured:
+            cells += 2 * len(measured["x"]) + len(measured["sigma"])
+        for index, case in enumerate(study["runs"]):
+            adjusted = apply_settings(deck, case["changes"])
+            run = analyze(command, adjusted, *args)
+            if measured:
+                check = analyze("compare", adjusted, ROOT / "examples" / measured["file"])
+                reference = check["readings"]["rows"]
+                errors = measured["residuals"][index]
+                assert measured["x"] == [r[0] for r in reference]
+                assert measured["y"] == [r[1] for r in reference]
+                assert errors["predictions"] == [r[2] for r in reference]
+                assert errors["errors"] == [r[3] for r in reference] and errors["stats"] == check["stats"]
+                assert measured["sigma"] == [r[4] for r in reference if len(r) == 6]
+                cells += 2 * len(reference)
             if command == "spectrum":
                 rows = [[b["frequency_hz"], b["peak"], b["db"], b["phase_deg"]]
                         for b in run["spectrum"]["bins"]]

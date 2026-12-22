@@ -63,6 +63,11 @@ const Plot = (() => {
 
   function at(trace, x, log, snap) {
     const xs = trace.x, ys = trace.y;
+    if (trace.exact?.has(x)) return trace.exact.get(x);
+    if (trace.points) {
+      const i = lowerBound(xs,x);
+      return xs[i] === x ? ys[i] : null;
+    }
     if (x < xs[0] || x > xs.at(-1)) return null;
     if (snap) return ys[nearest(xs, x, log)];
     const i = lowerBound(xs, x);
@@ -111,7 +116,11 @@ const Plot = (() => {
     }
     for (const trace of series) {
       const a = lowerBound(trace.x, range[0]), b = lowerBound(trace.x, range[1]);
-      for (let i = a; i < trace.x.length && i <= b; i++) if (trace.x[i] <= range[1]) add(trace.y[i]);
+      for (let i = a; i < trace.x.length && i <= b && trace.x[i] <= range[1]; i++) {
+        add(trace.y[i]);
+        if (trace.sigma?.length) { add(trace.y[i] - trace.sigma[i]); add(trace.y[i] + trace.sigma[i]); }
+      }
+      if (trace.view === "residual" && finite(lo)) add(0);
       if (!spectrum) for (const x of range) add(at(trace, x, log, false));
     }
     if (!finite(lo)) return null;
@@ -147,6 +156,19 @@ const Plot = (() => {
       }
     }
     return line;
+  }
+
+  function plotPoints(traces, trace, x, y, range) {
+    let markers = "", bars = "";
+    for (let i = lowerBound(trace.x,range[0]); i < trace.x.length && trace.x[i] <= range[1]; i++) {
+      const px = x(trace.x[i]).toFixed(2), py = y(trace.y[i]).toFixed(2);
+      markers += "M" + px + "," + py + "m0,-4l4,4l-4,4l-4,-4Z";
+      if (!trace.sigma?.length) continue;
+      const lo = y(trace.y[i]-trace.sigma[i]).toFixed(2), hi = y(trace.y[i]+trace.sigma[i]).toFixed(2);
+      bars += "M" + px + "," + lo + "m-4,0h8m-4,0V" + hi + "m-4,0h8";
+    }
+    if (bars) traces.append(el("path", {d:bars, stroke:trace.color,"stroke-width":1.3,"data-uncertainty":"1"}));
+    if (markers) traces.append(el("path", {d:markers, fill:trace.color,stroke:"#101f28","stroke-width":1.1,"data-points":"1"}));
   }
 
   function spark(trace, log, stem) {
@@ -233,6 +255,7 @@ const Plot = (() => {
     const zero = clamp(y(0), top, bottom).toFixed(2);
     for (let i = series.length - 1; i >= 0; i--) {
       const trace = series[i];
+      if (trace.points) continue;
       const width = Math.min(5, Math.max(1.2, (right-left) / (Math.max(1, lowerBound(trace.x,range[1])-lowerBound(trace.x,range[0])) * (series.length+1))));
       const position = stems ? v => x(v) + (i-(series.length-1)/2)*width : x;
       const d = tracePath(trace,position,y,range,stems,zero);
@@ -241,6 +264,7 @@ const Plot = (() => {
       if (trace.dash && !stems) attrs["stroke-dasharray"] = trace.dash;
       traces.append(el("path", attrs));
     }
+    for (const trace of series) if (trace.points) plotPoints(traces,trace,x,y,range);
     svg.append(traces);
     if (!domain) svg.append(el("text", {x:(left+right)/2, y:(top+bottom)/2, "text-anchor":"middle", fill:"#cddee4"}, "No finite readings in range"));
     const overlay = el("g", {"pointer-events":"none", id:"overlay"});

@@ -148,6 +148,7 @@ main { width: 100%; max-width: 1600px; min-width: 0; margin: 0 auto; padding: 25
 #legend button[aria-pressed="false"] .swatch { background: transparent; box-shadow: inset 0 0 0 1px var(--swatch) }
 .swatch { display: inline-block; flex: none; background: var(--swatch); width: 15px; height: 3px; border-radius: 3px }
 #sample-count { color: #a4b8c2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46%; text-align: right }
+#legend .swatch.point { width: 8px; height: 8px; margin: 0 3px; border-radius: 1px; transform: rotate(45deg) }
 #stage { width: 100%; position: relative; touch-action: pan-y; cursor: crosshair }
 #stage[data-action="cursor"] { cursor: ew-resize }
 #stage[data-action="pan"] { cursor: grabbing }

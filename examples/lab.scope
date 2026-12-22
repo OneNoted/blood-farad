@@ -88,3 +88,21 @@ base 1 kΩ
 compare 680 Ω | R1=680
 compare 1.5 kΩ | R1=1.5k
 cursors 47n 100n
+
+study bridgefit Meter calibration
+circuit bridge.cir
+note These synthetic readings include a small bias and loading error. Residuals compare each simulated bridge with the same ten inputs. Isolate the fitted case to see the remaining error.
+dc Rprobe 6k 19k 261 v(sense,ref)
+measured Synthetic | bridge.csv
+base Nominal
+compare Fitted | Rmeter=93439.6592 Rbias=10059.7035
+cursors 10k 12k
+
+study filterfit Filter calibration
+circuit lowpass.cir
+note The synthetic filter uses 107 nF. Its recorded gain at eleven frequencies gives an estimate of 107.018 nF when the resistor is fixed at 1 kΩ.
+ac 40 14k 301 --ref v(in) v(out)
+measured Synthetic | lowpass.csv
+base 100 nF
+compare Fitted | C1=107.017883n
+cursors 1640 3100

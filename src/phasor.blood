@@ -37,12 +37,14 @@ fn driven_model(c: Circuit) -> FrequencyModel fails { Invalid } {
         }
     }
     if !active { fail Invalid { why: "add a nonzero AC excitation, for example Vin in 0 AC 1" } }
+    for value in imag { real.push(value) }
+    frequency_system(c, real)
+}
+
+fn frequency_system(c: Circuit, drive: Vec<f64>) -> FrequencyModel {
     let labels = variable_names(c)
-    for i in 0..n {
-        real.push(imag[i])
-        labels.push("imag(${labels[i]})")
-    }
-    FrequencyModel { circuit: c, g: dc_system(c).g, storage: storage_matrix(c), labels, drive: real }
+    for i in 0..variable_count(c) { labels.push("imag(${labels[i]})") }
+    FrequencyModel { circuit: c, g: dc_system(c).g, storage: storage_matrix(c), labels, drive }
 }
 
 fn harmonic_factor(model: FrequencyModel, hz: f64) -> Factor fails { Invalid } {

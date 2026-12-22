@@ -1,0 +1,49 @@
+namespace farad
+
+fn check_adjoint(c: Circuit, output: Port, hz: f64) fails { Invalid } {
+    let inv = adjoint(c, output)?
+    let response = harmonic(inv.model, hz)?
+    let n = variable_count(c)
+    let direct = frequency_system(inv.model.circuit, Vec.filled(2 * n, 0.0))
+    let factorization = harmonic_factor(direct, hz)?
+    for part in c.parts {
+        let rhs: Vec<f64> = Vec.filled(2 * n, 0.0)
+        let actual = transimpedance(response, part.port)?
+        if part.kind == .Voltage {
+            rhs[branch_id(c, part) - 1] = 1.0
+            actual = input_gain(c, response, part)?
+        } else if part.kind == .Current {
+            current(mut rhs, part.port, 1.0)
+            actual = input_gain(c, response, part)?
+        } else { current(mut rhs, part.port, -1.0) }
+        let expected = ac_drop(harmonic_solution(factorization, rhs, TAU * hz)?, output)
+        let scale = expected.re.hypot(expected.im).max(1.0)
+        assert (expected.re - actual.re).hypot(expected.im - actual.im) < 1e-8 * scale
+    }
+}
+
+test "adjoint output weights equal direct drives for both dependent and independent sources" {
+    let c = parse_circuit("Vin in 0 AC 0.4 30\nIb in a 0 AC 3m -75\nRin in a 1k\nC1 a 0 1u\nVs a b 0\nRb b 0 10k\nFmirror o 0 Vs 3\nGos o 0 a in 2m\nRo o 0 4k\nEbuf out o a 0 2\nL1 out load 10m\nRload load 0 100")?
+    for hz in [1.0, 159.0, 20000.0] { check_adjoint(c, lookup_port(c, "load", "a")?, hz)? }
+}
+
+test "the adjoint linearizes a biased transistor once for all ports" {
+    let c = read_circuit("examples/preamp.cir")?
+    for hz in [3.0, 2500.0] { check_adjoint(c, lookup_port(c, "out", "0")?, hz)? }
+    let follower = read_circuit("examples/follower.cir")?
+    let out = lookup_port(follower, "out", "0")?
+    let point = adjoint(follower, out)?
+    let response = harmonic(point.model, 200.0)?
+    assert near(transimpedance(response, out)?.re, looking_in(linearize(follower)?.factorization, out)?, 1e-10)
+    assert (try input_gain(follower, response, follower.parts[lookup_part(follower, "Re")?])) is .Err
+}
+
+test "a test port requires no drive and keeps the sign of capacitive reactance" {
+    let c = parse_circuit("C1 out 0 1u")?
+    let out = lookup_port(c, "out", "0")?
+    let model = adjoint(c, out)?
+    let state = harmonic(model.model, 1e3)?
+    let z = transimpedance(state, out)?
+    assert z.re == 0.0 && near(z.im, -1e3 / TAU, 1e-12)
+    assert transimpedance(state, Port { p: out.n, n: out.p })?.im == -z.im
+}

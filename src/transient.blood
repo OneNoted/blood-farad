@@ -9,10 +9,14 @@ struct TimeRequest {
     maximum: f64 = 0.0
     rule: Rule = .Trapezoid
     edges: bool = false
+    fixed: bool = false
+    tolerance: f64 = 0.0001
 }
 
 struct TimeStats {
     accepted: u64 = 0
+    rejected: u64 = 0
+    max_local_error: f64 = 0.0
     breaks: u64 = 0
     factorizations: u64 = 0
     largest_step_s: f64 = 0.0
@@ -101,27 +105,44 @@ fn transient(c: Circuit, request: TimeRequest, probes: Vec<Probe>) -> Transient 
     let state = initial_state(model)?
     let cut = next_break(model, 0.0, request.stop)
     let restart = true
+    let adaptive = !request.fixed && model.reactive.len() > 0
+    let proposed = bound
     for target in targets {
         let anchor = state.time
         let tick: u64 = 0
         while state.time < target {
-            if output.stats.accepted >= MAX_TIME_STEPS { fail Invalid { why: "simulation step limit exceeded" } }
+            if output.stats.accepted + output.stats.rejected >= MAX_TIME_STEPS {
+                fail Invalid { why: "simulation step limit exceeded at ${state.time} s" }
+            }
             tick += 1
-            let end = (anchor + tick.to_f64() * bound).min(cut).min(target)
+            let end = (anchor + tick.to_f64() * proposed).min(cut).min(target)
             if coincident(end, cut) && cut < target { end = cut }
             if coincident(end, target) { end = target }
             if end <= state.time { fail Invalid { why: "time step below precision at ${state.time} s" } }
             let edge = coincident(end, cut)
             let rule = if restart { Rule.Euler } else { request.rule }
-            let next = try { advance(model, mut cache, state, end, rule)? } catch {
+            let trial = try { trial_step(model, mut cache, state, end, rule, adaptive)? } catch {
                 Invalid { why } => fail Invalid { why: "at $end s: $why" },
             }
-            record_step(mut output.stats, end - state.time, edge)
-            state = move next
-            restart = edge
-            if edge {
+            let span = end - state.time
+            if trial.error > request.tolerance {
+                output.stats.rejected += 1
+                proposed = reduced_step(proposed, span)
                 anchor = state.time
                 tick = 0
+                continue
+            }
+            output.stats.max_local_error = output.stats.max_local_error.max(trial.error)
+            record_step(mut output.stats, span, edge)
+            state = trial.state
+            restart = edge
+            let grow = adaptive && proposed < bound && span > proposed * 0.95 && trial.error < request.tolerance * 0.08
+            if grow { proposed = (proposed * 2.0).min(bound) }
+            if edge || grow {
+                anchor = state.time
+                tick = 0
+            }
+            if edge {
                 cut = next_break(model, state.time, request.stop)
                 if request.edges && state.time >= request.start && state.time < target {
                     capture(mut output, c, state, probes)?

@@ -1,0 +1,55 @@
+namespace farad
+
+fn ramp_response(time: f64, rise: f64, tau: f64) -> f64 {
+    let reached = 1.0 - tau / rise * (1.0 - (-rise / tau).exp())
+    if time <= rise { return (time - tau * (1.0 - (-time / tau).exp())) / rise }
+    1.0 + (reached - 1.0) * (-(time - rise) / tau).exp()
+}
+
+fn ramp_error(record: Transient) -> f64 {
+    let peak = 0.0
+    for row in record.rows {
+        peak = peak.max((row[1] - ramp_response(row[0], 0.00001, 0.0001)).abs())
+    }
+    peak
+}
+
+test "adaptive RC integration rejects coarse trials and converges on a finite ramp" {
+    let c = parse_circuit("Vin a 0 PWL(0 0 10u 1)\nR1 a b 1k\nC1 b 0 100n")?
+    let request = TimeRequest { interval: 0.00005, stop: 0.0005, tolerance: 0.001 }
+    let rough = capture_signal(c, request, "v(b)")?
+    request.tolerance = 1e-6
+    let fine = capture_signal(c, request, "v(b)")?
+    assert fine.rows.len() == 11 && rough.rows.len() == 11 && fine.stats.rejected > 0
+    assert fine.stats.accepted > rough.stats.accepted
+    assert ramp_error(fine) < ramp_error(rough) && ramp_error(fine) < 0.00005
+    assert fine.stats.max_local_error <= request.tolerance
+}
+
+test "a rejected inductor trial has no effect on the accepted history" {
+    let c = parse_circuit("Vin a 0 PWL(0 0 10u 1)\nR1 a b 100\nL1 b 0 10m")?
+    let request = TimeRequest { interval: 0.00005, stop: 0.0005, tolerance: 1e-6 }
+    let record = capture_signal(c, request, "i(l1)")?
+    assert record.stats.rejected > 0 && record.stats.breaks == 1
+    for row in record.rows {
+        assert near(row[1] * 100.0, ramp_response(row[0], 0.00001, 0.0001), 0.00005)
+    }
+}
+
+test "a voltage-forced ramp restarts without trapezoidal current chatter" {
+    let c = parse_circuit("Vin a 0 PWL(0 0 10u 1 30u 1 40u 0)\nC1 a 0 1u")?
+    let request = TimeRequest { interval: 0.000005, stop: 0.00005, tolerance: 1e-7 }
+    let result = capture_signal(c, request, "i(c1)")?
+    assert result.stats.rejected == 0
+    for i in 1..result.rows.len() {
+        let expected = if i <= 2 { 0.1 } else if i <= 6 || i > 8 { 0.0 } else { -0.1 }
+        assert near(result.rows[i][1], expected, 1e-12)
+    }
+}
+
+test "explicit step control and local-error limits cannot conflict" {
+    let c = parse_circuit("Vx x 0 1\nR1 x 0 1k")?
+    assert (try time_options(c, ["tran", "x", "1m", "2m", "v(x)", "--fixed", "--tol", "0.001"])) is .Err
+    assert (try time_options(c, ["tran", "x", "1m", "2m", "v(x)", "--tol", "1e-20"])) is .Err
+    assert (try time_options(c, ["tran", "x", "1m", "2m", "v(x)", "--tol", "0.1"])) is .Err
+}

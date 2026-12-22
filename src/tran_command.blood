@@ -8,6 +8,7 @@ fn time_options(c: Circuit, args: Vec<str>) -> Capture fails { Invalid } {
     let i: u64 = 4
     let from_set = false
     let method_set = false
+    let tolerance_set = false
     while i < args.len() {
         let word = args[i]
         if word == "--from" && !from_set && i + 1 < args.len() {
@@ -24,6 +25,14 @@ fn time_options(c: Circuit, args: Vec<str>) -> Capture fails { Invalid } {
                 "be" => .Euler,
                 "trap" => .Trapezoid,
                 _ => fail Invalid { why: "expected --method be or --method trap" },
+            }
+        } else if word == "--fixed" && !tolerance_set && !request.fixed { request.fixed = true }
+        else if word == "--tol" && !request.fixed && !tolerance_set && i + 1 < args.len() {
+            tolerance_set = true
+            i += 1
+            request.tolerance = positive(args[i], "")?
+            if request.tolerance < 1e-8 || request.tolerance > 0.01 {
+                fail Invalid { why: "choose --tol between 1e-8 and 0.01" }
             }
         } else if word == "--edges" && !request.edges { request.edges = true }
         else { signals.push(word) }

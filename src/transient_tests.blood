@@ -6,7 +6,7 @@ fn capture_signal(c: Circuit, request: TimeRequest, signal: str) -> Transient fa
 
 test "an input pulse narrower than the output grid still charges a capacitor" {
     let c = parse_circuit("Vin a 0 PULSE(0 1 1m 10u 10u 100u 5m)\nR1 a b 1k\nC1 b 0 1u")?
-    let req = TimeRequest { interval: 0.002, stop: 0.002, maximum: 0.000002 }
+    let req = TimeRequest { interval: 0.002, stop: 0.002, maximum: 0.000002, fixed: true }
     let sampled = capture_signal(c, req, "v(b)")?
     assert sampled.rows.len() == 2 && sampled.stats.breaks == 4 && sampled.stats.factorizations <= 3
     assert sampled.rows[1][1] > 0.04 && sampled.rows[1][1] < 0.05
@@ -28,7 +28,7 @@ test "the final output sample lands exactly on a nonintegral stop time" {
 
 test "late capture still contains the startup history" {
     let c = read_circuit("examples/ring.cir")?
-    let request = TimeRequest { interval: 0.0001, stop: 0.001, maximum: 0.000002 }
+    let request = TimeRequest { interval: 0.0001, stop: 0.001, maximum: 0.000002, fixed: true }
     let full = capture_signal(c, request, "v(out)")?
     request.start = 0.0004
     let late = capture_signal(c, request, "v(out)")?

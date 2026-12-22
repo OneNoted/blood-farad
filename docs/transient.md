@@ -12,6 +12,8 @@ Every run starts with a DC solve at the source values at time zero. All capacito
 
 By default, the solver lands on each source breakpoint internally. Add `--edges` to record those extra rows. A breakpoint coinciding with a regular sample appears once. Current at a corner follows the interval ending there. Reduce the output spacing to resolve peaks between breakpoints.
 
+See the [instrument guide](instruments.md) for measurements on a transient record, including rise time, energy and harmonic distortion.
+
 ## Defining sources
 
 A waveform may follow the optional DC and AC settings on an independent voltage or current source. Without an explicit DC setting the waveform at zero also defines the ordinary DC bias. An explicit DC value overrides that bias for steady-state commands. Time simulations always use the waveform.

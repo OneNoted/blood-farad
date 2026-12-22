@@ -48,6 +48,8 @@ Bare values use SI units. Both `M` and `m` mean milli. Use `Meg` for mega, `u` o
 - [Diode models and bias](docs/diodes.md)
 - [Transistor models and transfer measurements](docs/transistors.md)
 - [Component tolerances, matching and sensitivity](docs/tolerances.md)
+- [RMS, timing, settling, spectra and distortion](docs/instruments.md)
+- [Waveform instruments in v0.8.0](docs/releases/v0.8.0.md)
 - [Design variation in v0.7.0](docs/releases/v0.7.0.md)
 - [Amplifier measurements in v0.6.0](docs/releases/v0.6.0.md)
 - [Nonlinear measurements in v0.5.0](docs/releases/v0.5.0.md)

@@ -19,7 +19,7 @@ mise run run -- --help
 mise run demo
 ```
 
-Open `build/farad.html` in a browser. Compare coil damping, filter gain, sensor loading and audio distortion in twelve studies. Drag the cursors, switch between signals and save an SVG plot or CSV samples. The [scope guide](docs/scope.md) shows how to build a standalone report from your own circuits. Two calibration studies include synthetic observations with uncertainty and show how closely the simulated models agree with them.
+Open `build/farad.html` in a browser. Compare coil damping, filter gain, sensor loading and audio distortion in fourteen studies. Drag the cursors, switch between signals and save an SVG plot or CSV samples. The [scope guide](docs/scope.md) shows how to build a standalone report from your own circuits. Two calibration studies include synthetic observations with uncertainty and show how closely the simulated models agree with them.
 
 ## Try a measurement
 
@@ -66,11 +66,13 @@ Bare values use SI units. Both `M` and `m` mean milli. Use `Meg` for mega, `u` o
 - [Transistor models and transfer measurements](docs/transistors.md)
 - [Component tolerances, matching and sensitivity](docs/tolerances.md)
 - [RMS, timing, settling, spectra and distortion](docs/instruments.md)
+- [Port impedance and noise budgets](docs/noise.md)
 - [Bench measurements and component fitting](docs/calibration.md)
 - [Offline scope and comparison sessions](docs/scope.md)
 
 ## Releases
 
+- [Impedance and noise in v0.11.0](docs/releases/v0.11.0.md)
 - [Measurement calibration in v0.10.0](docs/releases/v0.10.0.md)
 - [Interactive circuit lab in v0.9.0](docs/releases/v0.9.0.md)
 - [Waveform instruments in v0.8.0](docs/releases/v0.8.0.md)

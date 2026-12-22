@@ -51,11 +51,13 @@ The title comes first. Each `study KEY TITLE` starts a new group. Keys use the s
 | `range LOW HIGH` | Initial horizontal limits in axis units, including at least two recorded samples |
 | `cursors A B` | Initial positions in the visible range, with optional engineering units |
 
-Each study needs exactly one [DC or AC parameter sweep](sweeps.md), [frequency sweep](frequency.md), [transient](transient.md) or [spectrum](instruments.md). Write the command as `dc`, `vary`, `ac`, `tran` or `spectrum` followed by its usual arguments. Omit the netlist name, shell quoting, `--csv` and `--json`. For example, `ac 40 30k 241 --ref v(input) --unwrap --delay v(out)` produces gain, decibels, phase and group delay. The viewer separates signals with different units.
+Each study needs exactly one [DC or AC parameter sweep](sweeps.md), [frequency sweep](frequency.md), [transient](transient.md), [spectrum](instruments.md), [impedance or noise study](noise.md). Write the command as `dc`, `vary`, `ac`, `tran`, `spectrum`, `impedance` or `noise` followed by its usual arguments. Omit the netlist name, shell quoting, `--csv` and `--json`. For example, `ac 40 30k 241 --ref v(input) --unwrap --delay v(out)` produces gain, decibels, phase and group delay. The viewer separates signals with different units.
 
 Comparisons accept [instance parameters](tolerances.md) such as `Qgain[bf]` and `D1[is]`. Use `Vin[peak]=300m` to change the amplitude of a sinusoidal drive for a transient or spectrum. A comparison cannot also change the swept parameter. All cases start from the same unmodified circuit. Changing two parameters together requires two assignments on one line.
 
 A measurement CSV must use the study’s axis, name one of its signals and lie inside the full sweep. It can have a different spacing and direction. The matching view and the additional Residuals view snap to recorded positions. The solver recomputes each model at those positions. Other AC views retain the simulation grid. Diamonds mark samples with optional one-sigma bars. The CSV export includes uncertainty when visible and preserves missing measurements as empty cells.
+
+The Rail impedance study compares lead inductance over a wide frequency span. Receiver noise shows output and input densities together with integrated RMS up to each frequency. The Sources table ranks noise contributions by their largest share of output variance across the visible cases. The table covers the complete specified band at every zoom level.
 
 ## Read and export
 

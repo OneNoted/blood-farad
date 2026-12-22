@@ -1,0 +1,8 @@
+.title Opposed-diode audio limiter
+Vin input 0 SIN(0 1.8 1k)
+Rs input out 1.8k
+Dplus out 0 junction
+Dminus 0 out junction
+Rload out 0 22k
+.model junction D(IS=2p N=1.1)
+.end

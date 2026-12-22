@@ -26,4 +26,5 @@ run = [
     "python3 tests/diode.py",
     "python3 tests/transistor.py",
     "python3 tests/tolerance.py",
+    "python3 tests/waveform.py",
 ]

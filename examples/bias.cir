@@ -1,0 +1,6 @@
+.title Loaded reference for a 3.3 V readout
+Vrail rail 0 3.3
+Rupper rail tap 10k
+Rlower tap 0 10k
+Rinput tap 0 100k
+.end

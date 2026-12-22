@@ -1,0 +1,5 @@
+stock R1 1% E12 1k 3.3k
+stock C1 5% list 47n 68n 82n 100n 150n
+ac 200 v(out) 0.955 1.015 --ref v(in)
+ac 1k v(out) 0.66 0.75 --ref v(in)
+ac 5k v(out) 0.14 0.25 --ref v(in)

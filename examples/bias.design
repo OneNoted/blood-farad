@@ -1,0 +1,5 @@
+stock Rupper 1% E24 6.8k 15k
+stock Rlower 1% E24 6.8k 18k
+vary Vrail 1%
+dc v(tap) 1.56V 1.74V
+dc i(Rupper) 80uA 240uA

@@ -1,0 +1,39 @@
+namespace farad
+
+test "a loaded divider brief counts the independent supply and two chosen tolerances" {
+    let c = read_circuit("examples/bias.cir")?
+    let plan = read_design(c, "examples/bias.design")?
+    assert plan.stock.len() == 2 && plan.goals.len() == 2 && plan.corners == 8
+    assert plan.goals[0].observation.column.unit == "V" && plan.goals[1].observation.column.unit == "A"
+    assert plan.fixed.groups.len() == 1 && plan.dc && !plan.ac
+}
+
+test "the same AC probe can be constrained at different frequencies" {
+    let c = read_circuit("examples/lowpass.cir")?
+    let plan = read_design(c, "examples/lowpass.design")?
+    assert plan.combinations == 35 && plan.corners == 4 && plan.ac && !plan.dc
+    assert plan.goals[2].observation.column.name == "mag(v(out)/v(in))"
+    assert (plan.goals[2].observation.at.frequency ?? 0.0) == 5000.0
+    let mix = parse_design(c, "stock R1 0% list 1k\ndc v(out) 1 2\nac 500 v(out) 0V 1V")?
+    assert mix.dc && mix.ac && mix.corners == 0
+}
+
+test "shared nuisance parameters use one axis and preserve their relative signs" {
+    let c = read_circuit("examples/bias.cir")?
+    let plan = parse_design(c, "stock Rinput 0% list 100k 1Meg\nvary Rupper 1% pair\nvary Rlower 2% -pair\ndc v(tap) 1 2")?
+    assert plan.fixed.items[1].radius < 0.0 && plan.corners == 2 && plan.combinations == 2
+}
+
+test "reject conflicting controls, incompatible measurements and unbounded search cost" {
+    let c = read_circuit("examples/lowpass.cir")?
+    let stock = "stock R1 1% E12 100 10k\n"
+    for line in [
+        "", "vary r1 1%\ndc v(out) 0 2", "stock R1 2% list 10\ndc v(out) 0 2", "dc v(out) 1A 2A",
+        "ac 1k v(out) -1 1", "ac 1k p(r1) 0 1", "dc v(out) 2 0", "dc v(out) 1 2\ndc v(out) 0 4",
+        "ac 1k v(out) 0 1 --ref v(bad)", "ac 1k v(out) 0 1 --ref i(r1)\nvary Vsig 1%",
+        "stock C1 0% list 100n\ndc i(r1) 0 1", "vary", "dc", "ac", "typo",
+    ] { assert (try parse_design(c, "$stock$line")) is .Err }
+    let many = "stock R1 1% E24 100 910k\nstock C1 5% E24 1n 9.1u\nac 1k v(out) 0 1"
+    let reason = try { parse_design(c, many)?; "" } catch { Invalid { why } => why }
+    assert reason.contains("line 2") && reason.contains("combinations")
+}

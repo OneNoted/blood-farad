@@ -1,0 +1,126 @@
+namespace farad
+
+const DESIGN_STOCKS: u64 = 3
+const DESIGN_TARGETS: u64 = 8
+const DESIGN_CHOICES: u64 = 4096
+const DESIGN_READINGS: u64 = 100000
+
+struct DesignGoal {
+    observation: Observation
+    low: f64
+    high: f64
+    center: f64
+    radius: f64
+}
+
+struct DesignBrief {
+    stock: Vec<Stock> = []
+    fixed: Tolerances
+    goals: Vec<DesignGoal> = []
+    combinations: u64 = 1
+    corners: u64 = 0
+    dc: bool = false
+    ac: bool = false
+}
+
+fn design_goal(c: Circuit, words: Vec<str>) -> DesignGoal fails { Invalid } {
+    let at = Conditions {}
+    let index: u64 = 1
+    if words[0] == "ac" {
+        if words.len() != 5 && words.len() != 7 { fail Invalid { why: "expected ac HZ SIGNAL LOW HIGH [--ref SIGNAL]" } }
+        at.frequency = .Some(positive(words[1], "Hz")?)
+        index = 2
+        if words.len() == 7 {
+            if words[5] != "--ref" { fail Invalid { why: "expected --ref SIGNAL" } }
+            at.reference = .Some(probe(c, words[6])?)
+        }
+    } else if words.len() != 4 { fail Invalid { why: "expected dc SIGNAL LOW HIGH" } }
+    let obs = observation(probe(c, words[index])?, at)?
+    let low = quantity(words[index + 1], obs.column.unit)?
+    let high = quantity(words[index + 2], obs.column.unit)?
+    if at.frequency is .Some { .. } && low < 0.0 { fail Invalid { why: "AC magnitude bounds cannot be negative" } }
+    if low >= high { fail Invalid { why: "expected increasing signal bounds" } }
+    let center = low / 2.0 + high / 2.0
+    let radius = high / 2.0 - low / 2.0
+    if center == low || center == high || radius == 0.0 {
+        fail Invalid { why: "bounds are indistinguishable at this precision" }
+    }
+    DesignGoal { observation: obs, low, high, center, radius }
+}
+
+fn add_design_line(mut plan: DesignBrief, c: Circuit, words: Vec<str>) fails { Invalid } {
+    let head = words[0]
+    if head == "stock" {
+        if plan.stock.len() >= DESIGN_STOCKS { fail Invalid { why: "choose at most $DESIGN_STOCKS stock parts" } }
+        let bin = stock_options(c, words)?
+        let key = bin.target.column.name
+        for item in plan.stock {
+            if item.target.column.name == key { fail Invalid { why: "repeated stock part '$key'" } }
+        }
+        for item in plan.fixed.items {
+            if item.target.column.name == key { fail Invalid { why: "'$key' already has a fixed tolerance" } }
+        }
+        plan.combinations *= bin.values.len()
+        if plan.combinations > DESIGN_CHOICES { fail Invalid { why: "more than $DESIGN_CHOICES component combinations" } }
+        plan.stock.push(move bin)
+    } else if head == "vary" {
+        let terms: Vec<str> = []
+        for i in 1..words.len() { terms.push(words[i]) }
+        add_spread(mut plan.fixed, c, terms, true)?
+        let key = plan.fixed.items[plan.fixed.items.len() - 1].target.column.name
+        for item in plan.stock {
+            if item.target.column.name == key { fail Invalid { why: "put the tolerance on stock part '$key' directly" } }
+        }
+    } else if head == "dc" || head == "ac" {
+        if plan.goals.len() >= DESIGN_TARGETS { fail Invalid { why: "at most $DESIGN_TARGETS measurement goals" } }
+        let goal = design_goal(c, words)?
+        for item in plan.goals {
+            if item.observation.column.name == goal.observation.column.name && item.observation.at.frequency == goal.observation.at.frequency {
+                fail Invalid { why: "repeated measurement '${goal.observation.column.name}' at the same operating point" }
+            }
+        }
+        if head == "dc" { plan.dc = true } else { plan.ac = true }
+        plan.goals.push(move goal)
+    } else { fail Invalid { why: "expected stock, vary, dc or ac" } }
+}
+
+fn validate_design(mut plan: DesignBrief, c: Circuit) fails { Invalid } {
+    if plan.stock.len() == 0 { fail Invalid { why: "choose stock parts" } }
+    if plan.goals.len() == 0 { fail Invalid { why: "add a dc or ac measurement goal" } }
+    let dimensions = plan.fixed.groups.len()
+    for bin in plan.stock {
+        if !plan.ac { require_dc_effect(bin.target)? }
+        if bin.fraction > 0.0 { dimensions += 1 }
+    }
+    for item in plan.fixed.items {
+        if !plan.ac { require_dc_effect(item.target)? }
+        if !plan.dc && c.devices.len() == 0 && (item.target.kind == .Voltage || item.target.kind == .Current) {
+            fail Invalid { why: "DC source tolerances have no effect on a linear AC response" }
+        }
+    }
+    if dimensions > 0 { plan.corners = sampling(dimensions, .None, .None)?.count }
+    if (1 + plan.corners) * plan.combinations * plan.goals.len() > DESIGN_READINGS {
+        fail Invalid { why: "more than $DESIGN_READINGS planned readings, narrow the stock list or tolerance groups" }
+    }
+}
+
+fn parse_design(c: Circuit, text: str) -> DesignBrief fails { Invalid } {
+    if text.len() > 65536 { fail Invalid { why: "design brief exceeds 64 KiB" } }
+    let plan = DesignBrief { fixed: Tolerances {} }
+    let number: u64 = 0
+    for raw in text.split("\n") {
+        number += 1
+        let line = content(raw)
+        if line == "" { continue }
+        try { add_design_line(mut plan, c, line.split_whitespace())? } catch {
+            Invalid { why } => fail Invalid { why: "line $number ($line): $why" },
+        }
+    }
+    validate_design(mut plan, c)?
+    plan
+}
+
+fn read_design(c: Circuit, path: str) -> DesignBrief needs { std.sys.Fs } fails { Invalid } {
+    let text = std.sys.Fs.read_text(path) ?? fail Invalid { why: "cannot read design brief '$path' as UTF-8" }
+    try { parse_design(c, text)? } catch { Invalid { why } => fail Invalid { why: "$path: $why" } }
+}

@@ -19,6 +19,8 @@ struct TimeStats {
     max_local_error: f64 = 0.0
     breaks: u64 = 0
     factorizations: u64 = 0
+    newton_steps: u64 = 0
+    hardest_solve: u64 = 0
     largest_step_s: f64 = 0.0
     smallest_step_s: f64 = 0.0
 }
@@ -152,6 +154,8 @@ fn transient(c: Circuit, request: TimeRequest, probes: Vec<Probe>) -> Transient 
         capture(mut output, c, state, probes)?
     }
     output.stats.factorizations = cache.builds
+    output.stats.newton_steps = cache.newton_steps
+    output.stats.hardest_solve = cache.hardest_solve
     output
 }
 

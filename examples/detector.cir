@@ -1,0 +1,8 @@
+.title Half-wave peak detector and hold capacitor
+Vin input 0 SIN(0 2 1k)
+Rs input anode 100
+Dcharge anode envelope detect
+Chold envelope 0 220n
+Rbleed envelope 0 10k
+.model detect D(Is=10p N=1.1)
+.end

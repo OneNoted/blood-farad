@@ -27,6 +27,8 @@ struct StepCache {
     entries: Vec<StepFactor> = []
     next: u64 = 0
     builds: u64 = 0
+    newton_steps: u64 = 0
+    hardest_solve: u64 = 0
 }
 
 fn time_model(c: Circuit) -> TimeModel {
@@ -57,7 +59,6 @@ fn source_level(part: Part, time: f64) -> f64 fails { Invalid } {
 }
 
 fn initial_state(model: TimeModel) -> TimeState fails { Invalid } {
-    if model.circuit.devices.len() != 0 { fail Invalid { why: "time integration requires a junction solve at each step" } }
     let c = model.circuit.clone()
     for i in model.timed { c.parts[i].value = source_level(c.parts[i], 0.0)? }
     let initial = try { dc_solution(c)? } catch {
@@ -73,13 +74,17 @@ fn step_coefficient(rule: Rule, span: f64) -> f64 fails { Invalid } {
     alpha
 }
 
+fn companion_matrix(model: TimeModel, alpha: f64) -> Matrix {
+    let g = model.base.g.clone()
+    for k in 0..g.a.len() { g.a[k] += alpha * model.storage.a[k] }
+    g
+}
+
 fn step_factor(mut cache: StepCache, model: TimeModel, alpha: f64) -> StepFactor fails { Invalid } {
     for entry in cache.entries {
         if (entry.alpha - alpha).abs() <= alpha * 1e-12 { return entry }
     }
-    let g = model.base.g.clone()
-    for k in 0..g.a.len() { g.a[k] += alpha * model.storage.a[k] }
-    let entry = StepFactor { alpha, system: factor(g, model.labels)? }
+    let entry = StepFactor { alpha, system: factor(companion_matrix(model, alpha), model.labels)? }
     cache.builds += 1
     if cache.entries.len() < 4 { cache.entries.push(entry) }
     else {
@@ -116,16 +121,27 @@ fn companion_rhs(model: TimeModel, previous: TimeState, end: f64, alpha: f64, ru
 
 fn advance(model: TimeModel, mut cache: StepCache, previous: TimeState, end: f64, rule: Rule) -> TimeState fails { Invalid } {
     let alpha = step_coefficient(rule, end - previous.time)?
-    let entry = step_factor(mut cache, model, alpha)?
-    let rhs = companion_rhs(model, previous, end, entry.alpha, rule)?
-    let x = solve(entry.system, rhs)?.x
+    let x = if model.circuit.devices.len() == 0 {
+        let entry = step_factor(mut cache, model, alpha)?
+        alpha = entry.alpha
+        let rhs = companion_rhs(model, previous, end, alpha, rule)?
+        solve(entry.system, rhs)?.x
+    } else {
+        let rhs = companion_rhs(model, previous, end, alpha, rule)?
+        let base = System { g: companion_matrix(model, alpha), rhs }
+        let result = newton(model.circuit, base, previous.x)?
+        cache.builds += result.iterations
+        cache.newton_steps += result.iterations
+        if result.iterations > cache.hardest_solve { cache.hardest_solve = result.iterations }
+        result.x
+    }
     let charging = previous.charging.clone()
     for i in model.reactive {
         let part = model.circuit.parts[i]
         if part.kind != .Capacitor { continue }
         let change = difference(x, part.port) - difference(previous.x, part.port)
         let history = if rule == .Trapezoid { previous.charging[i] } else { 0.0 }
-        charging[i] = entry.alpha * part.value * change - history
+        charging[i] = alpha * part.value * change - history
         if !charging[i].is_finite() { fail Invalid { why: "capacitor current out of range at ${part.name}" } }
     }
     TimeState { time: end, x, charging }

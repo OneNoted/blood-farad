@@ -1,0 +1,148 @@
+namespace farad
+
+const MAX_EXPERIMENTS: u64 = 20
+const MAX_COMPARISONS: u64 = 4
+
+struct Comparison {
+    label: str
+    changes: Vec<Setting> = []
+}
+
+struct Experiment {
+    key: str
+    title: str
+    line: u64
+    circuit: str = ""
+    note: str = ""
+    base: str = ""
+    analysis: str = ""
+    cursors: Vec<str> = []
+    comparisons: Vec<Comparison> = []
+}
+
+struct SessionPlan {
+    title: str = ""
+    experiments: Vec<Experiment> = []
+}
+
+fn after_word(line: str, head: str) -> str { line[head.len()..line.len()].trim() }
+
+fn caption(raw: str, limit: u64, label: str) -> str fails { Invalid } {
+    if raw == "" || raw.len() > limit { fail Invalid { why: "expected $label of 1 to $limit bytes" } }
+    raw
+}
+
+fn comparison(text: str) -> Comparison fails { Invalid } {
+    let parts = text.split("|")
+    if parts.len() != 2 || parts[1].trim() == "" {
+        fail Invalid { why: "expected compare LABEL | PART=VALUE..." }
+    }
+    let item = Comparison { label: caption(parts[0].trim(), 60, "label")? }
+    for raw in parts[1].split_whitespace() {
+        let pair = raw.split("=")
+        if pair.len() != 2 || pair[0] == "" || pair[1] == "" {
+            fail Invalid { why: "expected PART=VALUE, got '$raw'" }
+        }
+        let key = pair[0].to_lowercase()
+        for older in item.changes {
+            if key == older.key { fail Invalid { why: "duplicate change '$key'" } }
+        }
+        if item.changes.len() == 8 { fail Invalid { why: "at most eight changes per comparison" } }
+        item.changes.push(Setting { key, raw: pair[1] })
+    }
+    item
+}
+
+fn relative_deck(text: str) -> str fails { Invalid } {
+    if !text.to_lowercase().ends_with(".cir") || text.contains("\\") || text.contains(":") {
+        fail Invalid { why: "expected a relative .cir path below the session directory" }
+    }
+    for part in text.split("/") {
+        if part == "" || part == "." || part == ".." {
+            fail Invalid { why: "expected a relative .cir path below the session directory" }
+        }
+    }
+    text
+}
+
+fn add_experiment(mut result: SessionPlan, body: str, number: u64) fails { Invalid } {
+    if result.experiments.len() == MAX_EXPERIMENTS { fail Invalid { why: "at most $MAX_EXPERIMENTS studies" } }
+    let tokens = body.split_whitespace()
+    if tokens.len() < 2 { fail Invalid { why: "expected study KEY TITLE" } }
+    let key = identifier(tokens[0])?
+    for entry in result.experiments {
+        if entry.key == key { fail Invalid { why: "repeated study '$key'" } }
+    }
+    let title = caption(after_word(body, tokens[0]), 120, "study title")?
+    result.experiments.push(Experiment { key, title, line: number })
+}
+
+fn add_study_line(mut entry: Experiment, head: str, body: str, line: str) fails { Invalid } {
+    if head == "circuit" && entry.circuit == "" { entry.circuit = relative_deck(body)? }
+    else if head == "note" && entry.note == "" { entry.note = caption(body, 500, "note")? }
+    else if head == "base" && entry.base == "" { entry.base = caption(body, 60, "base label")? }
+    else if head == "cursors" && entry.cursors.len() == 0 {
+        entry.cursors = body.split_whitespace()
+        if entry.cursors.len() != 2 { fail Invalid { why: "expected cursors POSITION_A POSITION_B" } }
+    } else if head == "compare" {
+        if entry.comparisons.len() >= MAX_COMPARISONS { fail Invalid { why: "at most $MAX_COMPARISONS comparisons" } }
+        let variant = comparison(body)?
+        for item in entry.comparisons {
+            if variant.label == item.label { fail Invalid { why: "repeated label '${variant.label}'" } }
+        }
+        entry.comparisons.push(move variant)
+    } else if head == "tran" || head == "ac" || head == "dc" || head == "vary" || head == "spectrum" {
+        if entry.analysis != "" { fail Invalid { why: "choose one analysis per study" } }
+        if body == "" { fail Invalid { why: "missing arguments for $head" } }
+        entry.analysis = line
+    } else { fail Invalid { why: "unexpected or repeated study field '$head'" } }
+}
+
+fn add_session_line(mut result: SessionPlan, line: str, number: u64) fails { Invalid } {
+    let words = line.split_whitespace()
+    let head = words[0]
+    let body = after_word(line, head)
+    if result.title == "" {
+        if head != "title" { fail Invalid { why: "start the session with title NAME" } }
+        result.title = caption(body, 120, "session title")?
+    } else if head == "study" { add_experiment(mut result, body, number)? }
+    else if result.experiments.len() == 0 { fail Invalid { why: "expected study KEY TITLE" } }
+    else {
+        let i = result.experiments.len() - 1
+        add_study_line(mut result.experiments[i], head, body, line)?
+    }
+}
+
+fn parse_session(text: str) -> SessionPlan fails { Invalid } {
+    if text.len() > 65536 { fail Invalid { why: "session exceeds 64 KiB" } }
+    let result = SessionPlan {}
+    let number: u64 = 0
+    for raw in text.split("\n") {
+        number += 1
+        let line = raw.trim()
+        if line == "" || line.starts_with("*") { continue }
+        try { add_session_line(mut result, line, number)? } catch {
+            Invalid { why } => fail Invalid { why: "line $number: $why" },
+        }
+    }
+    if result.experiments.len() == 0 { fail Invalid { why: "session needs at least one study" } }
+    for i in 0..result.experiments.len() {
+        let item = result.experiments[i]
+        let label = "line ${item.line}, study '${item.key}'"
+        if item.circuit == "" { fail Invalid { why: "$label: missing circuit" } }
+        if item.analysis == "" { fail Invalid { why: "$label: missing analysis" } }
+        let base = if item.base == "" { "Nominal" } else { item.base }
+        for other in item.comparisons {
+            if other.label == base { fail Invalid { why: "$label: repeated label '$base'" } }
+        }
+        result.experiments[i].base = base
+    }
+    result
+}
+
+fn analysis_args(item: Experiment) -> Vec<str> {
+    let words = item.analysis.split_whitespace()
+    let args = [words[0], item.circuit]
+    for i in 1..words.len() { args.push(words[i]) }
+    args
+}

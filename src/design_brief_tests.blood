@@ -37,3 +37,18 @@ test "reject conflicting controls, incompatible measurements and unbounded searc
     let reason = try { parse_design(c, many)?; "" } catch { Invalid { why } => why }
     assert reason.contains("line 2") && reason.contains("combinations")
 }
+
+test "separate group and reading caps give relevant diagnostics" {
+    let deck = "Vin in 0 1\nR0 in 0 1k\n"
+    let request = "stock R0 1% E12 1k 10k\ndc i(r0) 0 2m\ndc p(r0) 0 2m\n"
+    for i in 1..13 {
+        deck.push("R$i in 0 2k\n")
+        request.push("vary R$i 1%\n")
+    }
+    let c = parse_circuit(deck)?
+    let message = try { parse_design(c, request)?; "" } catch { Invalid { why } => why }
+    assert message.contains("12") && !message.contains("--samples")
+    let smaller = request.replace("vary R12 1%", "")
+    let cap = try { parse_design(c, smaller)?; "" } catch { Invalid { why } => why }
+    assert cap.contains("100000 planned readings")
+}

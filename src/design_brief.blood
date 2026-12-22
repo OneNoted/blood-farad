@@ -98,6 +98,9 @@ fn validate_design(mut plan: DesignBrief, c: Circuit) fails { Invalid } {
             fail Invalid { why: "DC source tolerances have no effect on a linear AC response" }
         }
     }
+    if dimensions > MAX_CORNERS {
+        fail Invalid { why: "at most $MAX_CORNERS independent design tolerances, narrow the brief or share a variation group" }
+    }
     if dimensions > 0 { plan.corners = sampling(dimensions, .None, .None)?.count }
     if (1 + plan.corners) * plan.combinations * plan.goals.len() > DESIGN_READINGS {
         fail Invalid { why: "more than $DESIGN_READINGS planned readings, narrow the stock list or tolerance groups" }

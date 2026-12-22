@@ -100,9 +100,15 @@ fn judge_candidate(mut result: Candidate, plan: DesignBrief, readings: Vec<f64>,
     for k in 0..readings.len() {
         let value = readings[k]
         let goal = plan.goals[k]
-        let error = ((value - goal.center) / goal.radius).abs()
+        let delta = value - goal.center
+        let error = if delta.is_finite() { (delta / goal.radius).abs() }
+                    else { (value / goal.radius - goal.center / goal.radius).abs() }
         if !error.is_finite() { fail Invalid { why: "normalized distance out of range for ${goal.observation.column.name}" } }
-        if value < goal.low || value > goal.high { result.passed = false }
+        if value < goal.low || value > goal.high {
+            result.passed = false
+            error = error.max(1.0)
+        } else if value == goal.low || value == goal.high { error = 1.0 }
+        else { error = error.min(1.0) }
         result.minimum[k] = result.minimum[k].min(value)
         result.maximum[k] = result.maximum[k].max(value)
         if error > result.score || (corner == 0 && k == 0) {

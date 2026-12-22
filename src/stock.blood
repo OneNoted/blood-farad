@@ -12,7 +12,9 @@ fn stock_fraction(raw: str) -> f64 fails { Invalid } {
     if !raw.ends_with("%") { fail Invalid { why: "expected a stock tolerance such as 1% or 0% for exact values" } }
     let percent = quantity(raw[0..raw.len() - 1], "")?
     if percent < 0.0 || percent >= 100.0 { fail Invalid { why: "stock tolerance must be at least 0% and less than 100%" } }
-    percent / 100.0
+    let fraction = percent / 100.0
+    if percent > 0.0 && fraction == 0.0 { fail Invalid { why: "stock tolerance is below numerical resolution" } }
+    fraction
 }
 
 fn same_stock(a: f64, b: f64) -> bool {

@@ -27,6 +27,6 @@ test "explicit inventory is sorted and rejects ambiguity and impossible spreads"
         "stock R1 1% E12 41 45", "stock R1 0% list 1k 1000", "stock R1 5% E24 100 1",
         "stock Vsig 1% list 1", "stock R1 5% E48 100 1000", "stock R1 5% E24 1 1Meg",
         "stock C1 1% list 1n 0", "stock C1 100% list 1n", "stock R1 1 list 100",
-        "stock C1 -1% list 1n", "stock R1 1% list 100nF", "stock R1 1e-25% list 1k",
+        "stock R1 1e-322% list 1k", "stock C1 -1% list 1n", "stock R1 1% list 100nF", "stock R1 1e-25% list 1k",
     ] { assert (try stock_options(c, line.split_whitespace())) is .Err }
 }

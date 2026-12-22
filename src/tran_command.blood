@@ -4,6 +4,10 @@ struct Capture { request: TimeRequest, selection: Selection }
 
 fn time_options(c: Circuit, args: Vec<str>) -> Capture fails { Invalid } {
     let request = TimeRequest { interval: positive(args[2], "s")?, stop: positive(args[3], "s")? }
+    capture_options(c, args, request)?
+}
+
+fn capture_options(c: Circuit, args: Vec<str>, request: TimeRequest) -> Capture fails { Invalid } {
     let signals: Vec<str> = []
     let i: u64 = 4
     let from_set = false

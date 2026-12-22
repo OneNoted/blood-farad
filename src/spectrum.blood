@@ -1,0 +1,132 @@
+namespace farad
+
+struct SpectrumCapture {
+    title: str
+    signal: Column
+    start_s: f64
+    spectrum: Spectrum
+}
+
+struct FrequencyCapture {
+    capture: Capture
+    count: u64
+    window: Window
+    remove_dc: bool
+}
+
+fn uniform_capture(c: Circuit, args: Vec<str>, count: u64, interval: f64) -> Capture fails { Invalid } {
+    check_fft_size(count)?
+    let capture = capture_options(c, args, TimeRequest { interval, stop: 0.0 })?
+    if capture.request.edges { fail Invalid { why: "--edges would break uniform FFT sampling" } }
+    if capture.selection.probes.len() != 1 { fail Invalid { why: "choose one signal for spectral analysis" } }
+    let stop = capture.request.start + (count - 1).to_f64() * interval
+    if !stop.is_finite() || stop <= capture.request.start { fail Invalid { why: "capture window out of range" } }
+    capture.request.stop = stop
+    for part in c.parts {
+        if part.wave is .Some(wave) {
+            if wave.delay >= stop { continue }
+            if wave.tone is .Some(tone) {
+                if tone.amplitude != 0.0 && tone.frequency >= 0.5 / interval {
+                    fail Invalid { why: "${part.name} reaches the Nyquist frequency, reduce the sample interval" }
+                }
+            }
+        }
+    }
+    capture
+}
+
+fn spectrum_options(c: Circuit, args: Vec<str>) -> FrequencyCapture fails { Invalid } {
+    if args.len() < 5 { fail Invalid { why: "expected spectrum FILE STEP COUNT SIGNAL [--window WINDOW] [--remove-dc]" } }
+    let count = bounded_count(args[3], 8, MAX_FFT, "FFT sample count")?
+    let interval = positive(args[2], "s")?
+    let words = [args[0], args[1], args[2], args[3]]
+    let window = Window.Hann
+    let specified = false
+    let remove_dc = false
+    let i: u64 = 4
+    while i < args.len() {
+        if args[i] == "--window" {
+            if specified || i + 1 == args.len() { fail Invalid { why: "choose one window" } }
+            specified = true
+            i += 1
+            window = match args[i] {
+                "rect" => .Rectangular,
+                "hann" => .Hann,
+                "blackman-harris" => .BlackmanHarris,
+                _ => fail Invalid { why: "choose --window rect, hann or blackman-harris" },
+            }
+        } else if args[i] == "--remove-dc" && !remove_dc { remove_dc = true }
+        else { words.push(args[i]) }
+        i += 1
+    }
+    let capture = uniform_capture(c, words, count, interval)?
+    FrequencyCapture { capture, count, window, remove_dc }
+}
+
+fn capture_spectrum(c: Circuit, options: FrequencyCapture) -> SpectrumCapture fails { Invalid } {
+    let config = options.capture
+    let dt = config.request.interval
+    let data = transient(c, config.request, config.selection.probes)?
+    if data.rows.len() != options.count { fail Invalid { why: "sample count lost to time precision" } }
+    let samples: Vec<f64> = []
+    for i in 0..data.rows.len() {
+        if i > 0 && ((data.rows[i][0] - data.rows[i - 1][0]) / dt - 1.0).abs() > 1e-8 {
+            fail Invalid { why: "sample timestamps lost precision, shorten --from" }
+        }
+        samples.push(data.rows[i][1])
+    }
+    let result = spectrum(samples, dt, options.window, options.remove_dc)?
+    SpectrumCapture { title: c.title, signal: data.columns[1], start_s: config.request.start, spectrum: result }
+}
+
+fn dominant_bins(bins: Vec<Bin>, count: u64) -> Vec<Bin> {
+    let result: Vec<Bin> = []
+    if count == 0 { return result }
+    let peak = 0.0
+    for i in 1..bins.len() { peak = peak.max(bins[i].peak) }
+    for k in 1..bins.len() {
+        let value = bins[k].peak
+        if value <= peak * 1e-12 { continue }
+        if k > 1 && value <= bins[k - 1].peak { continue }
+        if k + 1 < bins.len() && value < bins[k + 1].peak { continue }
+        let i = result.len()
+        if i < count { result.push(bins[k]) }
+        else {
+            if result[count - 1].peak >= value { continue }
+            i -= 1
+        }
+        while i > 0 && result[i - 1].peak < value {
+            result[i] = result[i - 1]
+            i -= 1
+        }
+        result[i] = bins[k]
+    }
+    result
+}
+
+fn spectrum_text(data: SpectrumCapture, format: Format) -> str {
+    if format == .Json { return std.json.encode(data) }
+    let result = data.spectrum
+    let unit = data.signal.unit
+    let title = "${data.signal.name}  ${result.samples} samples  ${result.window}  bin spacing ${engineering(result.resolution_hz, "Hz")}"
+    if result.removed_dc is .Some(value) { title.push("\nRemoved mean  ${engineering(value, unit)}") }
+    let bins = result.bins
+    if format == .Text {
+        title.push("\nDC magnitude  ${engineering(bins[0].peak, unit)}  strongest positive-frequency peaks")
+        bins = dominant_bins(result.bins, 10)
+        if bins.len() == 0 { return "$title  none" }
+    }
+    let table = Bode { title, columns: [
+        Column { name: "frequency", unit: "Hz" }, Column { name: "peak(${data.signal.name})", unit },
+        Column { name: "db", unit: "dB$unit" }, Column { name: "phase", unit: "deg" },
+    ] }
+    for bin in bins { table.rows.push([.Some(bin.frequency_hz), .Some(bin.peak), bin.db, bin.phase_deg]) }
+    bode_text(table, format)
+}
+
+fn spectrum_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+    if args.len() < 2 { fail Invalid { why: "expected spectrum FILE STEP COUNT SIGNAL" } }
+    let c = read_circuit(args[1])?
+    let options = spectrum_options(c, args)?
+    spectrum_text(capture_spectrum(c, options)?, options.capture.selection.format)
+}

@@ -1,0 +1,7 @@
+.title Three-tone sensor signal with known harmonic content
+Vbias bias 0 1.5
+Vfund a bias SIN(0 1 1k 0 0 90)
+Vsecond b a SIN(0 30m 2k 0 0 120)
+Vthird out b SIN(0 40m 3k 0 0 45)
+Rload out 0 10k
+.end

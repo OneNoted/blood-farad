@@ -1,0 +1,130 @@
+namespace farad
+
+struct HarmonicLevel {
+    order: u64
+    frequency_hz: f64
+    peak: f64
+    phase_deg: Option<f64>
+    ratio: f64
+    dbc: Option<f64> = .None
+}
+
+struct Distortion {
+    title: str
+    signal: Column
+    start_s: f64
+    samples: u64
+    cycles: u64
+    rate_hz: f64
+    fundamental_hz: f64
+    mean: f64
+    thd: f64 = 0.0
+    thd_db: Option<f64> = .None
+    residual_ratio: f64 = 0.0
+    harmonics: Vec<HarmonicLevel> = []
+}
+
+fn check_orders(count: u64, cycles: u64, orders: u64) fails { Invalid } {
+    if cycles == 0 || orders < 2 || orders > 64 || cycles > (count / 2 - 1) / orders {
+        fail Invalid { why: "choose 2 to 64 harmonics and keep the last below Nyquist, increase --samples or reduce --cycles" }
+    }
+}
+
+fn harmonic_levels(data: SpectrumCapture, cycles: u64, orders: u64) -> Distortion fails { Invalid } {
+    let s = data.spectrum
+    check_orders(s.samples, cycles, orders)?
+    if s.window != "rect" { fail Invalid { why: "coherent harmonics require a rectangular window" } }
+    let mean = s.removed_dc ?? fail Invalid { why: "remove the mean before measuring distortion" }
+    let fundamental = s.bins[cycles]
+    let strongest = 0.0
+    for i in 1..s.bins.len() { strongest = strongest.max(s.bins[i].peak) }
+    if fundamental.peak <= strongest * 1e-12 {
+        fail Invalid { why: "missing or unresolved fundamental at ${fundamental.frequency_hz} Hz, check the drive and capture window" }
+    }
+    let result = Distortion {
+        title: data.title, signal: data.signal, start_s: data.start_s, samples: s.samples,
+        cycles, rate_hz: s.rate_hz, fundamental_hz: fundamental.frequency_hz, mean,
+    }
+    for i in 1..s.bins.len() {
+        let item = s.bins[i]
+        let ratio = item.peak / fundamental.peak
+        if i % cycles == 0 && i / cycles <= orders {
+            let order = i / cycles
+            let row = HarmonicLevel { order, frequency_hz: item.frequency_hz, peak: item.peak, phase_deg: item.phase_deg, ratio }
+            if ratio > 0.0 { row.dbc = .Some(20.0 * ratio.log10()) }
+            result.harmonics.push(row)
+            if order > 1 { result.thd = result.thd.hypot(ratio) }
+        } else {
+            let weight = if i == s.samples / 2 { 2.0.sqrt() } else { 1.0 }
+            result.residual_ratio = result.residual_ratio.hypot(weight * ratio)
+        }
+    }
+    if result.thd > 0.0 { result.thd_db = .Some(20.0 * result.thd.log10()) }
+    result
+}
+
+fn set_tone_amplitude(mut c: Circuit, name: str, raw: str) fails { Invalid } {
+    let i = lookup_part(c, name)?
+    let part = c.parts[i]
+    let why = "choose a SIN source for --drive"
+    let wave = part.wave ?? fail Invalid { why }
+    let tone = wave.tone ?? fail Invalid { why }
+    tone.amplitude = positive(raw, component_unit(part.kind))?
+    wave.tone = .Some(move tone)
+    c.parts[i].wave = .Some(move wave)
+}
+
+fn distortion_text(result: Distortion) -> str {
+    let unit = result.signal.unit
+    let out = "${result.signal.name}  ${result.cycles} cycles at ${engineering(result.fundamental_hz, "Hz")}  ${result.samples} samples"
+    out.push("\nMean  ${engineering(result.mean, unit)}  THD ${table_cell(result.thd * 100.0, "", false)}%")
+    if result.thd_db is .Some(db) { out.push(" (${table_cell(db, "dB", false)})") }
+    out.push("\nOther bins  ${table_cell(result.residual_ratio * 100.0, "", false)}% of fundamental RMS")
+    out.push("\nOrder  frequency  peak  relative  phase")
+    for item in result.harmonics {
+        out.push("\n${item.order}  ${engineering(item.frequency_hz, "Hz")}  ${engineering(item.peak, unit)}")
+        if item.dbc is .Some(db) { out.push("  ${table_cell(db, "dBc", false)}") } else { out.push("  –") }
+        if item.phase_deg is .Some(degrees) { out.push("  ${table_cell(degrees, "deg", false)}") } else { out.push("  –") }
+    }
+    out
+}
+
+fn distortion_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+    if args.len() < 4 { fail Invalid { why: "expected distortion FILE HZ SIGNAL [--cycles N] [--samples N] [--harmonics N] [--drive SOURCE PEAK] [OPTIONS]" } }
+    let c = read_circuit(args[1])?
+    let hz = positive(args[2], "Hz")?
+    let words = [args[0], args[1], "", "", args[3]]
+    let cycles: Option<u64> = .None
+    let samples: Option<u64> = .None
+    let orders: Option<u64> = .None
+    let driven = false
+    let i: u64 = 4
+    while i < args.len() {
+        let word = args[i]
+        if word == "--drive" && !driven && i + 2 < args.len() {
+            set_tone_amplitude(mut c, args[i + 1], args[i + 2])?
+            driven = true
+            i += 3
+            continue
+        }
+        if word == "--cycles" && cycles is .None && i + 1 < args.len() {
+            cycles = .Some(bounded_count(args[i + 1], 1, MAX_FFT / 4, "cycle count")?)
+        } else if word == "--samples" && samples is .None && i + 1 < args.len() {
+            samples = .Some(bounded_count(args[i + 1], 8, MAX_FFT, "sample count")?)
+        } else if word == "--harmonics" && orders is .None && i + 1 < args.len() {
+            orders = .Some(bounded_count(args[i + 1], 2, 64, "harmonic count")?)
+        } else { words.push(word); i += 1; continue }
+        i += 2
+    }
+    let n = samples ?? 512u64
+    let periods = cycles ?? 4u64
+    let harmonics = orders ?? 8u64
+    check_orders(n, periods, harmonics)?
+    let interval = (periods.to_f64() / n.to_f64()) / hz
+    let capture = uniform_capture(c, words, n, interval)?
+    if capture.selection.format == .Csv { fail Invalid { why: "use --json or spectrum for all bins in CSV" } }
+    let options = FrequencyCapture { capture, count: n, window: .Rectangular, remove_dc: true }
+    let result = harmonic_levels(capture_spectrum(c, options)?, periods, harmonics)?
+    if capture.selection.format == .Json { return std.json.encode(result) }
+    distortion_text(result)
+}

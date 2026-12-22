@@ -29,7 +29,11 @@ fn table_header(title: str, columns: Vec<Column>, csv: bool) -> str {
 
 fn table_cell(value: f64, unit: str, csv: bool) -> str {
     if csv { return std.json.encode(value) }
-    if unit == "deg" || unit.starts_with("dB") { return "${(value * 1e6).round() / 1e6} $unit" }
+    if unit == "deg" || unit.starts_with("dB") {
+        let rounded = (value * 1e6).round() / 1e6
+        if rounded == 0.0 { return "0 $unit" }
+        return "$rounded $unit"
+    }
     if unit == "" {
         if value.abs() < 1e-5 || value.abs() > 1e6 { return std.json.encode(value) }
         return "${(value * 1e8).round() / 1e8}"

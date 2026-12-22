@@ -1,0 +1,35 @@
+namespace farad
+
+test "a three-four-five harmonic signal has five percent distortion independent of start phase" {
+    let c = read_circuit("examples/tones.cir")?
+    let options = spectrum_options(c, ["spectrum", "tones", "15.625u", "256", "v(out)", "--window", "rect", "--remove-dc", "--from", "130u"])?
+    let result = harmonic_levels(capture_spectrum(c, options)?, 4, 5)?
+    assert near(result.thd, 0.05, 1e-13)
+    assert near(result.thd_db ?? 0.0, -26.02059991327962, 1e-11)
+    assert near(result.harmonics[1].ratio, 0.03, 1e-13)
+    assert near(result.harmonics[2].ratio, 0.04, 1e-13)
+    assert result.residual_ratio < 1e-12 && result.harmonics.len() == 5
+    assert distortion_text(result).contains("THD 5%") && distortion_text(result).contains("-27.9588 dBc")
+    let limited = harmonic_levels(capture_spectrum(c, options)?, 4, 2)?
+    assert near(limited.thd, 0.03, 1e-13) && near(limited.residual_ratio, 0.04, 1e-13)
+}
+
+test "distortion rejects an absent fundamental, bad drive override or aliased order" {
+    assert (try distortion_command(["distortion", "examples/tones.cir", "500", "v(out)"])) is .Err
+    assert (try distortion_command(["distortion", "examples/tones.cir", "1k", "v(out)", "--drive", "vbias", "2"])) is .Err
+    assert (try distortion_command(["distortion", "examples/tones.cir", "1k", "v(out)", "--drive", "vfund", "2A"])) is .Err
+    assert (try distortion_command(["distortion", "examples/tones.cir", "1k", "v(out)", "--samples", "64"])) is .Err
+    assert (try check_orders(256, 8, 16)) is .Err
+    check_orders(256, 8, 15)?
+}
+
+test "a tone override affects only transient amplitude in its working circuit" {
+    let c = read_circuit("examples/preamp.cir")?
+    let work = c.clone()
+    set_tone_amplitude(mut work, "Vin", "100mV")?
+    let signal = probe(c, "v(signal)")?
+    let request = TimeRequest { interval: 62.5e-6, stop: 0.00025 }
+    assert near(transient(work, request, [signal])?.rows[4][1], 0.1, 1e-14)
+    assert near(transient(c, request, [signal])?.rows[4][1], 0.01, 1e-14)
+    assert work.parts[1].ac.re == c.parts[1].ac.re
+}

@@ -1,6 +1,6 @@
 namespace farad
 
-const VERSION: str = "0.11.0"
+const VERSION: str = "0.12.0"
 
 fn usage() -> str {
     let text = "farad divider VOLTS UPPER LOWER [LOAD] [--json]"

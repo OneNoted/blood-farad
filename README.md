@@ -19,7 +19,7 @@ mise run run -- --help
 mise run demo
 ```
 
-Open `build/farad.html` in a browser. Compare coil damping, filter gain, sensor loading and audio distortion in fourteen studies. Drag the cursors, switch between signals and save an SVG plot or CSV samples. The [scope guide](docs/scope.md) shows how to build a standalone report from your own circuits. Two calibration studies include synthetic observations with uncertainty and show how closely the simulated models agree with them.
+Open `build/farad.html` in a browser. Compare coil damping, filter gain, sensor loading and audio distortion in sixteen studies. Drag the cursors, switch between signals and save an SVG plot or CSV samples. The [scope guide](docs/scope.md) shows how to build a standalone report from your own circuits. Two calibration studies include synthetic observations with uncertainty and show how closely the simulated models agree with them.
 
 ## Try a measurement
 
@@ -33,6 +33,14 @@ mise run run -- op examples/bridge.cir --json
 ```
 
 The open terminals differ by 150 mV. A source resistance of 10.455 kΩ brings the reading down to 135.802 mV. Find `rmeter` in the operating point to confirm the drop and the 1.358 µA flowing into the meter. Reverse the names `sense` and `ref` to reverse the reading.
+
+## Choose parts
+
+```sh
+mise run run -- design examples/bias.cir examples/bias.design --top 3
+```
+
+Eleven of 99 stocked resistor pairs meet the voltage and current limits with a 100 kΩ load. The [design guide](docs/design.md) shows how to specify preferred values, tolerance groups and gain targets. Open **Loaded reference** in the lab to compare the first choice with its limiting corner.
 
 ## Estimate a component
 
@@ -65,6 +73,7 @@ Bare values use SI units. Both `M` and `m` mean milli. Use `Meg` for mega, `u` o
 - [Diode models and bias](docs/diodes.md)
 - [Transistor models and transfer measurements](docs/transistors.md)
 - [Component tolerances, matching and sensitivity](docs/tolerances.md)
+- [Stocked parts and circuit design limits](docs/design.md)
 - [RMS, timing, settling, spectra and distortion](docs/instruments.md)
 - [Port impedance and noise budgets](docs/noise.md)
 - [Bench measurements and component fitting](docs/calibration.md)
@@ -72,6 +81,7 @@ Bare values use SI units. Both `M` and `m` mean milli. Use `Meg` for mega, `u` o
 
 ## Releases
 
+- [Preferred component choices in v0.12.0](docs/releases/v0.12.0.md)
 - [Impedance and noise in v0.11.0](docs/releases/v0.11.0.md)
 - [Measurement calibration in v0.10.0](docs/releases/v0.10.0.md)
 - [Interactive circuit lab in v0.9.0](docs/releases/v0.9.0.md)

@@ -48,6 +48,7 @@ The title comes first. Each `study KEY TITLE` starts a new group. Keys use the s
 | `base LABEL` | Display name of the unmodified circuit, default Nominal |
 | `compare LABEL \| PART=VALUE ...` | One independent set of changes to the base circuit |
 | `measured LABEL \| FILE.csv` | One optional [measurement file](calibration.md) in a DC or AC study |
+| `design FILE.design` | One optional [design brief](design.md) for automatic stock selection |
 | `range LOW HIGH` | Initial horizontal limits in axis units, including at least two recorded samples |
 | `cursors A B` | Initial positions in the visible range, with optional engineering units |
 
@@ -58,6 +59,12 @@ Comparisons accept [instance parameters](tolerances.md) such as `Qgain[bf]` and 
 A measurement CSV must use the study’s axis, name one of its signals and lie inside the full sweep. It can have a different spacing and direction. The matching view and the additional Residuals view snap to recorded positions. The solver recomputes each model at those positions. Other AC views retain the simulation grid. Diamonds mark samples with optional one-sigma bars. The CSV export includes uncertainty when visible and preserves missing measurements as empty cells.
 
 The Rail impedance study compares lead inductance over a wide frequency span. Receiver noise shows output and input densities together with integrated RMS up to each frequency. The Sources table ranks noise contributions by their largest share of output variance across the visible cases. The table covers the complete specified band at every zoom level.
+
+## Inspect a design
+
+Add `design lowpass.design` to an AC study of `lowpass.cir`. The path is relative to the session. Farad searches the inventory once, then adds a comparison for the selected parts and another for their limiting setting when that differs from nominal. If no choice passes, the selected trace is labeled **Closest miss**. These cases count toward the four-comparison limit. Their settings must be valid in the chosen analysis, including the rule against changing a swept part.
+
+Use Limits in **Filter from stock** to inspect exact measurements, tested extrema and required intervals. Selecting an underlined frequency returns to the matching magnitude view and puts cursor A there. Cursors interpolate between plotted samples. The design report uses separate solves at the exact targets. Its results stay fixed when the plot changes. **Loaded reference** checks a 100 kΩ instrument, then sweeps its input resistance to show how the signal changes with load. Circuit lists the brief and assignments for each study.
 
 ## Read and export
 
@@ -71,6 +78,6 @@ Export offers three formats.
 - SVG redraws the plot at 1280 pixels wide with the selected traces, cursor markers and readouts.
 - JSON includes every study, every original sample and all comparison settings, regardless of zoom or visibility. Undefined measurements are `null`. The saved URL fragment carries the view, cursor and zoom state separately.
 
-The session format allows 20 studies, four comparisons per study and eight assignments per comparison. Each run is limited to 8,193 plotted positions and 16 output channels. A complete report can contain 250,000 numbers including horizontal positions. Session files are limited to 64 KiB and each circuit to 128 KiB. Only share a report if its netlists, titles, filenames, observations and comparison values are suitable for the recipient.
+The session format allows 20 studies, four comparisons per study and eight assignments per manually written comparison. Each run is limited to 8,193 plotted positions and 16 output channels. A complete report can contain 250,000 numbers including horizontal positions. Session files are limited to 64 KiB and each circuit to 128 KiB. Only share a report if its netlists, titles, filenames, observations, design briefs and comparison values are suitable for the recipient.
 
 Run `mise run verify` to compare each bundled trace against separate CLI calculations. With a local Chromium executable installed, run `mise run test-demo` for browser interaction, responsive layout and file export checks. Set `CHROMIUM` to select the executable.

@@ -1,0 +1,109 @@
+namespace farad
+
+struct Impact {
+    group: str
+    members: Vec<str> = []
+    slope: f64
+    minus: f64
+    plus: f64
+}
+
+struct Budget {
+    title: str
+    signal: Column
+    frequency: Option<f64>
+    nominal: f64
+    half_range: f64 = 0.0
+    uniform_deviation: f64 = 0.0
+    groups: Vec<Impact> = []
+}
+
+fn group_reading(c: Circuit, spec: Tolerances, index: u64, step: f64, obs: Observation) -> f64 fails { Invalid } {
+    let offsets: Vec<f64> = Vec.filled(spec.groups.len(), 0.0)
+    offsets[index] = step
+    let work = c.clone()
+    try {
+        apply_settings(mut work, spec, settings(spec, offsets))?
+        evaluate(work, obs)?
+    } catch {
+        Invalid { why } => fail Invalid { why: "group ${spec.groups[index]} at $step: $why" },
+    }
+}
+
+fn add_impact(mut result: Budget, c: Circuit, spec: Tolerances, obs: Observation, index: u64, slope: f64) fails { Invalid } {
+    let group = spec.groups[index]
+    let minus = group_reading(c, spec, index, -1.0, obs)?
+    let plus = group_reading(c, spec, index, 1.0, obs)?
+    let item = Impact { group, slope, minus, plus }
+    for member in spec.items {
+        if member.group != index { continue }
+        let sign = if member.radius < 0.0 { "-" } else { "+" }
+        item.members.push("$sign${member.target.column.name}")
+    }
+    result.half_range += slope.abs()
+    result.uniform_deviation = result.uniform_deviation.hypot(slope / 3.0.sqrt())
+    if !result.half_range.is_finite() { fail Invalid { why: "combined sensitivity out of range" } }
+    let i = result.groups.len()
+    result.groups.push(item)
+    while i > 0 && result.groups[i - 1].slope.abs() < slope.abs() {
+        result.groups[i] = result.groups[i - 1]
+        i -= 1
+    }
+    result.groups[i] = move item
+}
+
+fn budget(c: Circuit, obs: Observation, spec: Tolerances) -> Budget fails { Invalid } {
+    let result = Budget { title: c.title, signal: obs.column, frequency: obs.at.frequency, nominal: evaluate(c, obs)? }
+    if obs.at.frequency is .Some(hz) {
+        let point = ac_point(c, hz)?
+        for k in 0..spec.groups.len() {
+            let slope = magnitude_change(point, ac_change(c, point, spec, k)?, obs)?
+            add_impact(mut result, c, spec, obs, k, slope)?
+        }
+    } else {
+        let small = linearize(c)?
+        for k in 0..spec.groups.len() {
+            let slope = dc_sensitivity(c, small, obs.signal, spec, k)?
+            add_impact(mut result, c, spec, obs, k, slope)?
+        }
+    }
+    result
+}
+
+fn budget_text(result: Budget) -> str {
+    let unit = result.signal.unit
+    let text = result.signal.name
+    if result.frequency is .Some(hz) { text.push(" at ${engineering(hz, "Hz")}") }
+    text.push("  nominal ${table_cell(result.nominal, unit, false)}")
+    text.push("\nFirst-order half range  ${table_cell(result.half_range, unit, false)}")
+    text.push("  uniform standard deviation  ${table_cell(result.uniform_deviation, unit, false)}")
+    text.push("\nGroup  slope  reading at -1  reading at +1")
+    for item in result.groups {
+        text.push("\n${item.group}  ${table_cell(item.slope, unit, false)}")
+        text.push("  ${table_cell(item.minus, unit, false)}  ${table_cell(item.plus, unit, false)}")
+        if !item.group.starts_with("@") {
+            text.push("  ")
+            for member in item.members { text.push(" $member") }
+        }
+    }
+    text
+}
+
+fn sensitivity_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+    if args.len() < 4 { fail Invalid { why: "expected sensitivity FILE SPEC SIGNAL [--at HZ] [--ref SIGNAL] [--json]" } }
+    let c = read_circuit(args[1])?
+    let at = Conditions {}
+    let json = false
+    let i: u64 = 4
+    while i < args.len() {
+        if read_condition(mut at, c, args, i)? { i += 2; continue }
+        if args[i] != "--json" || json { fail Invalid { why: "unexpected or repeated option '${args[i]}'" } }
+        json = true
+        i += 1
+    }
+    let obs = observation(probe(c, args[3])?, at)?
+    let spec = read_tolerances(c, args[2], !(at.frequency is .None))?
+    let result = budget(c, obs, spec)?
+    if json { return std.json.encode(result) }
+    budget_text(result)
+}

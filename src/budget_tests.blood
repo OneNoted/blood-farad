@@ -1,0 +1,41 @@
+namespace farad
+
+test "matched groups cancel and endpoint values expose curvature in the largest contributor" {
+    let c = read_circuit("examples/thermistor.cir")?
+    let obs = observation(probe(c, "v(sense,ref)")?, Conditions {})?
+    let spec = read_tolerances(c, "examples/matched.tol", false)?
+    let result = budget(c, obs, spec)?
+    let top = result.groups[0]
+    assert top.group == "@rprobe" && top.members[0] == "+rprobe"
+    let ratio = 12.0 / 22.0
+    let expected = 0.02 * 3.3 * ratio * (1.0 - ratio)
+    assert near(top.slope, expected, 1e-14)
+    assert near(top.plus, 3.3 * (12240.0 / 22240.0 - 0.5), 1e-14)
+    assert result.nominal - top.minus > top.plus - result.nominal
+    let last = result.groups[3]
+    assert last.group == "pair" && last.members.len() == 2 && last.slope.abs() < 1e-15
+    assert near(last.minus, last.plus, 1e-15)
+    let rail = 0.05 * (ratio - 0.5)
+    assert near(result.half_range, 1.5 * expected + rail, 1e-14)
+    assert near(result.uniform_deviation, ((1.25 * expected * expected + rail * rail) / 3.0).sqrt(), 1e-14)
+}
+
+test "linked anti-tracking doubles a balanced divider differential slope" {
+    let c = parse_circuit("V1 x 0 2\nR1 x y 1k\nR2 y 0 1k")?
+    let spec = tolerances(c, "R1 5% pair\nR2 5% -pair", false)?
+    let result = budget(c, observation(probe(c, "v(y)")?, Conditions {})?, spec)?
+    assert near(result.groups[0].slope, -0.05, 1e-14)
+    assert result.groups[0].members[1] == "-r2"
+    assert near(result.groups[0].plus, 0.95, 1e-14) && near(result.groups[0].minus, 1.05, 1e-14)
+}
+
+test "active filter budget is ordered by absolute influence and uses dimensionless gain" {
+    let c = read_circuit("examples/active-lowpass.cir")?
+    let spec = read_tolerances(c, "examples/active-lowpass.tol", true)?
+    let at = Conditions { frequency: .Some(1000.0), reference: .Some(probe(c, "v(input)")?) }
+    let result = budget(c, observation(probe(c, "v(out)")?, at)?, spec)?
+    assert result.frequency == .Some(1000.0) && result.signal.unit == ""
+    assert result.groups[0].group == "@cground"
+    for i in 1..result.groups.len() { assert result.groups[i - 1].slope.abs() >= result.groups[i].slope.abs() }
+    assert (try sensitivity_command(["sensitivity", "examples/thermistor.cir", "examples/bridge.tol", "v(sense)", "--samples", "100"])) is .Err
+}

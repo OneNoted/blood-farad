@@ -1,10 +1,10 @@
 # Farad
 
-A circuit simulator in Blood for exploring small analog designs, from DC operating points to transient waveforms.
+Farad is a circuit simulator written in Blood. Start with a low-voltage circuit in a text file and measure how much a readout changes the signal you meant to observe.
 
 ## Build
 
-Install [mise](https://mise.jdx.dev/) and review [mise.toml](mise.toml). Mise builds the pinned [Transfusion](https://github.com/AfkaraLP/transfusion) interpreter once and shares it between projects.
+Install [mise](https://mise.jdx.dev/) and review [mise.toml](mise.toml). Mise builds the pinned [Transfusion](https://github.com/AfkaraLP/transfusion) interpreter once. Running calculations requires no network service or device connection.
 
 ```sh
 mise trust
@@ -12,6 +12,19 @@ mise install
 mise run test
 mise run run -- --help
 ```
+
+## Try a measurement
+
+The [sensor bridge](examples/thermistor.cir) uses two voltage dividers on a 3.3 V rail. The sensor is represented by its resistance at one temperature. Predict the voltage with a 100 kΩ meter connected, then check it against the [wired circuit](examples/bridge.cir).
+
+```sh
+mise run run -- check examples/thermistor.cir
+mise run run -- port examples/thermistor.cir sense ref 100k
+mise run run -- op examples/bridge.cir
+mise run run -- op examples/bridge.cir --json
+```
+
+The open terminals differ by 150 mV. A source resistance of 10.455 kΩ brings the reading down to 135.802 mV. Find `rmeter` in the operating point to confirm the drop and the 1.358 µA flowing into the meter. Reverse the names `sense` and `ref` to reverse the reading.
 
 ## Loaded divider
 
@@ -25,3 +38,10 @@ mise run run -- divider 3.3V 10k 12k 100k --json
 With a 6 V supply and three equal 1 kΩ resistors, the tap falls from 3 V open circuit to 2 V under load. The source resistance looking back into the divider is 500 Ω. The upper resistor dissipates 16 mW and each remaining resistor dissipates 4 mW.
 
 Bare values use SI units. Both `M` and `m` mean milli. Use `Meg` for mega, `u` or `µ` for micro, and `k` for kilo. JSON returns unrounded volts, ohms, amperes and watts.
+
+## Reference
+
+- [Netlist syntax, signs and solver limits](docs/circuits.md)
+- [DC operating points and output loading in v0.1.0](docs/releases/v0.1.0.md)
+
+`mise run test` checks the native suite. With Python 3.10+ and ngspice installed, `mise run verify` also compares the bridge and seeded random networks with ngspice. The independent checks create their own temporary circuits. No external simulator participates in Farad calculations.

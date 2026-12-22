@@ -19,6 +19,7 @@ struct Part {
     control: Port = Port { p: 0, n: 0 }
     sensor_name: str = ""
     sensor: u64 = 0
+    ac: Phasor = Phasor {}
 }
 
 struct Circuit {
@@ -98,11 +99,7 @@ fn dc_value(words: Vec<str>, kind: Kind) -> f64 fails { Invalid } {
         if words.len() != 5 { fail Invalid { why: "expected name p n sensing_source gain" } }
         return quantity(words[4], if kind == .Ccvs { "ohm" } else { "" })?
     }
-    if words.len() != 4 && !(words.len() == 5 && words[3].to_lowercase() == "dc") {
-        fail Invalid { why: "expected source positive negative [DC] value" }
-    }
-    let unit = if kind == .Voltage { "V" } else { "A" }
-    quantity(words[words.len() - 1], unit)?
+    fail Invalid { why: "expected a passive or controlled element" }
 }
 
 fn add_element(mut c: Circuit, words: Vec<str>, line: u64) fails { Invalid } {
@@ -112,9 +109,10 @@ fn add_element(mut c: Circuit, words: Vec<str>, line: u64) fails { Invalid } {
     if c.part_ids.get_view(name) is .Some(previous) {
         fail Invalid { why: "duplicate '$name', first declared on line ${c.parts[previous].line}" }
     }
-    let value = dc_value(words, kind)?
+    let drive = if kind == .Voltage || kind == .Current { source_drive(words, kind)? }
+                else { Drive { dc: dc_value(words, kind)? } }
     let port = connect(mut c, words[1], words[2])?
-    let part = Part { name: name.clone(), line, kind, port, value }
+    let part = Part { name: name.clone(), line, kind, port, value: drive.dc, ac: drive.ac }
     if kind == .Vcvs || kind == .Vccs {
         part.control = connect(mut c, words[3], words[4])?
     }

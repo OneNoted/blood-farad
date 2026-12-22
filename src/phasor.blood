@@ -1,0 +1,116 @@
+namespace farad
+
+struct FrequencyModel {
+    g: Matrix
+    storage: Matrix
+    labels: Vec<str>
+    drive: Vec<f64>
+}
+
+struct Harmonic {
+    omega: f64
+    real: Vec<f64>
+    imaginary: Vec<f64>
+}
+
+fn frequency_model(c: Circuit) -> FrequencyModel fails { Invalid } {
+    let n = variable_count(c)
+    let real: Vec<f64> = Vec.filled(n, 0.0)
+    let imag: Vec<f64> = Vec.filled(n, 0.0)
+    let active = false
+    for part in c.parts {
+        if part.ac.re == 0.0 && part.ac.im == 0.0 { continue }
+        active = true
+        if part.kind == .Voltage {
+            let at = branch_id(c, part) - 1
+            real[at] = part.ac.re
+            imag[at] = part.ac.im
+        } else {
+            current(mut real, part.port, part.ac.re)
+            current(mut imag, part.port, part.ac.im)
+        }
+    }
+    if !active { fail Invalid { why: "add a nonzero AC excitation, for example Vin in 0 AC 1" } }
+    let labels = variable_names(c)
+    for i in 0..n {
+        real.push(imag[i])
+        labels.push("imag(${labels[i]})")
+    }
+    FrequencyModel { g: dc_system(c).g, storage: storage_matrix(c), labels, drive: real }
+}
+
+fn harmonic(model: FrequencyModel, hz: f64) -> Harmonic fails { Invalid } {
+    let omega = TAU * hz
+    if hz <= 0.0 || !omega.is_finite() { fail Invalid { why: "frequency must be positive and finite" } }
+    let n = model.g.n
+    let a = zero_matrix(n * 2)
+    for i in 0..n {
+        let start = 2 * n * i
+        let lower = start + 2 * n * n
+        for j in 0..n {
+            let real = model.g.a[i * n + j]
+            let imag = model.storage.a[i * n + j] * omega
+            a.a[start + j] = real
+            a.a[start + n + j] = -imag
+            a.a[lower + j] = imag
+            a.a[lower + n + j] = real
+        }
+    }
+    let result = try { solve(factor(a, model.labels)?, model.drive)? } catch {
+        Invalid { why } => fail Invalid { why: "at $hz Hz: $why" },
+    }
+    let real: Vec<f64> = []
+    let imaginary: Vec<f64> = []
+    for i in 0..n {
+        real.push(result.x[i])
+        imaginary.push(result.x[i + n])
+    }
+    Harmonic { omega, real, imaginary }
+}
+
+fn ac_drop(state: Harmonic, port: Port) -> Phasor {
+    Phasor { re: difference(state.real, port), im: difference(state.imaginary, port) }
+}
+
+fn ac_current(c: Circuit, part: Part, state: Harmonic) -> Phasor {
+    if part.kind == .Current { return part.ac }
+    if part.kind == .Capacitor {
+        let v = ac_drop(state, part.port)
+        let susceptance = state.omega * part.value
+        return Phasor { re: -susceptance * v.im, im: susceptance * v.re }
+    }
+    Phasor { re: dc_amps(c, part, state.real), im: dc_amps(c, part, state.imaginary) }
+}
+
+fn ac_signal(c: Circuit, item: Probe, state: Harmonic) -> Phasor fails { Invalid } {
+    if item.kind == .Watts { fail Invalid { why: "AC analysis requires voltage or current probes" } }
+    let value = if item.kind == .Volts { ac_drop(state, item.port) } else { ac_current(c, c.parts[item.index], state) }
+    if !value.re.is_finite() || !value.im.is_finite() {
+        fail Invalid { why: "phasor ${item.column.name} out of range" }
+    }
+    value
+}
+
+fn phasors(c: Circuit, hz: f64, probes: Vec<Probe>) -> Table fails { Invalid } {
+    let state = harmonic(frequency_model(c)?, hz)?
+    let table = Table { title: c.title, columns: [Column { name: "frequency", unit: "Hz" }] }
+    let row: Vec<f64> = [hz]
+    for item in probes {
+        let value = ac_signal(c, item, state)?
+        let col = item.column
+        table.columns.push(Column { name: "re(${col.name})", unit: col.unit })
+        table.columns.push(Column { name: "im(${col.name})", unit: col.unit })
+        row.push(value.re)
+        row.push(value.im)
+    }
+    table.rows.push(move row)
+    table
+}
+
+fn phasor_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
+    if args.len() < 4 { fail Invalid { why: "expected phasor FILE FREQUENCY SIGNAL... [--json|--csv]" } }
+    let c = read_circuit(args[1])?
+    let hz = positive(args[2], "Hz")?
+    let selection = select_probes(c, args, 3)?
+    render_table(phasors(c, hz, selection.probes)?, selection.format)
+}

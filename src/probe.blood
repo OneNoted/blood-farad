@@ -3,11 +3,15 @@ namespace farad
 @derive(Copy, Eq)
 enum Measure { Volts, Amps, Watts }
 
+@derive(Copy, Eq)
+enum Pin { Main, Base, Emitter }
+
 struct Probe {
     kind: Measure
     column: Column
     port: Port
     index: u64 = 0
+    pin: Pin = .Main
 }
 
 struct Selection {
@@ -22,10 +26,12 @@ fn lookup_part(c: Circuit, raw: str) -> u64 fails { Invalid } {
 
 fn probe(c: Circuit, expression: str) -> Probe fails { Invalid } {
     let text = expression.to_lowercase()
-    let syntax = "invalid probe '$expression', use v(node), v(p,n), i(part) or p(part)"
-    if text.len() < 4 || text.byte(1) != '(' || !text.ends_with(")") { fail Invalid { why: syntax } }
-    let target = text[2..text.len() - 1]
-    if text.byte(0) == 'v' {
+    let syntax = "invalid probe '$expression', use v(node), v(p,n), i(part), p(part), ic(q), ib(q) or ie(q)"
+    let fields = text.split("(")
+    if fields.len() != 2 || !text.ends_with(")") || fields[1].len() < 2 { fail Invalid { why: syntax } }
+    let function = fields[0]
+    let target = fields[1][0..fields[1].len() - 1]
+    if function == "v" {
         let terms = target.split(",")
         if terms.len() > 2 || terms.len() == 0 { fail Invalid { why: syntax } }
         let port = if terms.len() == 1 { Port { p: lookup_node(c, terms[0])?, n: 0 } }
@@ -33,13 +39,18 @@ fn probe(c: Circuit, expression: str) -> Probe fails { Invalid } {
         let name = if port.n == 0 { "v(${c.nodes[port.p]})" } else { "v(${c.nodes[port.p]},${c.nodes[port.n]})" }
         return Probe { kind: .Volts, column: Column { name, unit: "V" }, port }
     }
-    if text.byte(0) != 'i' && text.byte(0) != 'p' { fail Invalid { why: syntax } }
+    let specific = function == "ic" || function == "ib" || function == "ie"
+    if !specific && function != "i" && function != "p" { fail Invalid { why: syntax } }
     let index = lookup_part(c, target)?
-    let amps = text.byte(0) == 'i'
+    let part = c.parts[index]
+    if specific && part.kind != .Transistor { fail Invalid { why: "'$target' is not a bipolar transistor" } }
+    let amps = function != "p"
+    let pin = if function == "ib" { Pin.Base } else if function == "ie" { Pin.Emitter } else { Pin.Main }
+    let name = if function == "i" && part.kind == .Transistor { "ic($target)" } else { text }
     Probe {
         kind: if amps { .Amps } else { .Watts },
-        column: Column { name: text, unit: if amps { "A" } else { "W" } },
-        port: c.parts[index].port, index,
+        column: Column { name, unit: if amps { "A" } else { "W" } },
+        port: part.port, index, pin,
     }
 }
 
@@ -71,11 +82,18 @@ fn signal_table(c: Circuit, probes: Vec<Probe>, axis: Option<Column>) -> Table {
     table
 }
 
+fn measured_current(c: Circuit, item: Probe, x: Vec<f64>) -> f64 {
+    let part = c.parts[item.index]
+    if item.pin == .Main { return dc_amps(c, part, x) }
+    let pins = terminal_currents(c, part, x)
+    if item.pin == .Base { pins.base } else { pins.emitter }
+}
+
 fn dc_signals(mut row: Vec<f64>, c: Circuit, probes: Vec<Probe>, x: Vec<f64>) fails { Invalid } {
     for item in probes {
         let value = match item.kind {
             .Volts => difference(x, item.port),
-            .Amps => dc_amps(c, c.parts[item.index], x),
+            .Amps => measured_current(c, item, x),
             .Watts => absorbed(c, c.parts[item.index], x, dc_amps(c, c.parts[item.index], x)),
         }
         if !value.is_finite() { fail Invalid { why: "probe ${item.column.name} out of range" } }

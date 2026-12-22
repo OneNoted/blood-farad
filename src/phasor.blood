@@ -83,19 +83,20 @@ fn ac_drop(state: Harmonic, port: Port) -> Phasor {
     Phasor { re: difference(state.real, port), im: difference(state.imaginary, port) }
 }
 
-fn ac_current(c: Circuit, part: Part, state: Harmonic) -> Phasor {
+fn ac_current(c: Circuit, item: Probe, state: Harmonic) -> Phasor {
+    let part = c.parts[item.index]
     if part.kind == .Current { return part.ac }
     if part.kind == .Capacitor {
         let v = ac_drop(state, part.port)
         let susceptance = state.omega * part.value
         return Phasor { re: -susceptance * v.im, im: susceptance * v.re }
     }
-    Phasor { re: dc_amps(c, part, state.real), im: dc_amps(c, part, state.imaginary) }
+    Phasor { re: measured_current(c, item, state.real), im: measured_current(c, item, state.imaginary) }
 }
 
 fn ac_signal(c: Circuit, item: Probe, state: Harmonic) -> Phasor fails { Invalid } {
     if item.kind == .Watts { fail Invalid { why: "AC analysis requires voltage or current probes" } }
-    let value = if item.kind == .Volts { ac_drop(state, item.port) } else { ac_current(c, c.parts[item.index], state) }
+    let value = if item.kind == .Volts { ac_drop(state, item.port) } else { ac_current(c, item, state) }
     if !value.re.is_finite() || !value.im.is_finite() {
         fail Invalid { why: "phasor ${item.column.name} out of range" }
     }

@@ -1,0 +1,35 @@
+namespace farad
+
+test "collector aliases collapse and base terminals require transistors" {
+    let c = read_circuit("examples/preamp.cir")?
+    assert probe(c, "i(Qgain)")?.column.name == "ic(qgain)"
+    assert (try select_probes(c, ["i(qgain)", "ic(qgain)"], 0)) is .Err
+    for word in ["ie(rc)", "ib(vin)", "ic(cin)", "ig(qgain)", "i((qgain)"] {
+        assert (try probe(c, word)) is .Err
+    }
+}
+
+test "all three AC terminals conserve complex current and collector gain tracks beta" {
+    let c = read_circuit("examples/preamp.cir")?
+    let row = phasor_row(c, 500.0, ["ic(qgain)", "ib(qgain)", "ie(qgain)"])?
+    assert near(row[1] + row[3] + row[5], 0.0, 1e-14)
+    assert near(row[2] + row[4] + row[6], 0.0, 1e-14)
+    let config = relative_response(c, "ic(qgain)", "ib(qgain)")?
+    config.delay = true
+    let gain = bode(c, [100.0, 1000.0], config)?
+    assert near(gain.rows[0][1] ?? 0.0, 150.0, 1e-8)
+    assert near(gain.rows[1][4] ?? 1.0, 0.0, 1e-11)
+}
+
+test "DC and switching traces include base-input power with consistent signed terminal currents" {
+    let c = read_circuit("examples/switch.cir")?
+    let signals = select_probes(c, ["ic(qswitch)", "ib(qswitch)", "ie(qswitch)", "v(base)", "v(out)", "p(qswitch)"], 0)?.probes
+    let record = transient(c, TimeRequest { interval: 10e-6, stop: 0.0001, edges: true }, signals)?
+    let sweep = dc_sweep(c, 1, [0.0, 0.25, 0.65, 1.0, 3.3], signals)?
+    for rows in [record.rows, sweep.rows] {
+        for row in rows {
+            assert near(row[1] + row[2] + row[3], 0.0, 1e-14)
+            assert near(row[1] * row[5] + row[2] * row[4], row[6], 1e-14)
+        }
+    }
+}

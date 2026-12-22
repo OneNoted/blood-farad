@@ -154,7 +154,7 @@ fn time_reading(c: Circuit, state: TimeState, item: Probe) -> f64 fails { Invali
     let amps = match part.kind {
         .Capacitor => state.charging[item.index],
         .Current => source_level(part, state.time)?,
-        _ => dc_amps(c, part, state.x),
+        _ => measured_current(c, item, state.x),
     }
     if item.kind == .Watts { return absorbed(c, part, state.x, amps) }
     amps

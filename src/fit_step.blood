@@ -1,0 +1,126 @@
+namespace farad
+
+struct FitGeometry {
+    column_norms: Vec<f64> = []
+    error_norm: f64
+    first: f64 = 0.0
+    second: f64 = 0.0
+    cosine: f64 = 0.0
+    sine: f64 = 1.0
+}
+
+fn vector_norm(values: Vec<f64>) -> f64 fails { Invalid } {
+    let length = 0.0
+    for v in values { length = length.hypot(v) }
+    if !length.is_finite() { fail Invalid { why: "fit magnitude out of range, check measurement scales" } }
+    length
+}
+
+fn dot_product(x: Vec<f64>, y: Vec<f64>) -> f64 {
+    let result = 0.0
+    for i in 0..x.len() { result = x[i].mul_add(y[i], result) }
+    result
+}
+
+fn divided_vector(values: Vec<f64>, length: f64) -> Vec<f64> {
+    let result: Vec<f64> = []
+    for value in values { result.push(value / length) }
+    result
+}
+
+fn fit_geometry(columns: Vec<Vec<f64>>, errors: Vec<f64>, names: Vec<str>) -> FitGeometry fails { Invalid } {
+    let result = FitGeometry { error_norm: vector_norm(errors)? }
+    for k in 0..columns.len() {
+        let scale = vector_norm(columns[k])?
+        if scale == 0.0 { fail Invalid { why: "'${names[k]}' has zero sensitivity, choose a different measurement or starting value" } }
+        result.column_norms.push(scale)
+    }
+    let residual = if result.error_norm > 0.0 { divided_vector(errors, result.error_norm) } else { errors }
+    let q = divided_vector(columns[0], result.column_norms[0])
+    result.first = dot_product(q, residual)
+    if columns.len() == 1 { return result }
+    let next = divided_vector(columns[1], result.column_norms[1])
+    for pass in 0..2 {
+        let projection = dot_product(q, next)
+        result.cosine += projection
+        for i in 0..next.len() { next[i] = (-projection).mul_add(q[i], next[i]) }
+    }
+    result.sine = vector_norm(next)?
+    if result.sine < 1e-8 {
+        fail Invalid { why: "cannot distinguish '${names[0]}' from '${names[1]}' at this operating point, fix one parameter or change the experiment" }
+    }
+    result.second = dot_product(divided_vector(next, result.sine), residual)
+    result
+}
+
+struct FitAxis {
+    position: f64
+    scale: f64
+    low: f64
+    high: f64
+}
+
+fn step_axis(position: f64, scale: f64) -> FitAxis fails { Invalid } {
+    if scale <= 0.0 || !scale.is_finite() { fail Invalid { why: "fit step scale out of range" } }
+    FitAxis { position, scale, low: -position / scale, high: (1.0 - position) / scale }
+}
+
+fn next_coordinate(axis: FitAxis, step: f64) -> f64 {
+    if step <= axis.low { return 0.0 }
+    if step >= axis.high { return 1.0 }
+    step.mul_add(axis.scale, axis.position).max(0.0).min(1.0)
+}
+
+struct TrialStep {
+    x: f64 = 0.0
+    y: f64 = 0.0
+    score: f64 = 0.0
+    predicted: f64 = 0.0
+}
+
+fn consider_step(mut best: TrialStep, geometry: FitGeometry, x: f64, y: f64, damping: f64) {
+    if !x.is_finite() || !y.is_finite() { return }
+    let dx = x + geometry.cosine * y
+    let dy = geometry.sine * y
+    let gain = -dx * (2.0 * geometry.first + dx) - dy * (2.0 * geometry.second + dy)
+    let score = gain - damping * (x * x + y * y)
+    if score > best.score { best = TrialStep { x, y, score, predicted: gain } }
+}
+
+fn constrained_step(g: FitGeometry, a: FitAxis, b: FitAxis, damping: f64) -> TrialStep {
+    let result = TrialStep {}
+    let c = g.cosine
+    let s = g.sine
+    let d = 1.0 + damping
+    let bottom = c * c + s * s + damping
+    let det = d * (s * s + damping) + damping * c * c
+    let y = -(d * s * g.second + damping * c * g.first) / det
+    let x = -(g.first + c * y) / d
+    if x >= a.low && x <= a.high && y >= b.low && y <= b.high {
+        consider_step(mut result, g, x, y, damping)
+        return result
+    }
+    for edge in [a.low, a.high] {
+        let free = -(c * (g.first + edge) + s * g.second) / bottom
+        consider_step(mut result, g, edge, free.max(b.low).min(b.high), damping)
+    }
+    for edge in [b.low, b.high] {
+        let free = -(g.first + c * edge) / d
+        consider_step(mut result, g, free.max(a.low).min(a.high), edge, damping)
+    }
+    result
+}
+
+struct FitStep { positions: Vec<f64>, predicted: f64 }
+
+fn fit_step(g: FitGeometry, positions: Vec<f64>, damping: f64) -> FitStep fails { Invalid } {
+    if g.error_norm == 0.0 { return FitStep { positions, predicted: 0.0 } }
+    let a = step_axis(positions[0], g.error_norm / g.column_norms[0])?
+    if positions.len() == 1 {
+        let x = (-g.first / (1.0 + damping)).max(a.low).min(a.high)
+        return FitStep { positions: [next_coordinate(a, x)], predicted: -x * (2.0 * g.first + x) }
+    }
+    let b = step_axis(positions[1], g.error_norm / g.column_norms[1])?
+    let step = constrained_step(g, a, b, damping)
+    FitStep { positions: [next_coordinate(a, step.x), next_coordinate(b, step.y)], predicted: step.predicted }
+}

@@ -3,7 +3,7 @@ namespace farad
 fn biased_pair(model: Bipolar) -> Circuit {
     let c = Circuit {}
     let port = Port { p: 1, n: 3 }
-    c.parts.push(Part { name: "q", line: 1, kind: .Current, port, value: 0.0 })
+    c.parts.push(Part { name: "q", line: 1, kind: .Transistor, port, base: 2, value: 0.0 })
     transport_pair(mut c.devices, 0, port, 2, model)
     c
 }

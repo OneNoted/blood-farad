@@ -7,6 +7,7 @@ struct Operating {
     title: str
     nodes: Vec<NodeResult> = []
     parts: Vec<PartResult> = []
+    transistors: Vec<TransistorBias> = []
     residual: f64
     newton_steps: u64 = 0
     max_kcl_amps: f64 = 0.0
@@ -17,6 +18,7 @@ fn dc_amps(c: Circuit, part: Part, x: Vec<f64>) -> f64 {
     match part.kind {
         .Resistor => difference(x, part.port) / part.value,
         .Capacitor => 0.0,
+        .Transistor => terminal_currents(c, part, x).collector,
         .Diode => path_amps(c, part.path_id, x),
         .Current => part.value,
         .Vccs => difference(x, part.control) * part.value,
@@ -34,10 +36,16 @@ fn measurements(c: Circuit, result: Solution) -> Operating fails { Invalid } {
     for part in c.parts {
         let volts = difference(result.x, part.port)
         let amps = dc_amps(c, part, result.x)
-        let watts = volts * amps
+        let watts = absorbed(c, part, result.x, amps)
         if !watts.is_finite() { fail Invalid { why: "power out of range at ${part.name}" } }
         kcl[part.port.p] += amps
         kcl[part.port.n] -= amps
+        if part.kind == .Transistor {
+            let bias = transistor_bias(c, part, result.x)
+            kcl[part.base] += bias.base_amps
+            kcl[part.port.n] -= bias.base_amps
+            point.transistors.push(move bias)
+        }
         point.balance_watts += watts
         point.parts.push(PartResult { name: part.name, volts, amps, watts })
     }
@@ -67,6 +75,10 @@ fn op_text(point: Operating) -> str {
     output.push("\nBranch drop, current and absorbed power")
     for part in point.parts {
         output.push("\n  ${part.name}  ${engineering(part.volts, "V")}  ${engineering(part.amps, "A")}  ${engineering(part.watts, "W")}")
+    }
+    for q in point.transistors {
+        output.push("\n${q.name}  ${q.region}  Vbe ${engineering(q.vbe, "V")}  Vbc ${engineering(q.vbc, "V")}")
+        output.push("\n  Ic ${engineering(q.collector_amps, "A")}  Ib ${engineering(q.base_amps, "A")}  Ie ${engineering(q.emitter_amps, "A")}")
     }
     output.push("\nMax current imbalance  ${engineering(point.max_kcl_amps, "A")}")
     output.push("\nNet absorbed power  ${engineering(point.balance_watts, "W")}")

@@ -1,0 +1,8 @@
+.title Transistor switch with resistive load
+Vrail rail 0 5
+Vlogic drive 0 DC 3.3 PULSE(0 3.3 25u 1u 1u 40u 100u)
+Rbase drive base 10k
+Rload rail out 1k
+Qswitch out base 0 small
+.model small NPN(IS=5e-15 BF=150 BR=3)
+.end

@@ -76,7 +76,7 @@ fn dc_signals(mut row: Vec<f64>, c: Circuit, probes: Vec<Probe>, x: Vec<f64>) fa
         let value = match item.kind {
             .Volts => difference(x, item.port),
             .Amps => dc_amps(c, c.parts[item.index], x),
-            .Watts => dc_amps(c, c.parts[item.index], x) * difference(x, item.port),
+            .Watts => absorbed(c, c.parts[item.index], x, dc_amps(c, c.parts[item.index], x)),
         }
         if !value.is_finite() { fail Invalid { why: "probe ${item.column.name} out of range" } }
         row.push(value)

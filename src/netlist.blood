@@ -4,7 +4,7 @@ const MAX_VARIABLES: u64 = 128
 const MAX_PARTS: u64 = 512
 
 @derive(Copy, Eq)
-enum Kind { Diode, Resistor, Capacitor, Inductor, Voltage, Current, Vcvs, Vccs, Cccs, Ccvs }
+enum Kind { Transistor, Diode, Resistor, Capacitor, Inductor, Voltage, Current, Vcvs, Vccs, Cccs, Ccvs }
 
 @derive(Copy, Eq)
 struct Port { p: u64, n: u64 }
@@ -23,6 +23,7 @@ struct Part {
     wave: Option<Wave> = .None
     model_name: str = ""
     path_id: u64 = 0
+    base: u64 = 0
 }
 
 struct Circuit {
@@ -32,7 +33,7 @@ struct Circuit {
     node_ids: Map<str, u64> = Map.new()
     part_ids: Map<str, u64> = Map.new()
     branches: u64 = 0
-    models: Map<str, Junction> = Map.new()
+    models: Map<str, DeviceModel> = Map.new()
     devices: Vec<JunctionPath> = []
     slopes: Vec<f64> = []
 }
@@ -75,6 +76,7 @@ fn connect(mut c: Circuit, first: str, second: str) -> Port fails { Invalid } {
 
 fn element_kind(name: str) -> Kind fails { Invalid } {
     match name.byte(0) {
+        'q' => .Transistor,
         'd' => .Diode,
         'r' => .Resistor,
         'c' => .Capacitor,
@@ -90,6 +92,10 @@ fn element_kind(name: str) -> Kind fails { Invalid } {
 }
 
 fn dc_value(words: Vec<str>, kind: Kind) -> f64 fails { Invalid } {
+    if kind == .Transistor {
+        if words.len() != 5 { fail Invalid { why: "expected Qname collector base emitter model" } }
+        return 0.0
+    }
     if kind == .Diode {
         if words.len() != 4 { fail Invalid { why: "expected Dname anode cathode model" } }
         return 0.0
@@ -122,10 +128,15 @@ fn add_element(mut c: Circuit, words: Vec<str>, line: u64) fails { Invalid } {
     }
     let drive = if kind == .Voltage || kind == .Current { source_drive(words, kind)? }
                 else { Drive { dc: dc_value(words, kind)? } }
-    let port = connect(mut c, words[1], words[2])?
+    let negative = if kind == .Transistor { words[3] } else { words[2] }
+    let port = connect(mut c, words[1], negative)?
     let part = Part { name: name.clone(), line, kind, port, value: drive.dc, ac: drive.ac, wave: drive.wave }
     if kind == .Vcvs || kind == .Vccs {
         part.control = connect(mut c, words[3], words[4])?
+    }
+    if kind == .Transistor {
+        part.base = intern_node(mut c, words[2])?
+        part.model_name = identifier(words[4])?
     }
     if kind == .Diode {
         part.model_name = identifier(words[3])?

@@ -1,0 +1,44 @@
+namespace farad
+
+test "common-emitter bias conserves base, collector and emitter current and total power" {
+    let c = read_circuit("examples/preamp.cir")?
+    let point = operating_point(c)?
+    let q = point.transistors[0]
+    assert q.region == "forward active" && q.vbe > 0.6 && q.vbc < 0.0
+    assert near(q.collector_amps, point.parts[5].amps, 1e-14)
+    assert near(q.base_amps, point.parts[3].amps - point.parts[4].amps, 1e-14)
+    assert near(q.emitter_amps, -point.parts[6].amps, 1e-14)
+    assert near(q.collector_amps / q.base_amps, 150.0, 1e-5)
+    let device = point.parts[7]
+    assert near(device.watts, device.volts * q.collector_amps + q.vbe * q.base_amps, 1e-14)
+    assert point.balance_watts.abs() < 1e-13 && point.max_kcl_amps < 1e-13
+}
+
+test "a high-side PNP mirror draws the load and both base currents from the set resistor" {
+    let c = read_circuit("examples/mirror.cir")?
+    let point = operating_point(c)?
+    let ref = point.transistors[0]
+    let copy = point.transistors[1]
+    assert copy.collector_amps < 0.0 && copy.base_amps < 0.0 && copy.emitter_amps > 0.0
+    assert near(ref.collector_amps, copy.collector_amps, 1e-14)
+    assert near(point.parts[1].amps, -ref.collector_amps - ref.base_amps - copy.base_amps, 1e-14)
+    assert near(point.parts[4].amps, -copy.collector_amps, 1e-14)
+    assert near(point.parts[4].amps / point.parts[1].amps, 120.0 / 122.0, 1e-9)
+}
+
+test "saturation and cutoff are distinguished by both junction biases" {
+    let on = operating_point(read_circuit("examples/switch.cir")?)?
+    assert on.transistors[0].region == "saturation" && on.parts[4].volts < 0.1
+    let off = operating("Va supply 0 5\nVb base 0 -0.1\nRc supply c 1k\nQ1 c base 0 np\n.model np NPN")?
+    assert off.transistors[0].region == "cutoff" && off.parts[3].amps.abs() < 1e-14
+    let reversed = operating("Vb base 0 0.5\nVe e 0 1\nQ1 0 base e np\n.model np NPN")?
+    assert reversed.transistors[0].region == "reverse active"
+}
+
+test "model families and bipolar parameter ranges cannot be confused" {
+    assert netlist_error("Q1 a b 0 m\n.model m D").contains("expected NPN or PNP")
+    assert netlist_error("D1 a 0 m\n.model m PNP").contains("expected diode")
+    assert netlist_error("Q1 a b 0").contains("collector base emitter")
+    assert netlist_error("Q1 a b 0 m\n.model m NPN(BF=0)").contains("positive")
+    assert netlist_error("Q1 a b 0 m\n.model m PNP(VAF=100)").contains("unsupported bipolar")
+}

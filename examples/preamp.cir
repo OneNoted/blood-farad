@@ -1,0 +1,13 @@
+.title Common-emitter preamplifier with emitter degeneration
+Vrail rail 0 5
+Vin signal 0 AC 1 SIN(0 10m 1k)
+Cin signal base 1u
+Rtop rail base 47k
+Rbias base 0 15k
+Rc rail collector 3.3k
+Re emitter 0 680
+Qgain collector base emitter small
+Cout collector out 2.2u
+Rload out 0 22k
+.model small NPN(IS=5e-15 BF=150 BR=3)
+.end

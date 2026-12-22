@@ -72,7 +72,7 @@ fn dc_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     let c = read_circuit(args[1])?
     let index = lookup_part(c, args[2])?
     let kind = c.parts[index].kind
-    if kind == .Diode { fail Invalid { why: "sweep a bias source or resistor instead of a diode model" } }
+    if kind == .Diode || kind == .Transistor { fail Invalid { why: "sweep a bias source or resistor instead of a device model" } }
     if kind == .Inductor || kind == .Capacitor {
         fail Invalid { why: "inductance and capacitance do not affect a DC operating point" }
     }

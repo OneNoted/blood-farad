@@ -1,0 +1,8 @@
+.title Matched PNP high-side current mirror
+Vrail rail 0 5
+Rset ref 0 4.7k
+Qref ref ref rail pair
+Qcopy out ref rail pair
+Rload out 0 2.2k
+.model pair PNP(IS=1e-15 BF=120 BR=2)
+.end

@@ -6,19 +6,30 @@ fn add_model(mut c: Circuit, line: str) fails { Invalid } {
     let spec = model_spec(line)?
     if c.models.get_view(spec.name) is .Some { .. } { fail Invalid { why: "duplicate model '${spec.name}'" } }
     if c.models.len() >= MAX_PARTS { fail Invalid { why: "too many device models" } }
-    let diode = diode_model(spec)?
-    c.models.insert(spec.name, diode)
+    let model = device_model(spec)?
+    c.models.insert(spec.name, model)
 }
 
 fn resolve_models(mut c: Circuit) fails { Invalid } {
     for index in 0..c.parts.len() {
         let part = c.parts[index]
         if part.model_name == "" { continue }
+        let family = if part.kind == .Diode { "diode" } else { "bipolar" }
+        let prefix = "line ${part.line} (${part.name})"
         let model = c.models.get(part.model_name) ?? fail Invalid {
-            why: "line ${part.line} (${part.name}): unknown diode model '${part.model_name}'",
+            why: "$prefix: unknown $family model '${part.model_name}'",
         }
         c.parts[index].path_id = c.devices.len()
-        c.devices.push(JunctionPath { owner: index, gate: part.port, transport: part.port, junction: model })
+        match model {
+            .TwoTerminal(junction) => {
+                if part.kind != .Diode { fail Invalid { why: "$prefix: expected NPN or PNP model" } }
+                c.devices.push(JunctionPath { owner: index, gate: part.port, transport: part.port, junction })
+            },
+            .ThreeTerminal(bjt) => {
+                if part.kind != .Transistor { fail Invalid { why: "$prefix: expected diode model" } }
+                transport_pair(mut c.devices, index, part.port, part.base, bjt)
+            },
+        }
     }
 }
 

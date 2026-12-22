@@ -1,0 +1,64 @@
+namespace farad
+
+enum DeviceModel { TwoTerminal(Junction), ThreeTerminal(Bipolar) }
+
+fn device_model(spec: ModelSpec) -> DeviceModel fails { Invalid } {
+    if spec.family == "d" { return .TwoTerminal(diode_model(spec)?) }
+    if spec.family != "npn" && spec.family != "pnp" {
+        fail Invalid { why: "unsupported model family '${spec.family}'" }
+    }
+    let model = Bipolar { pnp: spec.family == "pnp" }
+    for field in spec.fields {
+        match field.key {
+            "is" => { model.saturation = positive(field.raw, "A")? },
+            "bf" => { model.bf = positive(field.raw, "")? },
+            "br" => { model.br = positive(field.raw, "")? },
+            "nf" => { model.nf = positive(field.raw, "")? },
+            "nr" => { model.nr = positive(field.raw, "")? },
+            _ => fail Invalid { why: "unsupported bipolar parameter '${field.key}', use IS, BF, BR, NF or NR" },
+        }
+    }
+    if model.saturation < 1e-30 || model.saturation > 1.0 { fail Invalid { why: "IS must lie between 1e-30 and 1 A" } }
+    if model.bf.min(model.br) < 0.001 || model.bf.max(model.br) > 1e6 {
+        fail Invalid { why: "BF and BR must lie between 0.001 and 1000000" }
+    }
+    if model.nf.min(model.nr) < 0.1 || model.nf.max(model.nr) > 20.0 {
+        fail Invalid { why: "NF and NR must lie between 0.1 and 20" }
+    }
+    .ThreeTerminal(model)
+}
+
+struct TransistorBias {
+    name: str
+    region: str
+    vbe: f64
+    vbc: f64
+    collector_amps: f64
+    base_amps: f64
+    emitter_amps: f64
+}
+
+fn transistor_bias(c: Circuit, part: Part, x: Vec<f64>) -> TransistorBias {
+    let vbe = voltage(x, part.base) - voltage(x, part.port.n)
+    let vbc = voltage(x, part.base) - voltage(x, part.port.p)
+    let currents = terminal_currents(c, part, x)
+    let forward = difference(x, c.devices[part.path_id].gate) > 0.0
+    let reverse = difference(x, c.devices[part.path_id + 1].gate) > 0.0
+    let region = if forward && reverse { "saturation" }
+                 else if forward { "forward active" }
+                 else if reverse { "reverse active" }
+                 else { "cutoff" }
+    TransistorBias {
+        name: part.name, region, vbe, vbc,
+        collector_amps: currents.collector, base_amps: currents.base, emitter_amps: currents.emitter,
+    }
+}
+
+fn absorbed(c: Circuit, part: Part, x: Vec<f64>, amps: f64) -> f64 {
+    let watts = difference(x, part.port) * amps
+    if part.kind == .Transistor {
+        let vbe = voltage(x, part.base) - voltage(x, part.port.n)
+        watts += vbe * terminal_currents(c, part, x).base
+    }
+    watts
+}

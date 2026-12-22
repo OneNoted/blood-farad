@@ -1,0 +1,6 @@
+.title Narrow series RLC band-pass
+Vin input 0 AC 1
+Ls input mid 10m
+Cs mid out 1u
+Rs out 0 2
+.end

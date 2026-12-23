@@ -1,23 +1,25 @@
 namespace farad
 
 test "mixed absolute, relative, linked and opposing endpoints remain on the same axis" {
-    let c = read_circuit("examples/thermistor.cir")?
-    let spec = tolerances(c, "Rtop 1% pair\nRbottom 10ohm -PAIR\nVrail 30mV\nRprobe 2% +pair", false)?
-    assert spec.groups.len() == 2 && spec.items.len() == 4
-    let corners = sampling(spec.groups.len(), .None, .None)?
-    assert corners.count == 4
-    let zero = settings(spec, next_offsets(mut corners, 0))
-    let one = settings(spec, next_offsets(mut corners, 1))
-    let two = settings(spec, next_offsets(mut corners, 2))
-    let three = settings(spec, next_offsets(mut corners, 3))
-    assert zero[0] == 9900.0 && zero[1] == 10010.0 && zero[3] == 11760.0
-    assert one[0] == 10100.0 && one[1] == 9990.0 && one[3] == 12240.0
-    assert zero[2] == one[2] && near(two[2], 3.33, 1e-14)
-    assert two[0] == zero[0] && three[0] == one[0] && three[2] == two[2]
-    let work = c.clone()
-    apply_settings(mut work, spec, three)?
-    assert parameter(work, "rbottom")?.nominal == 9990.0
-    assert parameter(c, "rbottom")?.nominal == 10000.0
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/thermistor.cir")?
+        let spec = tolerances(c, "Rtop 1% pair\nRbottom 10ohm -PAIR\nVrail 30mV\nRprobe 2% +pair", false)?
+        assert spec.groups.len() == 2 && spec.items.len() == 4
+        let corners = sampling(spec.groups.len(), .None, .None)?
+        assert corners.count == 4
+        let zero = settings(spec, next_offsets(mut corners, 0))
+        let one = settings(spec, next_offsets(mut corners, 1))
+        let two = settings(spec, next_offsets(mut corners, 2))
+        let three = settings(spec, next_offsets(mut corners, 3))
+        assert zero[0] == 9900.0 && zero[1] == 10010.0 && zero[3] == 11760.0
+        assert one[0] == 10100.0 && one[1] == 9990.0 && one[3] == 12240.0
+        assert zero[2] == one[2] && near(two[2], 3.33, 1e-14)
+        assert two[0] == zero[0] && three[0] == one[0] && three[2] == two[2]
+        let work = c.clone()
+        apply_settings(mut work, spec, three)?
+        assert parameter(work, "rbottom")?.nominal == 9990.0
+        assert parameter(c, "rbottom")?.nominal == 10000.0
+    }
 }
 
 test "negative bias spreads use absolute magnitude and zero bias can have absolute drift" {
@@ -29,14 +31,16 @@ test "negative bias spreads use absolute magnitude and zero bias can have absolu
 }
 
 test "tolerance files reject duplicates, invalid units and endpoints outside device ranges" {
-    let c = read_circuit("examples/preamp.cir")?
-    for raw in ["", "Rtop 0%", "Rtop 100%", "Rtop 1V", "Cin 3%", "Rbias 1%\nRBIAS 2%", "Rc 2% --group",
-                "Qgain[bf] 151", "Qgain[is] 5e-15", "Re 1e-24%", "Re 0.5% group extra"] {
-        assert (try tolerances(c, raw, false)) is .Err
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/preamp.cir")?
+        for raw in ["", "Rtop 0%", "Rtop 100%", "Rtop 1V", "Cin 3%", "Rbias 1%\nRBIAS 2%", "Rc 2% --group",
+                    "Qgain[bf] 151", "Qgain[is] 5e-15", "Re 1e-24%", "Re 0.5% group extra"] {
+            assert (try tolerances(c, raw, false)) is .Err
+        }
+        assert tolerances(c, "Cin 2%", true)?.items.len() == 1
+        let reason = try { tolerances(c, "\nRtop 1%\nRbias bad", false)?; "" } catch { Invalid { why } => why }
+        assert reason.contains("line 3") && reason.contains("Rbias")
     }
-    assert tolerances(c, "Cin 2%", true)?.items.len() == 1
-    let reason = try { tolerances(c, "\nRtop 1%\nRbias bad", false)?; "" } catch { Invalid { why } => why }
-    assert reason.contains("line 3") && reason.contains("Rbias")
 }
 
 test "seeded draws stay inside the box and reproduce a known sequence" {

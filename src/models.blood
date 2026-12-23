@@ -1,5 +1,6 @@
 namespace farad
 
+@derive(std.Json)
 struct Setting { key: str, raw: str }
 
 struct ModelSpec {
@@ -19,10 +20,10 @@ fn skip_gap(text: str, begin: u64) -> u64 {
 fn model_spec(line: str) -> ModelSpec fails { Invalid } {
     let sections = line.split("(")
     let head = sections[0].split_whitespace()
-    if head.len() != 3 || head[0].to_lowercase() != ".model" || sections.len() > 2 {
+    if head.len() != 3 || std.text.lower(head[0]) != ".model" || sections.len() > 2 {
         fail Invalid { why: "expected .model NAME TYPE(parameters)" }
     }
-    let spec = ModelSpec { name: identifier(head[1])?, family: head[2].to_lowercase() }
+    let spec = ModelSpec { name: identifier(head[1])?, family: std.text.lower(head[2]) }
     if sections.len() == 1 { return spec }
     if !line.ends_with(")") { fail Invalid { why: "unclosed model parameters" } }
     let text = sections[1][0..sections[1].len() - 1]
@@ -40,7 +41,7 @@ fn model_spec(line: str) -> ModelSpec fails { Invalid } {
         for item in spec.fields {
             if item.key == key { fail Invalid { why: "duplicate model parameter '$key'" } }
         }
-        spec.fields.push(Setting { key, raw: text[begin..i] })
+        spec.fields.push(Setting { key, raw: text[begin..i].clone() })
         i = skip_gap(text, i)
         if i < text.len() && text.byte(i) == ',' {
             i = skip_gap(text, i + 1)

@@ -1,22 +1,26 @@
 namespace farad
 
 test "scope payloads include the solver version and omit the parent directory" {
-    let plan = parse_session("title Bench\nstudy one Loaded bridge\ncircuit bridge.cir\ndc Rprobe 8k 12k 5 v(sense,ref)\ncompare Large | Rmeter=1Meg")?
-    let result = compile_scope(plan, "examples/")?
-    assert result.schema == 1 && result.version == VERSION && result.studies.len() == 1
-    assert result.runs == 2 && result.values == 20
-    assert !std.json.encode(result).contains("examples/")
-    assert scope_summary(result).contains("2 × 5 points")
-    assert session_directory("lab.scope") == ""
-    assert session_directory("folder/exercises/test.scope") == "folder/exercises/"
-    assert session_directory("set\\test.scope") == "set\\"
+    provide { std.sys.Host } {
+        let plan = parse_session("title Bench\nstudy one Loaded bridge\ncircuit bridge.cir\ndc Rprobe 8k 12k 5 v(sense,ref)\ncompare Large | Rmeter=1Meg")?
+        let result = compile_scope(plan, "examples/")?
+        assert result.schema == 1 && result.version == VERSION && result.studies.len() == 1
+        assert result.runs == 2 && result.values == 20
+        assert !std.json.encode(result).contains("examples/")
+        assert scope_summary(result).contains("2 × 5 points")
+        assert session_directory("lab.scope") == ""
+        assert session_directory("folder/exercises/test.scope") == "folder/exercises/"
+        assert session_directory("set\\test.scope") == "set\\"
+    }
 }
 
 test "scope diagnostics include the failing study and comparison" {
-    let plan = parse_session("title Test\nstudy check Bad comparison\ncircuit bridge.cir\ndc Rprobe 8k 12k 5 v(sense)\ncompare Wrong | Rmeter=15V")?
-    let message = try { compile_scope(plan, "examples/")?; "" } catch { Invalid { why } => why }
-    assert message.contains("study 'check'") && message.contains("case 'Wrong'") && message.contains("15V")
-    let missing = try { compile_scope(plan, "examples/missing/")?; "" } catch { Invalid { why } => why }
-    assert missing.contains("line 2") && missing.contains("bridge.cir")
-    assert (try scope_command(["scope"])) is .Err
+    provide { std.sys.Host } {
+        let plan = parse_session("title Test\nstudy check Bad comparison\ncircuit bridge.cir\ndc Rprobe 8k 12k 5 v(sense)\ncompare Wrong | Rmeter=15V")?
+        let message = try { compile_scope(plan, "examples/")?; "" } catch { Invalid { why } => why }
+        assert message.contains("study 'check'") && message.contains("case 'Wrong'") && message.contains("15V")
+        let missing = try { compile_scope(plan, "examples/missing/")?; "" } catch { Invalid { why } => why }
+        assert missing.contains("line 2") && missing.contains("bridge.cir")
+        assert (try scope_command(["scope"])) is .Err
+    }
 }

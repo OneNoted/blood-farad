@@ -1,5 +1,6 @@
 namespace farad
 
+@derive(std.Json)
 struct Divider {
     open_volts: f64
     source_ohms: f64

@@ -21,14 +21,14 @@ test "Shockley current preserves the small-signal limit and reverse saturation" 
     let vt = THERMAL_VOLTAGE * 2.0
     assert junction_current(model, 0.0) == 0.0
     assert near(junction_current(model, vt * 1e-18), 2e-30, 1e-44)
-    assert near(junction_current(model, vt * 3.0.ln()), 4e-12, 1e-25)
+    assert near(junction_current(model, vt * 3.0f64.ln()), 4e-12, 1e-25)
     assert near(junction_current(model, -2.0), -2e-12, 1e-25)
     assert (try junction_line(model, 1000.0)) is .Err
 }
 
 test "diode tangent reproduces its bias and numerical derivative" {
     let d = Junction { saturation: 1e-12, ideality: 1.4 }
-    for volts in [-0.1, 0.0, 0.2, 0.65, 0.9] {
+    for volts in [-0.1f64, 0.0, 0.2, 0.65, 0.9] {
         let line = junction_line(d, volts)?
         let delta = 1e-7
         let slope = (junction_current(d, volts + delta) - junction_current(d, volts - delta)) / (2.0 * delta)

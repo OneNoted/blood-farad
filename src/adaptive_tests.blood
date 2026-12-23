@@ -7,7 +7,7 @@ fn ramp_response(time: f64, rise: f64, tau: f64) -> f64 {
 }
 
 fn ramp_error(record: Transient) -> f64 {
-    let peak = 0.0
+    let peak: f64 = 0.0
     for row in record.rows {
         peak = peak.max((row[1] - ramp_response(row[0], 0.00001, 0.0001)).abs())
     }

@@ -27,13 +27,15 @@ test "the final output sample lands exactly on a nonintegral stop time" {
 }
 
 test "late capture still contains the startup history" {
-    let c = read_circuit("examples/ring.cir")?
-    let request = TimeRequest { interval: 0.0001, stop: 0.001, maximum: 0.000002, fixed: true }
-    let full = capture_signal(c, request, "v(out)")?
-    request.start = 0.0004
-    let late = capture_signal(c, request, "v(out)")?
-    assert late.rows.len() == 7 && near(late.rows[0][1], full.rows[4][1], 1e-11)
-    assert late.rows[0][1] > 1.5 && near(late.rows[6][1], full.rows[10][1], 1e-11)
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/ring.cir")?
+        let request = TimeRequest { interval: 0.0001, stop: 0.001, maximum: 0.000002, fixed: true }
+        let full = capture_signal(c, request, "v(out)")?
+        request.start = 0.0004
+        let late = capture_signal(c, request, "v(out)")?
+        assert late.rows.len() == 7 && near(late.rows[0][1], full.rows[4][1], 1e-11)
+        assert late.rows[0][1] > 1.5 && near(late.rows[6][1], full.rows[10][1], 1e-11)
+    }
 }
 
 test "sine sources bound the internal step even on a sparse output grid" {
@@ -44,10 +46,12 @@ test "sine sources bound the internal step even on a sparse output grid" {
 }
 
 test "guard step counts, capture budgets and malformed options before solving" {
-    let c = read_circuit("examples/pulse.cir")?
-    assert (try output_times(TimeRequest { interval: 1e-9, stop: 1.0 })) is .Err
-    assert (try output_times(TimeRequest { interval: 1.0, start: 5.0, stop: 5.0 })) is .Err
-    assert (try capture_signal(c, TimeRequest { interval: 0.1, stop: 1.0, maximum: 1e-12 }, "v(out)")) is .Err
-    assert (try time_options(c, ["tran", "x", "1m", "2m", "v(in)", "--method", "bad"])) is .Err
-    assert (try time_options(c, ["tran", "x", "1m", "2m", "v(in)", "--edges", "--edges"])) is .Err
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/pulse.cir")?
+        assert (try output_times(TimeRequest { interval: 1e-9, stop: 1.0 })) is .Err
+        assert (try output_times(TimeRequest { interval: 1.0, start: 5.0, stop: 5.0 })) is .Err
+        assert (try capture_signal(c, TimeRequest { interval: 0.1, stop: 1.0, maximum: 1e-12 }, "v(out)")) is .Err
+        assert (try time_options(c, ["tran", "x", "1m", "2m", "v(in)", "--method", "bad"])) is .Err
+        assert (try time_options(c, ["tran", "x", "1m", "2m", "v(in)", "--edges", "--edges"])) is .Err
+    }
 }

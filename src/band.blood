@@ -4,9 +4,10 @@ const HALF_POWER_DB: f64 = 3.010299956639812
 
 struct Survey { model: FrequencyModel, config: Response }
 
-@derive(Copy)
+@derive(Copy, std.Json)
 struct Level { hz: f64, magnitude: f64 }
 
+@derive(std.Json)
 struct Passband {
     lower_hz: f64
     upper_hz: f64
@@ -16,6 +17,7 @@ struct Passband {
     quality_factor: Option<f64> = .None
 }
 
+@derive(std.Json)
 struct BandReport {
     signal: Column
     peak: Level
@@ -34,7 +36,7 @@ fn observe_level(scan: Survey, hz: f64) -> Level fails { Invalid } {
 fn refine_turn(scan: Survey, first: f64, last: f64, maximum: bool) -> Level fails { Invalid } {
     let a = first.ln()
     let b = last.ln()
-    let ratio = 0.6180339887498949
+    let ratio: f64 = 0.6180339887498949
     let left = observe_level(scan, (b - ratio * (b - a)).exp())?
     let right = observe_level(scan, (a + ratio * (b - a)).exp())?
     for k in 0..44 {
@@ -112,11 +114,11 @@ fn add_band(mut report: BandReport, lo: f64, hi: f64, lower_clipped: bool, upper
 fn passbands(c: Circuit, config: Response, first: f64, last: f64, count: u64, drop: f64) -> BandReport fails { Invalid } {
     if first >= last || first <= 0.0 || count < 3 { fail Invalid { why: "expected an increasing positive range and at least three points" } }
     if drop < 0.000001 || drop > 300.0 { fail Invalid { why: "drop must be 0.000001 to 300 dB" } }
-    let scan = Survey { model: frequency_model(c)?, config }
+    let scan = Survey { model: frequency_model(c)?, config: config.clone() }
     let levels = survey_levels(scan, grid(first, last, count, true)?)?
     let peak = levels[0]
     for item in levels { if item.magnitude > peak.magnitude { peak = item } }
-    let threshold = peak.magnitude * 10.0.pow(-drop / 20.0)
+    let threshold = peak.magnitude * 10.0f64.pow(-drop / 20.0)
     if threshold == 0.0 { fail Invalid { why: "no measurable response over this interval" } }
     let report = BandReport { signal: response_name(config.signals[0], config.reference), peak, drop_db: drop, threshold }
     let start = first

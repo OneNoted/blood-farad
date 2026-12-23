@@ -19,31 +19,38 @@ fn check_fit_columns(problem: FitProblem, positions: Vec<f64>) fails { Invalid }
 }
 
 test "local coordinates span many SI decades and retain the original value at start" {
-    let c = read_circuit("examples/lowpass.cir")?
-    let data = read_measurements(c, "examples/lowpass.csv")?
-    let p = fit_problem(c, data, ["C1", "1p", "1m"])?
-    let control = p.controls[0]
-    assert control.log && control_value(control, control.start) == control.target.nominal
-    assert control_value(control, 0.0) == 1e-12 && control_value(control, 1.0) == 1e-3
-    check_fit_columns(p, [0.55])?
-    for words in [["Vsig", "1", "2"], ["C1", "1p", "1n"], ["C1", "1u", "1n"], ["C1", "1n", "1u", "c1", "1p", "1m"]] {
-        assert (try fit_problem(c, data, words)) is .Err
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/lowpass.cir")?
+        let data = read_measurements(c, "examples/lowpass.csv")?
+        let p = fit_problem(c, data, ["C1", "1p", "1m"])?
+        let control = p.controls[0]
+        assert control.log && control_value(control, control.start) == control.target.nominal
+        assert control_value(control, 0.0) == 1e-12 && control_value(control, 1.0) == 1e-3
+        check_fit_columns(p, [0.55])?
+        let bad: Vec<Vec<str>> = [["Vsig", "1", "2"], ["C1", "1p", "1n"], ["C1", "1u", "1n"], ["C1", "1n", "1u", "c1", "1p", "1m"]]
+        for words in bad {
+            assert (try fit_problem(c, data, words)) is .Err
+        }
     }
 }
 
 test "weighted bridge derivatives follow component changes away from nominal" {
-    let c = read_circuit("examples/bridge.cir")?
-    let data = read_measurements(c, "examples/bridge.csv")?
-    let p = fit_problem(c, data, ["Rmeter", "50k", "200k", "Rbias", "8k", "12k"])?
-    check_fit_columns(p, [0.45, 0.61])?
-    assert (try fit_problem(c, data, ["Rprobe", "1k", "40k"])) is .Err
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/bridge.cir")?
+        let data = read_measurements(c, "examples/bridge.csv")?
+        let p = fit_problem(c, data, ["Rmeter", "50k", "200k", "Rbias", "8k", "12k"])?
+        check_fit_columns(p, [0.45, 0.61])?
+        assert (try fit_problem(c, data, ["Rprobe", "1k", "40k"])) is .Err
+    }
 }
 
 test "a transistor gain derivative includes its effect on each biased frequency point" {
-    let c = read_circuit("examples/preamp.cir")?
-    let data = parse_measurements(c, "frequency [Hz],mag(v(out)/v(signal))\n40,0\n500,0\n2k,0")?
-    let p = fit_problem(c, data, ["Qgain[bf]", "80", "300", "Re", "500", "900"])?
-    check_fit_columns(p, [0.43, 0.30])?
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/preamp.cir")?
+        let data = parse_measurements(c, "frequency [Hz],mag(v(out)/v(signal))\n40,0\n500,0\n2k,0")?
+        let p = fit_problem(c, data, ["Qgain[bf]", "80", "300", "Re", "500", "900"])?
+        check_fit_columns(p, [0.43, 0.30])?
+    }
 }
 
 test "a signed parameter uses a linear coordinate and the measured branch derivative" {

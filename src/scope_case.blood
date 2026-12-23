@@ -6,6 +6,7 @@ struct StudyFiles {
     brief: str = ""
 }
 
+@derive(std.Json)
 struct ScopeStudy {
     key: str
     title: str
@@ -36,7 +37,7 @@ fn case_circuit(base: Circuit, args: Vec<str>, variant: Comparison) -> Circuit f
         }
         let target = parameter(c, change.key)?
         let part = c.parts[target.index]
-        if swept && args.len() > 2 && target.column.name == args[2].to_lowercase() {
+        if swept && args.len() > 2 && target.column.name == std.text.lower(args[2]) {
             fail Invalid { why: "comparison changes the sweep axis '${change.key}'" }
         }
         if time && part.wave is .Some { .. } {
@@ -101,10 +102,10 @@ fn run_experiment(item: Experiment, files: StudyFiles, mut remaining: u64) -> Sc
     let source = scope_source(files.deck)
     let args = analysis_args(item)
     let result = ScopeStudy {
-        key: item.key, title: item.title, note: item.note, kind: args[0], file: item.circuit, source, analysis: item.analysis,
+        key: item.key.clone(), title: item.title.clone(), note: item.note.clone(), kind: args[0].clone(), file: item.circuit.clone(), source, analysis: item.analysis.clone(),
     }
-    let variants = [Comparison { label: item.base }]
-    for extra in item.comparisons { variants.push(extra) }
+    let variants: Vec<Comparison> = [Comparison { label: item.base.clone() }]
+    for extra in item.comparisons { variants.push(extra.clone()) }
     if item.design != "" {
         let design = try { scope_design(base, item, files.brief, mut variants)? } catch {
             Invalid { why } => fail Invalid { why: "${item.design}: $why" },

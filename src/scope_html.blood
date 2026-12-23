@@ -8,10 +8,10 @@ struct HtmlExport {
 
 fn export_options(args: Vec<str>) -> HtmlExport fails { Invalid } {
     let output = args[2]
-    if output.starts_with("--") || !output.to_lowercase().ends_with(".html") {
+    if output.starts_with("--") || !std.text.lower(output).ends_with(".html") {
         fail Invalid { why: "choose an .html destination or --json" }
     }
-    let options = HtmlExport { destination: output }
+    let options = HtmlExport { destination: output.clone() }
     let custom = false
     let i: u64 = 3
     while i < args.len() {
@@ -20,7 +20,7 @@ fn export_options(args: Vec<str>) -> HtmlExport fails { Invalid } {
             custom = true
             i += 1
             if args[i].starts_with("--") || args[i] == "" { fail Invalid { why: "expected --assets DIRECTORY" } }
-            options.assets = args[i]
+            options.assets = args[i].clone()
         } else if word == "--replace" && !options.replace { options.replace = true }
         else { fail Invalid { why: "unexpected or incomplete scope option '$word'" } }
         i += 1
@@ -41,7 +41,7 @@ fn insert_asset(document: str, marker: str, value: str) -> str fails { Invalid }
     let result = parts[0]
     result.push(value)
     result.push(parts[1])
-    result
+    result.clone()
 }
 
 fn html_data(scope: Scope) -> str {

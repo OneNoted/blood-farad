@@ -1,14 +1,16 @@
 namespace farad
 
 test "mixed-radix inventory starts with the smallest parts and recomputes tolerances" {
-    let c = read_circuit("examples/bias.cir")?
-    let plan = parse_design(c, "stock Rupper 1% list 10k 20k\nstock Rlower 2% list 5k 10k 15k\ndc v(tap) 0 3")?
-    assert design_values(plan, 0) == [10000.0, 5000.0]
-    assert design_values(plan, 2) == [10000.0, 15000.0]
-    assert design_values(plan, 3) == [20000.0, 5000.0]
-    let corner = design_variations(plan, design_values(plan, 5))
-    assert settings(corner, [1.0, -1.0]) == [20200.0, 14700.0]
-    assert plan.stock[0].target.nominal == 10000.0
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/bias.cir")?
+        let plan = parse_design(c, "stock Rupper 1% list 10k 20k\nstock Rlower 2% list 5k 10k 15k\ndc v(tap) 0 3")?
+        assert design_values(plan, 0) == [10000.0, 5000.0]
+        assert design_values(plan, 2) == [10000.0, 15000.0]
+        assert design_values(plan, 3) == [20000.0, 5000.0]
+        let corner = design_variations(plan, design_values(plan, 5))
+        assert settings(corner, [1.0, -1.0]) == [20200.0, 14700.0]
+        assert plan.stock[0].target.nominal == 10000.0
+    }
 }
 
 test "a nominally centered divider misses its voltage requirement under independent drift" {
@@ -32,14 +34,16 @@ test "matched parts and a fixed stock choice preserve the nominal ratio" {
 }
 
 test "mixed AC and DC targets reproduce separately evaluated probes at one junction bias" {
-    let c = read_circuit("examples/clamp.cir")?
-    let plan = parse_design(c, "stock Rin 0% list 2.2k\nac 100 v(out) 0 1 --ref v(in)\ndc p(rin) 0 2m\nac 100 i(dpos) 0 1m\nac 10k v(out) 0 1")?
-    let result = evaluate_design(c, plan, 0)?
-    for i in 0..plan.goals.len() {
-        let expected = evaluate(c, plan.goals[i].observation)?
-        assert near(result.nominal[i], expected, 1e-12)
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/clamp.cir")?
+        let plan = parse_design(c, "stock Rin 0% list 2.2k\nac 100 v(out) 0 1 --ref v(in)\ndc p(rin) 0 2m\nac 100 i(dpos) 0 1m\nac 10k v(out) 0 1")?
+        let result = evaluate_design(c, plan, 0)?
+        for i in 0..plan.goals.len() {
+            let expected = evaluate(c, plan.goals[i].observation)?
+            assert near(result.nominal[i], expected, 1e-12)
+        }
+        assert result.limiting.corner == 0 && result.nominal == result.minimum && result.nominal == result.maximum
     }
-    assert result.limiting.corner == 0 && result.nominal == result.minimum && result.nominal == result.maximum
 }
 
 test "an unsolvable design records the setting rather than silently dropping the candidate" {

@@ -44,37 +44,37 @@ fn bench_fields(line: str) -> Vec<str> fails { Invalid } {
 fn bench_header(c: Circuit, line: str) -> Measurements fails { Invalid } {
     let fields = bench_fields(line)?
     if fields.len() < 2 { fail Invalid { why: "expected axis, signal and optional sigma headers" } }
-    let ac = fields[0].to_lowercase() == "frequency [hz]"
+    let ac = std.text.lower(fields[0]) == "frequency [hz]"
     let axis = Column { name: "frequency", unit: "Hz" }
     let swept: Option<Parameter> = .None
     if !ac {
         let target = parameter(c, fields[0].split_whitespace()[0])?
         require_dc_effect(target)?
-        axis = target.column
-        if fields[0].to_lowercase() != column_label(axis).to_lowercase() {
+        axis = target.column.clone()
+        if std.text.lower(fields[0]) != std.text.lower(column_label(axis)) {
             fail Invalid { why: "expected axis '${column_label(axis)}'" }
         }
         swept = .Some(target)
     }
     let words = fields[1].split_whitespace()
-    let term = words[0].to_lowercase()
+    let term = std.text.lower(words[0])
     let reference: Option<Probe> = .None
     if ac {
         if term.len() <= 5 || !term.starts_with("mag(") || !term.ends_with(")") {
             fail Invalid { why: "frequency requires an AC magnitude such as mag(v(out)/v(in))" }
         }
-        let parts = term[4..term.len() - 1].split("/")
+        let parts = term[4..term.len() - 1].clone().split("/")
         if parts.len() > 2 { fail Invalid { why: "choose only one reference signal" } }
         if parts.len() == 2 { reference = .Some(probe(c, parts[1])?) }
-        term = parts[0]
+        term = parts[0].clone()
     }
     let signal = probe(c, term)?
-    let column = if ac { magnitude_column(signal, reference)? } else { signal.column }
-    if fields[1].to_lowercase() != column_label(column).to_lowercase() {
+    let column = if ac { magnitude_column(signal, reference)? } else { signal.column.clone() }
+    if std.text.lower(fields[1]) != std.text.lower(column_label(column)) {
         fail Invalid { why: "expected signal '${column_label(column)}'" }
     }
-    let sigma = column_label(Column { name: "sigma", unit: column.unit })
-    if fields.len() == 3 && fields[2].to_lowercase() != sigma.to_lowercase() {
+    let sigma = column_label(Column { name: "sigma", unit: column.unit.clone() })
+    if fields.len() == 3 && std.text.lower(fields[2]) != std.text.lower(sigma) {
         fail Invalid { why: "expected uncertainty column '$sigma'" }
     }
     Measurements { axis, swept, signal, reference, column, weighted: fields.len() == 3 }

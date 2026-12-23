@@ -1,39 +1,45 @@
 namespace farad
 
 test "refining a narrow peak recovers its half-power width from a coarse scan" {
-    let c = read_circuit("examples/bandpass.cir")?
-    let config = relative_response(c, "v(out)", "v(input)")?
-    let result = passbands(c, config, 100.0, 100000.0, 43, HALF_POWER_DB)?
-    assert near(result.peak.hz, 10000.0 / TAU, 1e-4) && near(result.peak.magnitude, 1.0, 1e-12)
-    assert result.bands.len() == 1
-    let pass = result.bands[0]
-    assert !pass.lower_clipped && !pass.upper_clipped
-    assert near(pass.width_hz ?? 0.0, 2.0 / (0.01 * TAU), 1e-7)
-    assert near(pass.quality_factor ?? 0.0, 50.0, 1e-7)
-    let other = passbands(c, config, 200.0, 5000.0, 61, 6.0)?
-    assert other.bands[0].quality_factor is .None
-    assert (other.bands[0].width_hz ?? 0.0) > 31.84
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/bandpass.cir")?
+        let config = relative_response(c, "v(out)", "v(input)")?
+        let result = passbands(c, config, 100.0, 100000.0, 43, HALF_POWER_DB)?
+        assert near(result.peak.hz, 10000.0 / TAU, 1e-4) && near(result.peak.magnitude, 1.0, 1e-12)
+        assert result.bands.len() == 1
+        let pass = result.bands[0]
+        assert !pass.lower_clipped && !pass.upper_clipped
+        assert near(pass.width_hz ?? 0.0, 2.0 / (0.01 * TAU), 1e-7)
+        assert near(pass.quality_factor ?? 0.0, 50.0, 1e-7)
+        let other = passbands(c, config, 200.0, 5000.0, 61, 6.0)?
+        assert other.bands[0].quality_factor is .None
+        assert (other.bands[0].width_hz ?? 0.0) > 31.84
+    }
 }
 
 test "a sweep endpoint is not reported as a measured crossing" {
-    let c = read_circuit("examples/lowpass.cir")?
-    let config = relative_response(c, "v(out)", "v(in)")?
-    let result = passbands(c, config, 0.001, 100000.0, 24, HALF_POWER_DB)?
-    let pass = result.bands[0]
-    assert pass.lower_clipped && pass.lower_hz == 0.001 && !pass.upper_clipped
-    assert pass.width_hz is .None && pass.quality_factor is .None
-    assert near(pass.upper_hz, 10000.0 / TAU, 1e-7)
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/lowpass.cir")?
+        let config = relative_response(c, "v(out)", "v(in)")?
+        let result = passbands(c, config, 0.001, 100000.0, 24, HALF_POWER_DB)?
+        let pass = result.bands[0]
+        assert pass.lower_clipped && pass.lower_hz == 0.001 && !pass.upper_clipped
+        assert pass.width_hz is .None && pass.quality_factor is .None
+        assert near(pass.upper_hz, 10000.0 / TAU, 1e-7)
+    }
 }
 
 test "a shunt trap splits the response into disjoint intervals" {
-    let c = read_circuit("examples/notch.cir")?
-    let config = relative_response(c, "v(out)", "v(input)")?
-    let report = passbands(c, config, 0.1, 1e8, 61, HALF_POWER_DB)?
-    assert report.bands.len() == 2 && report.bands[0].lower_clipped && report.bands[1].upper_clipped
-    let lo = report.bands[0].upper_hz
-    let hi = report.bands[1].lower_hz
-    assert lo < 10000.0 / TAU && hi > 10000.0 / TAU
-    assert near((lo * hi).sqrt(), 10000.0 / TAU, 1e-5)
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/notch.cir")?
+        let config = relative_response(c, "v(out)", "v(input)")?
+        let report = passbands(c, config, 0.1, 1e8, 61, HALF_POWER_DB)?
+        assert report.bands.len() == 2 && report.bands[0].lower_clipped && report.bands[1].upper_clipped
+        let lo = report.bands[0].upper_hz
+        let hi = report.bands[1].lower_hz
+        assert lo < 10000.0 / TAU && hi > 10000.0 / TAU
+        assert near((lo * hi).sqrt(), 10000.0 / TAU, 1e-5)
+    }
 }
 
 test "zero response and invalid search windows have explicit failures" {

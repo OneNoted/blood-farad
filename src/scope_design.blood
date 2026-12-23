@@ -1,5 +1,6 @@
 namespace farad
 
+@derive(std.Json)
 struct ScopeDesign {
     file: str
     source: str
@@ -12,13 +13,13 @@ fn design_variant(report: Shortlist, corner: bool) -> Comparison {
     let label = if corner { "Limiting corner" } else if choice.passed { "Best choice" } else { "Closest miss" }
     let result = Comparison { label }
     for i in 0..report.stock.len() {
-        let key = report.stock[i].name
+        let key = report.stock[i].name.clone()
         if corner && report.fractions[i] > 0.0 { continue }
         result.changes.push(Setting { key, raw: std.json.encode(choice.values[i]) })
     }
     if corner {
         for k in 0..report.varied.len() {
-            let key = report.varied[k].name
+            let key = report.varied[k].name.clone()
             result.changes.push(Setting { key, raw: std.json.encode(choice.limiting.settings[k]) })
         }
     }
@@ -41,5 +42,5 @@ fn scope_design(c: Circuit, item: Experiment, text: str, mut variants: Vec<Compa
         if collision { fail Invalid { why: "repeated design label '${variant.label}'" } }
         variants.push(move variant)
     }
-    ScopeDesign { file: item.design, source: scope_source(text), selected_run, report }
+    ScopeDesign { file: item.design.clone(), source: scope_source(text), selected_run, report }
 }

@@ -13,7 +13,7 @@ fn voltage_port(item: Probe) -> Probe fails { Invalid } {
     if item.kind != .Volts || item.port.p == item.port.n {
         fail Invalid { why: "choose a voltage between distinct terminals such as v(out) or v(p,n)" }
     }
-    item
+    item.clone()
 }
 
 fn port_request(c: Circuit, args: Vec<str>) -> PortRequest fails { Invalid } {
@@ -33,20 +33,20 @@ fn port_request(c: Circuit, args: Vec<str>) -> PortRequest fails { Invalid } {
         if noise && word == "--input" {
             if i + 1 == args.len() || input is .Some { .. } { fail Invalid { why: "expected one --input SOURCE" } }
             i += 1
-            input = .Some(c.parts[lookup_part(c, args[i])?])
+            input = .Some(c.parts[lookup_part(c, args[i])?].clone())
         } else if !noise && word == "--inject" {
             if i + 1 == args.len() || injection is .Some { .. } { fail Invalid { why: "expected one --inject PORT" } }
             i += 1
             injection = .Some(voltage_port(probe(c, args[i])?)?)
         } else if word == "--linear" && !linear { linear = true }
-        else { signals.push(word) }
+        else { signals.push(word.clone()) }
         i += 1
     }
     let selection = select_probes(c, signals, 0)?
     if selection.probes.len() != 1 { fail Invalid { why: "expected one output voltage port" } }
     let output = voltage_port(selection.probes[0])?
     PortRequest {
-        hz: grid(first, last, count, !linear)?, output, injection: injection ?? output,
+        hz: grid(first, last, count, !linear)?, output, injection: injection ?? output.clone(),
         input, log: !linear, format: selection.format,
     }
 }
@@ -62,7 +62,7 @@ fn impedance_curve(c: Circuit, request: PortRequest) -> Bode fails { Invalid } {
     let model = adjoint(c, request.output.port)?
     let name = impedance_name(request)
     let result = Bode {
-        title: c.title,
+        title: c.title.clone(),
         columns: [
             Column { name: "frequency", unit: "Hz" },
             Column { name: "re($name)", unit: "ohm" },

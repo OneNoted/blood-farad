@@ -34,11 +34,13 @@ test "columns on opposite scales remain resolvable but parallel effects are reje
 }
 
 test "RC gain alone identifies only the time constant" {
-    let c = read_circuit("examples/lowpass.cir")?
-    let data = read_measurements(c, "examples/lowpass.csv")?
-    let p = fit_problem(c, data, ["C1", "10n", "1u", "R1", "100", "10k"])?
-    let columns = fit_jacobian(p, c)?
-    let errors = residuals(data, predict_curve(c, data)?, true)?
-    let message = try { fit_geometry(columns, errors, ["c1", "r1"])?; "" } catch { Invalid { why } => why }
-    assert message.contains("cannot distinguish") && message.contains("c1") && message.contains("r1")
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/lowpass.cir")?
+        let data = read_measurements(c, "examples/lowpass.csv")?
+        let p = fit_problem(c, data, ["C1", "10n", "1u", "R1", "100", "10k"])?
+        let columns = fit_jacobian(p, c)?
+        let errors = residuals(data, predict_curve(c, data)?, true)?
+        let message = try { fit_geometry(columns, errors, ["c1", "r1"])?; "" } catch { Invalid { why } => why }
+        assert message.contains("cannot distinguish") && message.contains("c1") && message.contains("r1")
+    }
 }

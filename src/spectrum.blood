@@ -1,5 +1,6 @@
 namespace farad
 
+@derive(std.Json)
 struct SpectrumCapture {
     title: str
     signal: Column
@@ -39,7 +40,7 @@ fn spectrum_options(c: Circuit, args: Vec<str>) -> FrequencyCapture fails { Inva
     if args.len() < 5 { fail Invalid { why: "expected spectrum FILE STEP COUNT SIGNAL [--window WINDOW] [--remove-dc]" } }
     let count = bounded_count(args[3], 8, MAX_FFT, "FFT sample count")?
     let interval = positive(args[2], "s")?
-    let words = [args[0], args[1], args[2], args[3]]
+    let words = args.slice(0, 4)
     let window = Window.Hann
     let specified = false
     let remove_dc = false
@@ -56,7 +57,7 @@ fn spectrum_options(c: Circuit, args: Vec<str>) -> FrequencyCapture fails { Inva
                 _ => fail Invalid { why: "choose --window rect, hann or blackman-harris" },
             }
         } else if args[i] == "--remove-dc" && !remove_dc { remove_dc = true }
-        else { words.push(args[i]) }
+        else { words.push(args[i].clone()) }
         i += 1
     }
     let capture = uniform_capture(c, words, count, interval)?
@@ -76,13 +77,13 @@ fn capture_spectrum(c: Circuit, options: FrequencyCapture) -> SpectrumCapture fa
         samples.push(data.rows[i][1])
     }
     let result = spectrum(samples, dt, options.window, options.remove_dc)?
-    SpectrumCapture { title: c.title, signal: data.columns[1], start_s: config.request.start, spectrum: result }
+    SpectrumCapture { title: c.title.clone(), signal: data.columns[1].clone(), start_s: config.request.start, spectrum: result }
 }
 
 fn dominant_bins(bins: Vec<Bin>, count: u64) -> Vec<Bin> {
     let result: Vec<Bin> = []
     if count == 0 { return result }
-    let peak = 0.0
+    let peak: f64 = 0.0
     for i in 1..bins.len() { peak = peak.max(bins[i].peak) }
     for k in 1..bins.len() {
         let value = bins[k].peak
@@ -90,7 +91,7 @@ fn dominant_bins(bins: Vec<Bin>, count: u64) -> Vec<Bin> {
         if k > 1 && value <= bins[k - 1].peak { continue }
         if k + 1 < bins.len() && value < bins[k + 1].peak { continue }
         let i = result.len()
-        if i < count { result.push(bins[k]) }
+        if i < count { result.push(bins[k].clone()) }
         else {
             if result[count - 1].peak >= value { continue }
             i -= 1
@@ -107,17 +108,17 @@ fn dominant_bins(bins: Vec<Bin>, count: u64) -> Vec<Bin> {
 fn spectrum_text(data: SpectrumCapture, format: Format) -> str {
     if format == .Json { return std.json.encode(data) }
     let result = data.spectrum
-    let unit = data.signal.unit
+    let unit = data.signal.unit.clone()
     let title = "${data.signal.name}  ${result.samples} samples  ${result.window}  bin spacing ${engineering(result.resolution_hz, "Hz")}"
     if result.removed_dc is .Some(value) { title.push("\nRemoved mean  ${engineering(value, unit)}") }
-    let bins = result.bins
+    let bins = result.bins.clone()
     if format == .Text {
         title.push("\nDC magnitude  ${engineering(bins[0].peak, unit)}  strongest positive-frequency peaks")
         bins = dominant_bins(result.bins, 10)
         if bins.len() == 0 { return "$title  none" }
     }
     let table = Bode { title, columns: [
-        Column { name: "frequency", unit: "Hz" }, Column { name: "peak(${data.signal.name})", unit },
+        Column { name: "frequency", unit: "Hz" }, Column { name: "peak(${data.signal.name})", unit: unit.clone() },
         Column { name: "db", unit: "dB$unit" }, Column { name: "phase", unit: "deg" },
     ] }
     for bin in bins { table.rows.push([.Some(bin.frequency_hz), .Some(bin.peak), bin.db, bin.phase_deg]) }

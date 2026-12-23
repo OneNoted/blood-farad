@@ -23,8 +23,8 @@ fn study_options(c: Circuit, args: Vec<str>) -> StudyOptions fails { Invalid } {
         }
         if i + 1 == args.len() { fail Invalid { why: "unexpected or incomplete option '$word'" } }
         let value = args[i + 1]
-        if word == "--min" && options.low is .None { options.low = .Some(value) }
-        else if word == "--max" && options.high is .None { options.high = .Some(value) }
+        if word == "--min" && options.low is .None { options.low = .Some(value.clone()) }
+        else if word == "--max" && options.high is .None { options.high = .Some(value.clone()) }
         else if word == "--samples" && options.samples is .None {
             options.samples = .Some(bounded_count(value, 2, 20000, "sample count")?)
         } else if word == "--seed" && options.seed is .None {
@@ -55,7 +55,7 @@ fn witness_text(name: str, item: Witness, params: Vec<Column>, unit: str) -> str
 }
 
 fn study_text(result: Study) -> str {
-    let text = result.signal.name
+    let text = result.signal.name.clone()
     if result.frequency is .Some(hz) { text.push(" at ${engineering(hz, "Hz")}") }
     text.push("  ${result.count} ${result.method}")
     if result.seed is .Some(seed) { text.push(" trials, seed $seed") }

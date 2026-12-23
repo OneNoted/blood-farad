@@ -6,7 +6,7 @@ test "noise scope channels retain cumulative RMS, the source budget and missing 
     let first = result.runs[0]
     assert first.noise.len() == 1 && first.channels.len() == 5 && first.channels[4].values[10] is .None
     assert (first.channels[1].values[10] ?? 0.0) == first.noise[0].output_rms
-    assert near(result.runs[1].noise[0].output_rms / first.noise[0].output_rms, 2.0.sqrt(), 1e-12)
+    assert near(result.runs[1].noise[0].output_rms / first.noise[0].output_rms, 2.0f64.sqrt(), 1e-12)
     let basic = test_experiment("noise 10 1010 11 v(out)", deck)?
     assert basic.runs[0].channels.len() == 2
     assert (try test_experiment("noise 10 1010 11 v(out)\ncompare Wrong | Vin=2", deck)) is .Err

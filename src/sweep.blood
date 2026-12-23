@@ -27,7 +27,7 @@ fn dc_sweep(c: Circuit, target: Parameter, values: Vec<f64>, probes: Vec<Probe>)
     require_dc_effect(target)?
     let index = target.index
     let part = c.parts[index]
-    let table = signal_table(c, probes, .Some(target.column))
+    let table = signal_table(c, probes, .Some(target.column.clone()))
     let work = c.clone()
     let plan: Option<SourcePlan> = .None
     if c.devices.len() == 0 && (part.kind == .Voltage || part.kind == .Current) {
@@ -74,7 +74,7 @@ fn sweep_request(c: Circuit, args: Vec<str>) -> SweepRequest fails { Invalid } {
     while i < args.len() {
         if ac && read_condition(mut at, c, args, i)? { i += 2; continue }
         if args[i] == "--log" && !log && (ac || i == 6) { log = true }
-        else { words.push(args[i]) }
+        else { words.push(args[i].clone()) }
         i += 1
     }
     if ac && at.frequency is .None { fail Invalid { why: "vary requires --at HZ for AC, use dc to sweep the operating point" } }

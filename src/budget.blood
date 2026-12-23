@@ -1,5 +1,6 @@
 namespace farad
 
+@derive(std.Json)
 struct Impact {
     group: str
     members: Vec<str> = []
@@ -8,6 +9,7 @@ struct Impact {
     plus: f64
 }
 
+@derive(std.Json)
 struct Budget {
     title: str
     signal: Column
@@ -31,7 +33,7 @@ fn group_reading(c: Circuit, spec: Tolerances, index: u64, step: f64, obs: Obser
 }
 
 fn add_impact(mut result: Budget, c: Circuit, spec: Tolerances, obs: Observation, index: u64, slope: f64) fails { Invalid } {
-    let group = spec.groups[index]
+    let group = spec.groups[index].clone()
     let minus = group_reading(c, spec, index, -1.0, obs)?
     let plus = group_reading(c, spec, index, 1.0, obs)?
     let item = Impact { group, slope, minus, plus }
@@ -41,19 +43,19 @@ fn add_impact(mut result: Budget, c: Circuit, spec: Tolerances, obs: Observation
         item.members.push("$sign${member.target.column.name}")
     }
     result.half_range += slope.abs()
-    result.uniform_deviation = result.uniform_deviation.hypot(slope / 3.0.sqrt())
+    result.uniform_deviation = result.uniform_deviation.hypot(slope / 3.0f64.sqrt())
     if !result.half_range.is_finite() { fail Invalid { why: "combined sensitivity out of range" } }
     let i = result.groups.len()
-    result.groups.push(item)
+    result.groups.push(item.clone())
     while i > 0 && result.groups[i - 1].slope.abs() < slope.abs() {
-        result.groups[i] = result.groups[i - 1]
+        result.groups[i] = result.groups[i - 1].clone()
         i -= 1
     }
     result.groups[i] = move item
 }
 
 fn budget(c: Circuit, obs: Observation, spec: Tolerances) -> Budget fails { Invalid } {
-    let result = Budget { title: c.title, signal: obs.column, frequency: obs.at.frequency, nominal: evaluate(c, obs)? }
+    let result = Budget { title: c.title.clone(), signal: obs.column.clone(), frequency: obs.at.frequency, nominal: evaluate(c, obs)? }
     if obs.at.frequency is .Some(hz) {
         let point = ac_point(c, hz)?
         for k in 0..spec.groups.len() {
@@ -72,7 +74,7 @@ fn budget(c: Circuit, obs: Observation, spec: Tolerances) -> Budget fails { Inva
 
 fn budget_text(result: Budget) -> str {
     let unit = result.signal.unit
-    let text = result.signal.name
+    let text = result.signal.name.clone()
     if result.frequency is .Some(hz) { text.push(" at ${engineering(hz, "Hz")}") }
     text.push("  nominal ${table_cell(result.nominal, unit, false)}")
     text.push("\nFirst-order half range  ${table_cell(result.half_range, unit, false)}")

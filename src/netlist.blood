@@ -49,7 +49,7 @@ fn identifier(raw: str) -> str fails { Invalid } {
             fail Invalid { why: "invalid name '$raw'" }
         }
     }
-    raw.to_lowercase()
+    std.text.lower(raw)
 }
 
 fn node_name(raw: str) -> str fails { Invalid } {
@@ -60,7 +60,7 @@ fn node_name(raw: str) -> str fails { Invalid } {
 
 fn intern_node(mut c: Circuit, raw: str) -> u64 fails { Invalid } {
     let name = node_name(raw)?
-    if c.node_ids.get_view(name) is .Some(id) { return id }
+    if c.node_ids.get_view(name) is .Some(id) { return id.to_owned() }
     let id = if name == "0" { 0u64 } else { c.nodes.len() }
     if id != 0 { c.nodes.push(name.clone()) }
     c.node_ids.insert(move name, id)
@@ -124,7 +124,8 @@ fn add_element(mut c: Circuit, words: Vec<str>, line: u64) fails { Invalid } {
     let name = identifier(words[0])?
     let kind = element_kind(name)?
     if c.part_ids.get_view(name) is .Some(previous) {
-        fail Invalid { why: "duplicate '$name', first declared on line ${c.parts[previous].line}" }
+        let line = c.parts[previous.to_owned()].line
+        fail Invalid { why: "duplicate '$name', first declared on line $line" }
     }
     let drive = if kind == .Voltage || kind == .Current { source_drive(words, kind)? }
                 else { Drive { dc: dc_value(words, kind)? } }
@@ -189,7 +190,7 @@ fn parse_circuit(text: str) -> Circuit fails { Invalid } {
         if line == "" { continue }
         if ended { fail Invalid { why: "line $number: unexpected content after .end" } }
         let words = line.split_whitespace()
-        let head = words[0].to_lowercase()
+        let head = std.text.lower(words[0])
         if head == ".title" && words.len() > 1 && c.title == "" && c.parts.len() == 0 && !op {
             c.title = line[words[0].len()..line.len()].trim()
         } else if head == ".model" {

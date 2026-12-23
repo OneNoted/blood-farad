@@ -7,6 +7,7 @@ struct Response {
     delay: bool = false
 }
 
+@derive(std.Json)
 struct Bode {
     title: str
     columns: Vec<Column> = []
@@ -32,7 +33,7 @@ fn response_name(signal: Probe, reference: Option<Probe>) -> Column {
         if signal.kind != base.kind { unit = if signal.kind == .Volts { "ohm" } else { "S" } }
         return Column { name: "${signal.column.name}/${base.column.name}", unit }
     }
-    signal.column
+    signal.column.clone()
 }
 
 struct Reading {
@@ -46,7 +47,7 @@ fn response_at(model: FrequencyModel, hz: f64, config: Response) -> Vec<Reading>
     let state = harmonic_solution(f, model.drive, TAU * hz)?
     let slope: Option<Harmonic> = .None
     if config.delay { slope = .Some(harmonic_slope(f, state, model.storage)?) }
-    let base_delay = 0.0
+    let base_delay: f64 = 0.0
     let base = Phasor { re: 1.0 }
     if config.reference is .Some(item) {
         base = ac_signal(c, item, state)?
@@ -102,11 +103,11 @@ fn bode_sample(mut row: Vec<Option<f64>>, value: Phasor, before: Option<f64>) ->
 fn bode(c: Circuit, hz: Vec<f64>, config: Response) -> Bode fails { Invalid } {
     if config.signals.len() * hz.len() > 100000 { fail Invalid { why: "more than 100000 frequency and signal pairs" } }
     let model = frequency_model(c)?
-    let output = Bode { title: c.title, columns: [Column { name: "frequency", unit: "Hz" }] }
+    let output = Bode { title: c.title.clone(), columns: [Column { name: "frequency", unit: "Hz" }] }
     let previous: Vec<Option<f64>> = []
     for item in config.signals {
         let col = response_name(item, config.reference)
-        output.columns.push(Column { name: "mag(${col.name})", unit: col.unit })
+        output.columns.push(Column { name: "mag(${col.name})", unit: col.unit.clone() })
         output.columns.push(Column { name: "db(${col.name})", unit: "dB${col.unit}" })
         output.columns.push(Column { name: "phase(${col.name})", unit: "deg" })
         if config.delay { output.columns.push(Column { name: "delay(${col.name})", unit: "s" }) }
@@ -116,7 +117,7 @@ fn bode(c: Circuit, hz: Vec<f64>, config: Response) -> Bode fails { Invalid } {
         let values = response_at(model, frequency, config)?
         let row: Vec<Option<f64>> = [.Some(frequency)]
         for i in 0..values.len() {
-            let last = if config.unwrap { previous[i] } else { .None }
+            let last = if config.unwrap { previous[i] } else { Option<f64>.None }
             previous[i] = bode_sample(mut row, values[i].value, last)?
             if config.delay { row.push(values[i].delay) }
         }
@@ -168,7 +169,7 @@ fn frequency_request(c: Circuit, args: Vec<str>) -> FrequencyRequest fails { Inv
         } else if word == "--linear" && !linear { linear = true }
         else if word == "--delay" && !delay { delay = true }
         else if word == "--unwrap" && !unwrap { unwrap = true }
-        else { signals.push(word) }
+        else { signals.push(word.clone()) }
         i += 1
     }
     let selection = select_probes(c, signals, 0)?

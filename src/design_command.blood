@@ -2,7 +2,7 @@ namespace farad
 
 fn design_label(goal: TargetRange) -> str {
     if goal.hz is .Some(hz) { return "${goal.signal.name} at ${engineering(hz, "Hz")}" }
-    goal.signal.name
+    goal.signal.name.clone()
 }
 
 fn assignment_list(columns: Vec<Column>, values: Vec<f64>) -> str {
@@ -46,14 +46,14 @@ fn design_text(report: Shortlist) -> str {
 }
 
 fn design_csv(report: Shortlist) -> str {
-    let table = Table { title: report.title }
-    for name in ["rank", "pass", "score", "nominal_score"] { table.columns.push(Column { name, unit: "" }) }
-    for part in report.stock { table.columns.push(part) }
+    let table = Table { title: report.title.clone() }
+    for name in ["rank", "pass", "score", "nominal_score"] { table.columns.push(Column { name: name.clone(), unit: "" }) }
+    for part in report.stock { table.columns.push(part.clone()) }
     for goal in report.goals {
-        let signal = goal.signal.name
+        let signal = goal.signal.name.clone()
         if goal.hz is .Some(hz) { signal.push(" at ${std.json.encode(hz)} Hz") }
         for kind in ["nominal", "min", "max"] {
-            table.columns.push(Column { name: "$kind $signal", unit: goal.signal.unit })
+            table.columns.push(Column { name: "$kind $signal", unit: goal.signal.unit.clone() })
         }
     }
     for i in 0..report.results.len() {

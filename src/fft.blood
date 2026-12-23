@@ -69,6 +69,7 @@ fn fft(mut values: Vec<Phasor>) fails { Invalid } {
     }
 }
 
+@derive(std.Json)
 struct Bin {
     frequency_hz: f64
     peak: f64
@@ -76,6 +77,7 @@ struct Bin {
     phase_deg: Option<f64> = .None
 }
 
+@derive(std.Json)
 struct Spectrum {
     samples: u64
     rate_hz: f64
@@ -93,7 +95,7 @@ fn spectrum(values: Vec<f64>, interval: f64, window: Window, detrend: bool) -> S
     if !rate.is_finite() || resolution <= 0.0 { fail Invalid { why: "invalid sample interval" } }
     let result = Spectrum { samples: n, rate_hz: rate, resolution_hz: resolution, window: window_name(window) }
     let anchor = if detrend { values[0] } else { 0.0 }
-    let scale = 0.0
+    let scale: f64 = 0.0
     for value in values {
         if !value.is_finite() { fail Invalid { why: "nonfinite FFT sample" } }
         scale = scale.max((value - anchor).abs())
@@ -104,12 +106,12 @@ fn spectrum(values: Vec<f64>, interval: f64, window: Window, detrend: bool) -> S
         for value in values { scale = scale.max(value.abs()) }
     }
     if scale == 0.0 { scale = 1.0 }
-    let center = 0.0
+    let center: f64 = 0.0
     if detrend {
         let sum = Accumulator {}
         for value in values { accumulate(mut sum, (value - anchor) / scale) }
         center = (sum.total + sum.residual) / n.to_f64()
-        let removed = center.mul_add(scale, anchor)
+        let removed = std.f64.fma(center, scale, anchor)
         if !removed.is_finite() { fail Invalid { why: "DC level out of range" } }
         result.removed_dc = .Some(removed)
     }

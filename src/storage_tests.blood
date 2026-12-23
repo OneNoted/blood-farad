@@ -1,13 +1,15 @@
 namespace farad
 
 test "DC opens a capacitor and shorts an inductor while preserving winding current" {
-    let c = read_circuit("examples/resonator.cir")?
-    let point = operating_point(c)?
-    let amps = 1.0 / 10012.0
-    assert near(point.parts[2].amps, amps, 1e-14)
-    assert near(point.parts[2].volts, 0.0, 1e-14) && near(point.parts[3].volts, 10000.0 * amps, 1e-13)
-    assert point.parts[3].amps == 0.0 && point.parts[3].watts == 0.0
-    assert point.max_kcl_amps < 1e-14 && point.balance_watts.abs() < 1e-14
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/resonator.cir")?
+        let point = operating_point(c)?
+        let amps = 1.0 / 10012.0
+        assert near(point.parts[2].amps, amps, 1e-14)
+        assert near(point.parts[2].volts, 0.0, 1e-14) && near(point.parts[3].volts, 10000.0 * amps, 1e-13)
+        assert point.parts[3].amps == 0.0 && point.parts[3].watts == 0.0
+        assert point.max_kcl_amps < 1e-14 && point.balance_watts.abs() < 1e-14
+    }
 }
 
 test "storage coefficients retain opposite capacitor currents and negative flux in the voltage equation" {
@@ -19,10 +21,12 @@ test "storage coefficients retain opposite capacitor currents and negative flux 
 }
 
 test "reject nonphysical storage elements and identify singular DC returns" {
-    for deck in ["C1 a 0 0", "L1 a 0 -3m", "L1 a 0 2uF", "C1 a 0 1u extra"] {
-        assert netlist_error(deck) != ""
+    provide { std.sys.Host } {
+        for deck in ["C1 a 0 0", "L1 a 0 -3m", "L1 a 0 2uF", "C1 a 0 1u extra"] {
+            assert netlist_error(deck) != ""
+        }
+        assert op_error("C1 out 0 1u").contains("no DC path")
+        assert op_error("V1 a 0 1\nL1 a 0 1m").contains("ideal voltage loop")
+        assert (try sweep_command(["dc", "examples/resonator.cir", "c1", "1n", "1u", "3", "v(out)"])) is .Err
     }
-    assert op_error("C1 out 0 1u").contains("no DC path")
-    assert op_error("V1 a 0 1\nL1 a 0 1m").contains("ideal voltage loop")
-    assert (try sweep_command(["dc", "examples/resonator.cir", "c1", "1n", "1u", "3", "v(out)"])) is .Err
 }

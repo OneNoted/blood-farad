@@ -24,18 +24,20 @@ fn check_adjoint(c: Circuit, output: Port, hz: f64) fails { Invalid } {
 
 test "adjoint output weights equal direct drives for both dependent and independent sources" {
     let c = parse_circuit("Vin in 0 AC 0.4 30\nIb in a 0 AC 3m -75\nRin in a 1k\nC1 a 0 1u\nVs a b 0\nRb b 0 10k\nFmirror o 0 Vs 3\nGos o 0 a in 2m\nRo o 0 4k\nEbuf out o a 0 2\nL1 out load 10m\nRload load 0 100")?
-    for hz in [1.0, 159.0, 20000.0] { check_adjoint(c, lookup_port(c, "load", "a")?, hz)? }
+    for hz in [1.0f64, 159.0, 20000.0] { check_adjoint(c, lookup_port(c, "load", "a")?, hz)? }
 }
 
 test "the adjoint linearizes a biased transistor once for all ports" {
-    let c = read_circuit("examples/preamp.cir")?
-    for hz in [3.0, 2500.0] { check_adjoint(c, lookup_port(c, "out", "0")?, hz)? }
-    let follower = read_circuit("examples/follower.cir")?
-    let out = lookup_port(follower, "out", "0")?
-    let point = adjoint(follower, out)?
-    let response = harmonic(point.model, 200.0)?
-    assert near(transimpedance(response, out)?.re, looking_in(linearize(follower)?.factorization, out)?, 1e-10)
-    assert (try input_gain(follower, response, follower.parts[lookup_part(follower, "Re")?])) is .Err
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/preamp.cir")?
+        for hz in [3.0f64, 2500.0] { check_adjoint(c, lookup_port(c, "out", "0")?, hz)? }
+        let follower = read_circuit("examples/follower.cir")?
+        let out = lookup_port(follower, "out", "0")?
+        let point = adjoint(follower, out)?
+        let response = harmonic(point.model, 200.0)?
+        assert near(transimpedance(response, out)?.re, looking_in(linearize(follower)?.factorization, out)?, 1e-10)
+        assert (try input_gain(follower, response, follower.parts[lookup_part(follower, "Re")?])) is .Err
+    }
 }
 
 test "a test port requires no drive and keeps the sign of capacitive reactance" {

@@ -1,18 +1,20 @@
 namespace farad
 
 test "a filter design overlays both the winning circuit and its limiting corner" {
-    let plan = parse_session("title Bench\nstudy pick Parts\ncircuit lowpass.cir\ndesign lowpass.design\nac 500 2k 3 v(out) --ref v(in)")?
-    let lab = compile_scope(plan, "examples/")?
-    let item = lab.studies[0]
-    let design = item.design ?? fail Invalid { why: "missing design report" }
-    let result = design.report.results[0]
-    assert item.runs.len() == 3 && design.selected_run == 1
-    assert item.runs[0].changes.len() == 0 && item.runs[1].changes.len() == 2 && item.runs[2].changes.len() == 2
-    assert result.passed && design.report.passed == 4 && design.report.combinations == 35
-    assert result.limiting.goal == 1 && result.limiting.corner != 0
-    assert near(item.runs[1].channels[0].values[1] ?? 0.0, result.nominal[1], 1e-14)
-    assert near(item.runs[2].channels[0].values[1] ?? 0.0, result.limiting.reading, 1e-14)
-    assert scope_summary(lab).contains("4 of 35 combinations pass")
+    provide { std.sys.Host } {
+        let plan = parse_session("title Bench\nstudy pick Parts\ncircuit lowpass.cir\ndesign lowpass.design\nac 500 2k 3 v(out) --ref v(in)")?
+        let lab = compile_scope(plan, "examples/")?
+        let item = lab.studies[0]
+        let design = item.design ?? fail Invalid { why: "missing design report" }
+        let result = design.report.results[0]
+        assert item.runs.len() == 3 && design.selected_run == 1
+        assert item.runs[0].changes.len() == 0 && item.runs[1].changes.len() == 2 && item.runs[2].changes.len() == 2
+        assert result.passed && design.report.passed == 4 && design.report.combinations == 35
+        assert result.limiting.goal == 1 && result.limiting.corner != 0
+        assert near(item.runs[1].channels[0].values[1] ?? 0.0, result.nominal[1], 1e-14)
+        assert near(item.runs[2].channels[0].values[1] ?? 0.0, result.limiting.reading, 1e-14)
+        assert scope_summary(lab).contains("4 of 35 combinations pass")
+    }
 }
 
 test "a closest miss remains labeled and an exact choice needs no duplicate run" {
@@ -26,29 +28,33 @@ test "a closest miss remains labeled and an exact choice needs no duplicate run"
 }
 
 test "the limiting case preserves a fixed stock choice and applies all correlated changes" {
-    let c = read_circuit("examples/bias.cir")?
-    let brief = parse_design(c, "stock Rupper 0% list 12k\nstock Rlower 1% list 15k\nvary Vrail 2% same\nvary Rinput 5% -same\ndc v(tap) 1.5 2")?
-    let report = design_search(c, brief, 1)?
-    let variant = design_variant(report, true)
-    assert variant.changes.len() == 4
-    let chosen = case_circuit(c, ["dc", "bias.cir", "other"], variant)?
-    assert parameter(chosen, "Rupper")?.nominal == 12000.0
-    assert near(evaluate(chosen, brief.goals[0].observation)?, report.results[0].limiting.reading, 1e-14)
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/bias.cir")?
+        let brief = parse_design(c, "stock Rupper 0% list 12k\nstock Rlower 1% list 15k\nvary Vrail 2% same\nvary Rinput 5% -same\ndc v(tap) 1.5 2")?
+        let report = design_search(c, brief, 1)?
+        let variant = design_variant(report, true)
+        assert variant.changes.len() == 4
+        let chosen = case_circuit(c, ["dc", "bias.cir", "other"], variant)?
+        assert parameter(chosen, "Rupper")?.nominal == 12000.0
+        assert near(evaluate(chosen, brief.goals[0].observation)?, report.results[0].limiting.reading, 1e-14)
+    }
 }
 
 test "design paths, automatic labels and comparison counts must stay unambiguous" {
-    let base = "title Lab\nstudy pick Test\ncircuit lowpass.cir\nac 100 1k 4 v(out)\n"
-    for extra in ["design ../a.design", "design bad.csv", "design one.design\ndesign two.design"] {
-        assert (try parse_session("$base$extra")) is .Err
+    provide { std.sys.Host } {
+        let base = "title Lab\nstudy pick Test\ncircuit lowpass.cir\nac 100 1k 4 v(out)\n"
+        for extra in ["design ../a.design", "design bad.csv", "design one.design\ndesign two.design"] {
+            assert (try parse_session("$base$extra")) is .Err
+        }
+        let request = "${base}design lowpass.design\n"
+        for extra in ["base Best choice", "compare Limiting corner | R1=2k",
+                      "compare a | R1=1k\ncompare b | R1=2k\ncompare c | R1=3k"] {
+            let plan = parse_session("$request$extra")?
+            let why = try { compile_scope(plan, "examples/")?; "" } catch { Invalid { why } => why }
+            assert why.contains("lowpass.design") && (why.contains("repeated design label") || why.contains("exceed"))
+        }
+        let missing = parse_session("${base}design not-here.design")?
+        let text = try { compile_scope(missing, "examples/")?; "" } catch { Invalid { why } => why }
+        assert text.contains("study 'pick'") && text.contains("not-here.design")
     }
-    let request = "${base}design lowpass.design\n"
-    for extra in ["base Best choice", "compare Limiting corner | R1=2k",
-                  "compare a | R1=1k\ncompare b | R1=2k\ncompare c | R1=3k"] {
-        let plan = parse_session("$request$extra")?
-        let why = try { compile_scope(plan, "examples/")?; "" } catch { Invalid { why } => why }
-        assert why.contains("lowpass.design") && (why.contains("repeated design label") || why.contains("exceed"))
-    }
-    let missing = parse_session("${base}design not-here.design")?
-    let text = try { compile_scope(missing, "examples/")?; "" } catch { Invalid { why } => why }
-    assert text.contains("study 'pick'") && text.contains("not-here.design")
 }

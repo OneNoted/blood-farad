@@ -12,7 +12,7 @@ fn add_model(mut c: Circuit, line: str) fails { Invalid } {
 
 fn resolve_models(mut c: Circuit) fails { Invalid } {
     for index in 0..c.parts.len() {
-        let part = c.parts[index]
+        let part = c.parts[index].clone()
         if part.model_name == "" { continue }
         let family = if part.kind == .Diode { "diode" } else { "bipolar" }
         let prefix = "line ${part.line} (${part.name})"
@@ -44,14 +44,14 @@ fn equation_error(base: System, x: Vec<f64>) -> Vec<f64> {
     let rhs = base.rhs.clone()
     for i in 0..n {
         let total = rhs[i]
-        let remainder = 0.0
+        let remainder: f64 = 0.0
         for j in 0..n {
             let a = -base.g.a[i * n + j]
             if a == 0.0 { continue }
             let product = a * x[j]
             let sum = total + product
             let tail = if total.abs() >= product.abs() { (total - sum) + product } else { (product - sum) + total }
-            remainder += tail + a.mul_add(x[j], -product)
+            remainder += tail + std.f64.fma(a, x[j], -product)
             total = sum
         }
         rhs[i] = total + remainder
@@ -68,7 +68,7 @@ fn correction_system(c: Circuit, base: System, x: Vec<f64>, bias: Vec<f64>) -> S
         }
         path_conductance(mut tangent.g, path, line.slope)
         let offset = difference(x, path.gate) - bias[i]
-        path_injection(mut tangent.rhs, path, line.slope.mul_add(offset, line.amps))
+        path_injection(mut tangent.rhs, path, std.f64.fma(line.slope, offset, line.amps))
     }
     tangent
 }
@@ -84,9 +84,9 @@ fn junction_settled(model: Junction, guess: f64, next: f64) -> bool fails { Inva
 fn device_residual(c: Circuit, base: System, f: Factor, x: Vec<f64>) -> f64 fails { Invalid } {
     let mismatch = equation_error(base, x)
     for i in 0..c.devices.len() { path_injection(mut mismatch, c.devices[i], path_amps(c, i, x)) }
-    let peak = 0.0
+    let peak: f64 = 0.0
     for i in 0..x.len() { peak = peak.max(x[i].abs() * f.columns[i]) }
-    let worst = 0.0
+    let worst: f64 = 0.0
     for i in 0..mismatch.len() {
         let delta = mismatch[i].abs() / f.rows[i]
         let scale = peak.max(base.rhs[i].abs() / f.rows[i])
@@ -101,7 +101,7 @@ fn newton(c: Circuit, base: System, initial: Vec<f64>) -> Solution fails { Inval
     let bias = junction_voltages(c, initial)
     let labels = variable_names(c)
     let stalled = c.parts[c.devices[0].owner].name
-    let change = 0.0
+    let change: f64 = 0.0
     for step in 1..(NEWTON_LIMIT + 1) {
         let linear = correction_system(c, base, x, bias)?
         let f = try { factor(linear.g, labels)? } catch {

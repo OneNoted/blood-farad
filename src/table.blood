@@ -3,8 +3,10 @@ namespace farad
 @derive(Copy, Eq)
 enum Format { Text, Json, Csv }
 
+@derive(std.Json, Eq)
 struct Column { name: str, unit: str }
 
+@derive(std.Json)
 struct Table {
     title: str
     columns: Vec<Column> = []
@@ -12,7 +14,7 @@ struct Table {
 }
 
 fn column_label(col: Column) -> str {
-    if col.unit == "" { return col.name }
+    if col.unit == "" { return col.name.clone() }
     "${col.name} [${col.unit}]"
 }
 

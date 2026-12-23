@@ -1,58 +1,66 @@
 namespace farad
 
 test "a quiet RC input attenuates source voltage and thermal noise by the same factor" {
-    let c = read_circuit("examples/lowpass.cir")?
-    let model = noise_model(c, lookup_port(c, "out", "0")?, .Some(c.parts[lookup_part(c, "vsig")?]))?
-    assert model.sources.len() == 1 && model.sources[0].name == "r1"
-    let thermal = (4.0 * 1.380649e-23 * 300.15 * 1000.0).sqrt()
-    for hz in [10.0, 1000.0, 250000.0] {
-        let point = noise_sample(model, hz)?
-        let filter = 1.0 / (TAU * hz * 1e-4).hypot(1.0)
-        assert near(point.output / thermal, filter, 1e-12)
-        assert near((point.input ?? 0.0) / thermal, 1.0, 1e-12)
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/lowpass.cir")?
+        let model = noise_model(c, lookup_port(c, "out", "0")?, .Some(c.parts[lookup_part(c, "vsig")?].clone()))?
+        assert model.sources.len() == 1 && model.sources[0].name == "r1"
+        let thermal = (4.0f64 * 1.380649e-23 * 300.15 * 1000.0).sqrt()
+        for hz in [10.0f64, 1000.0, 250000.0] {
+            let point = noise_sample(model, hz)?
+            let filter = 1.0 / (TAU * hz * 1e-4).hypot(1.0)
+            assert near(point.output / thermal, filter, 1e-12)
+            assert near((point.input ?? 0.0) / thermal, 1.0, 1e-12)
+        }
     }
 }
 
 test "passive port noise follows the real part of impedance across resonances" {
-    let c = read_circuit("examples/bypass.cir")?
-    let output = lookup_port(c, "load", "0")?
-    let model = noise_model(c, output, .None)?
-    assert model.sources.len() == 4
-    for hz in [1.0, 20000.0, 1000000.0, 8000000.0, 100000000.0] {
-        let sample = noise_sample(model, hz)?
-        let z = transimpedance(harmonic(model.network, hz)?, output)?
-        let expected = (4.0 * 1.380649e-23 * 300.15 * z.re).sqrt()
-        assert near(sample.output / expected, 1.0, 1e-11) && sample.input is .None
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/bypass.cir")?
+        let output = lookup_port(c, "load", "0")?
+        let model = noise_model(c, output, .None)?
+        assert model.sources.len() == 4
+        for hz in [1.0f64, 20000.0, 1000000.0, 8000000.0, 100000000.0] {
+            let sample = noise_sample(model, hz)?
+            let z = transimpedance(harmonic(model.network, hz)?, output)?
+            let expected = (4.0f64 * 1.380649e-23 * 300.15 * z.re).sqrt()
+            assert near(sample.output / expected, 1.0, 1e-11) && sample.input is .None
+        }
     }
 }
 
 test "biased diode shot current passes through the parallel dynamic conductance" {
-    let c = read_circuit("examples/indicator.cir")?
-    let bias = dc_solution(c)?.x
-    let current = dc_amps(c, c.parts[lookup_part(c, "dlight")?], bias)
-    let model = noise_model(c, lookup_port(c, "led", "0")?, .None)?
-    let sample = noise_sample(model, 1e3)?
-    let rd = 1.8 * THERMAL_VOLTAGE / (current + 2e-20)
-    let predicted = (2.0 * ELECTRON_CHARGE * current).sqrt() / (1.0 / rd + 1.0 / 330.0)
-    assert near(sample.contributions[1] / predicted, 1.0, 1e-11)
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/indicator.cir")?
+        let bias = dc_solution(c)?.x
+        let current = dc_amps(c, c.parts[lookup_part(c, "dlight")?], bias)
+        let model = noise_model(c, lookup_port(c, "led", "0")?, .None)?
+        let sample = noise_sample(model, 1e3)?
+        let rd = 1.8 * THERMAL_VOLTAGE / (current + 2e-20)
+        let predicted = (2.0 * ELECTRON_CHARGE * current).sqrt() / (1.0 / rd + 1.0 / 330.0)
+        assert near(sample.contributions[1] / predicted, 1.0, 1e-11)
+    }
 }
 
 test "transistor collector and base use separate terminals and source densities" {
-    let c = read_circuit("examples/follower.cir")?
-    let model = noise_model(c, lookup_port(c, "out", "0")?, .None)?
-    assert model.sources.len() == 3 && model.sources[0].mechanism == "collector" && model.sources[1].mechanism == "base"
-    assert model.sources[0].port != model.sources[1].port
-    let ratio = model.sources[0].amps_per_root_hz / model.sources[1].amps_per_root_hz
-    assert near(ratio * ratio, 120.0, 1e-6)
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/follower.cir")?
+        let model = noise_model(c, lookup_port(c, "out", "0")?, .None)?
+        assert model.sources.len() == 3 && model.sources[0].mechanism == "collector" && model.sources[1].mechanism == "base"
+        assert model.sources[0].port != model.sources[1].port
+        let ratio = model.sources[0].amps_per_root_hz / model.sources[1].amps_per_root_hz
+        assert near(ratio * ratio, 120.0, 1e-6)
+    }
 }
 
 test "current input and disconnected drive have distinct referral semantics" {
     let c = parse_circuit("Is in 0 0\nRin in 0 2k\nVother b 0 1\nRb b 0 3k")?
     let port = lookup_port(c, "in", "0")?
-    let model = noise_model(c, port, .Some(c.parts[0]))?
+    let model = noise_model(c, port, .Some(c.parts[0].clone()))?
     let sample = noise_sample(model, 100.0)?
     assert near(sample.input ?? 0.0, model.sources[0].amps_per_root_hz, 1e-24)
-    let null = noise_sample(noise_model(c, port, .Some(c.parts[2]))?, 100.0)?
+    let null = noise_sample(noise_model(c, port, .Some(c.parts[2].clone()))?, 100.0)?
     assert (null.gain ?? 1.0) == 0.0 && null.input is .None && null.output > 0.0
-    assert (try noise_model(c, port, .Some(c.parts[1]))) is .Err
+    assert (try noise_model(c, port, .Some(c.parts[1].clone()))) is .Err
 }

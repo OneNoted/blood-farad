@@ -1,5 +1,6 @@
 namespace farad
 
+@derive(std.Json)
 struct TargetRange {
     signal: Column
     hz: Option<f64>
@@ -7,6 +8,7 @@ struct TargetRange {
     high: f64
 }
 
+@derive(std.Json)
 struct Shortlist {
     title: str
     combinations: u64
@@ -26,29 +28,29 @@ fn better_choice(a: Candidate, b: Candidate) -> bool {
 }
 
 fn shortlist_insert(mut best: Vec<Candidate>, item: Candidate, limit: u64) {
-    if best.len() < limit { best.push(item) }
+    if best.len() < limit { best.push(item.clone()) }
     else if !better_choice(item, best[best.len() - 1]) { return }
     let i = best.len() - 1
     while i > 0 && better_choice(item, best[i - 1]) {
-        best[i] = best[i - 1]
+        best[i] = best[i - 1].clone()
         i -= 1
     }
-    best[i] = move item
+    best[i] = item.clone()
 }
 
 fn design_search(c: Circuit, brief: DesignBrief, limit: u64) -> Shortlist fails { Invalid } {
     if limit < 1 || limit > 100 { fail Invalid { why: "choose a shortlist length from 1 through 100" } }
-    let report = Shortlist { title: c.title, combinations: brief.combinations, corners_per_combination: brief.corners }
+    let report = Shortlist { title: c.title.clone(), combinations: brief.combinations, corners_per_combination: brief.corners }
     for bin in brief.stock {
-        report.stock.push(bin.target.column)
+        report.stock.push(bin.target.column.clone())
         report.fractions.push(bin.fraction)
     }
     for item in design_variations(brief, design_values(brief, 0)).items {
-        report.varied.push(item.target.column)
+        report.varied.push(item.target.column.clone())
     }
     for goal in brief.goals {
-        let obs = goal.observation
-        report.goals.push(TargetRange { signal: obs.column, hz: obs.at.frequency, low: goal.low, high: goal.high })
+        let obs = goal.observation.clone()
+        report.goals.push(TargetRange { signal: obs.column.clone(), hz: obs.at.frequency, low: goal.low, high: goal.high })
     }
     for k in 0..brief.combinations {
         let item = evaluate_design(c, brief, k)?

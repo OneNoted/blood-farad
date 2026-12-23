@@ -19,10 +19,10 @@ fn junction_change(c: Circuit, small: Linearization, part: Part, item: Spread) -
     }
     let sign = if c.devices[k].transport == part.port { 1.0 } else { -1.0 }
     let reverse = path_amps(c, k + 1, small.bias)
-    let df = 0.0
-    let dr = 0.0
-    let base = 0.0
-    let collector = 0.0
+    let df: f64 = 0.0
+    let dr: f64 = 0.0
+    let base: f64 = 0.0
+    let collector: f64 = 0.0
     match field {
         .Saturation => { df = forward; dr = reverse },
         .ForwardFactor => { df = -path_amps(small.circuit, k, small.bias) },

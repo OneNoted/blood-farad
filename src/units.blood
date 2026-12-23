@@ -4,14 +4,14 @@ struct Invalid { why: str }
 
 fn suffix_factor(raw: str, unit: str) -> f64 fails { Invalid } {
     if raw == "" || raw == unit { return 1.0 }
-    let tail = raw.to_lowercase()
+    let tail = std.text.lower(raw)
     let names = ["meg", "t", "g", "k", "m", "u", "µ", "μ", "n", "p", "f", ""]
     let scales: Vec<f64> = [1e6, 1e12, 1e9, 1e3, 1e-3, 1e-6, 1e-6, 1e-6, 1e-9, 1e-12, 1e-15, 1.0]
     for i in 0..names.len() {
         let prefix = names[i]
         if !tail.starts_with(prefix) { continue }
         let rest = tail[prefix.len()..tail.len()]
-        if rest == "" || rest == unit.to_lowercase() { return scales[i] }
+        if rest == "" || rest == std.text.lower(unit) { return scales[i] }
         if unit == "ohm" && (rest == "ohms" || rest == "ω") { return scales[i] }
     }
     fail Invalid { why: "unexpected suffix '$raw' for $unit" }

@@ -13,6 +13,7 @@ struct TimeRequest {
     tolerance: f64 = 0.0001
 }
 
+@derive(std.Json)
 struct TimeStats {
     accepted: u64 = 0
     rejected: u64 = 0
@@ -25,6 +26,7 @@ struct TimeStats {
     smallest_step_s: f64 = 0.0
 }
 
+@derive(std.Json)
 struct Transient {
     title: str
     columns: Vec<Column>
@@ -102,7 +104,7 @@ fn transient(c: Circuit, request: TimeRequest, probes: Vec<Probe>) -> Transient 
     let model = time_model(c)
     let bound = time_ceiling(model, request)?
     let columns = signal_table(c, probes, .Some(Column { name: "time", unit: "s" })).columns
-    let output = Transient { title: c.title, columns }
+    let output = Transient { title: c.title.clone(), columns }
     let cache = StepCache {}
     let state = initial_state(model)?
     let cut = next_break(model, 0.0, request.stop)
@@ -161,5 +163,5 @@ fn transient(c: Circuit, request: TimeRequest, probes: Vec<Probe>) -> Transient 
 
 fn transient_text(result: Transient, format: Format) -> str {
     if format == .Json { return std.json.encode(result) }
-    render_table(Table { title: result.title, columns: result.columns, rows: result.rows }, format)
+    render_table(Table { title: result.title.clone(), columns: result.columns.clone(), rows: result.rows.clone() }, format)
 }

@@ -2,13 +2,13 @@ namespace farad
 
 fn log_ratio(a: f64, b: f64) -> f64 {
     let relative = (b - a) / a
-    if relative.abs() < 0.5 { return relative.ln_1p() }
+    if relative.abs() < 0.5 { return relative.log1p() }
     b.ln() - a.ln()
 }
 
 fn segment_noise(low: f64, high: f64, left: f64, right: f64) -> f64 {
     if left == right { return left * (high - low).sqrt() }
-    if left == 0.0 || right == 0.0 { return left.max(right) * (high - low).sqrt() / 2.0.sqrt() }
+    if left == 0.0 || right == 0.0 { return left.max(right) * (high - low).sqrt() / 2.0f64.sqrt() }
     let width = log_ratio(low, high)
     let change = width + 2.0 * log_ratio(left, right)
     let factor = if change == 0.0 { 1.0 } else { -(-change.abs()).expm1() / change.abs() }
@@ -17,6 +17,7 @@ fn segment_noise(low: f64, high: f64, left: f64, right: f64) -> f64 {
     left * (low.sqrt() * scale)
 }
 
+@derive(std.Json)
 struct NoiseShare {
     name: str
     mechanism: str
@@ -25,6 +26,7 @@ struct NoiseShare {
     variance_share: f64
 }
 
+@derive(std.Json)
 struct NoiseReport {
     output: Column
     input: Option<Column> = .None
@@ -36,17 +38,17 @@ struct NoiseReport {
 
 fn start_noise(model: NoiseModel, output: Column) -> NoiseReport {
     let curve = Bode {
-        title: model.network.circuit.title,
+        title: model.network.circuit.title.clone(),
         columns: [
             Column { name: "frequency", unit: "Hz" },
             Column { name: "output_density", unit: "V/√Hz" },
             Column { name: "output_rms", unit: "V" },
         ],
     }
-    let result = NoiseReport { output, spectrum: curve }
+    let result = NoiseReport { output: output.clone(), spectrum: curve }
     if model.input is .Some(drive) {
         let unit = component_unit(drive.kind)
-        result.input = .Some(Column { name: drive.name, unit })
+        result.input = .Some(Column { name: drive.name.clone(), unit: unit.clone() })
         result.input_rms = .Some(0.0)
         let gain_unit = if drive.kind == .Voltage { "" } else { "ohm" }
         result.spectrum.columns.push(Column { name: "gain", unit: gain_unit })
@@ -64,7 +66,7 @@ fn accumulate_noise(mut rms: Vec<f64>, mut report: NoiseReport, old: NoiseSample
     let first = old.gain ?? 0.0
     let last = point.gain ?? 0.0
     if first == 0.0 || last == 0.0 { report.input_rms = .None }
-    let total = 0.0
+    let total: f64 = 0.0
     for i in 0..rms.len() {
         let left = old.contributions[i]
         let right = point.contributions[i]
@@ -84,13 +86,13 @@ fn rank_noise(mut report: NoiseReport, sources: Vec<NoiseSource>, rms: Vec<f64>)
         let part = sources[k]
         let ratio = if report.output_rms == 0.0 { 0.0 } else { rms[k] / report.output_rms }
         let item = NoiseShare {
-            name: part.name, mechanism: part.mechanism, amps_per_root_hz: part.amps_per_root_hz,
+            name: part.name.clone(), mechanism: part.mechanism.clone(), amps_per_root_hz: part.amps_per_root_hz,
             output_rms: rms[k], variance_share: ratio * ratio,
         }
         let i = report.sources.len()
-        report.sources.push(item)
+        report.sources.push(item.clone())
         while i > 0 && report.sources[i - 1].output_rms < item.output_rms {
-            report.sources[i] = report.sources[i - 1]
+            report.sources[i] = report.sources[i - 1].clone()
             i -= 1
         }
         report.sources[i] = move item

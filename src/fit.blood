@@ -23,7 +23,7 @@ fn evaluate_fit(problem: FitProblem, positions: Vec<f64>) -> FitState fails { In
     let predictions = predict_curve(c, problem.data)?
     let errors = residuals(problem.data, predictions, true)?
     let norm = vector_norm(errors)?
-    FitState { positions, predictions, errors, norm }
+    FitState { positions: positions.clone(), predictions, errors, norm }
 }
 
 fn fit_stationary(state: FitState, step: FitStep) -> bool {
@@ -39,7 +39,7 @@ fn calibrate(problem: FitProblem) -> FitSolution fails { Invalid } {
     let positions: Vec<f64> = []
     for item in problem.controls {
         positions.push(item.start)
-        names.push(item.target.column.name)
+        names.push(item.target.column.name.clone())
     }
     let current = evaluate_fit(problem, positions)?
     let starting = error_stats(problem.data, current.predictions)?
@@ -80,6 +80,7 @@ fn calibrate(problem: FitProblem) -> FitSolution fails { Invalid } {
     fail Invalid { why: "fit still changing after $FIT_ITERATIONS steps, choose a closer starting point" }
 }
 
+@derive(std.Json)
 struct Estimate {
     parameter: Column
     nominal: f64
@@ -90,6 +91,7 @@ struct Estimate {
     standard_error: Option<f64> = .None
 }
 
+@derive(std.Json)
 struct FitReport {
     estimates: Vec<Estimate> = []
     weighted: bool
@@ -106,7 +108,7 @@ fn fit_report(problem: FitProblem, solution: FitSolution) -> FitReport fails { I
     let g = solution.geometry
     let report = FitReport {
         weighted: data.weighted, iterations: solution.iterations, evaluations: solution.evaluations,
-        initial: solution.starting, final: bench_report(problem.circuit, data, state.predictions)?,
+        initial: solution.starting.clone(), final: bench_report(problem.circuit, data, state.predictions)?,
     }
     let bounded = false
     for k in 0..problem.controls.len() {

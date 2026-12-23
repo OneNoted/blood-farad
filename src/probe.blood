@@ -25,19 +25,19 @@ fn lookup_part(c: Circuit, raw: str) -> u64 fails { Invalid } {
 }
 
 fn probe(c: Circuit, expression: str) -> Probe fails { Invalid } {
-    let text = expression.to_lowercase()
+    let text = std.text.lower(expression)
     let syntax = "invalid probe '$expression', use v(node), v(p,n), i(part), p(part), ic(q), ib(q) or ie(q)"
     let fields = text.split("(")
     if fields.len() != 2 || !text.ends_with(")") || fields[1].len() < 2 { fail Invalid { why: syntax } }
     let function = fields[0]
-    let target = fields[1][0..fields[1].len() - 1]
+    let target = fields[1][0..fields[1].len() - 1].clone()
     if function == "v" {
         let terms = target.split(",")
         if terms.len() > 2 || terms.len() == 0 { fail Invalid { why: syntax } }
         let port = if terms.len() == 1 { Port { p: lookup_node(c, terms[0])?, n: 0 } }
                    else { lookup_port(c, terms[0], terms[1])? }
         let name = if port.n == 0 { "v(${c.nodes[port.p]})" } else { "v(${c.nodes[port.p]},${c.nodes[port.n]})" }
-        return Probe { kind: .Volts, column: Column { name, unit: "V" }, port }
+        return Probe { kind: .Volts, column: Column { name: name.clone(), unit: "V" }, port }
     }
     let specific = function == "ic" || function == "ib" || function == "ie"
     if !specific && function != "i" && function != "p" { fail Invalid { why: syntax } }
@@ -76,9 +76,9 @@ fn select_probes(c: Circuit, args: Vec<str>, start: u64) -> Selection fails { In
 }
 
 fn signal_table(c: Circuit, probes: Vec<Probe>, axis: Option<Column>) -> Table {
-    let table = Table { title: c.title }
-    if axis is .Some(col) { table.columns.push(col) }
-    for item in probes { table.columns.push(item.column) }
+    let table = Table { title: c.title.clone() }
+    if axis is .Some(col) { table.columns.push(col.clone()) }
+    for item in probes { table.columns.push(item.column.clone()) }
     table
 }
 

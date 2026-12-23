@@ -18,15 +18,15 @@ fn transpose(mut matrix: Matrix) {
 }
 
 fn adjoint(c: Circuit, output: Port) -> Adjoint fails { Invalid } {
-    let linear = c
+    let linear = c.clone()
     let bias: Vec<f64> = []
     if c.devices.len() != 0 {
         bias = dc_solution(c)?.x
         linear = small_signal(c, bias)?
     }
-    let test: Vec<f64> = Vec.filled(2 * variable_count(c), 0.0)
-    current(mut test, output, -1.0)
-    let model = frequency_system(linear, test)
+    let trial: Vec<f64> = Vec.filled(2 * variable_count(c), 0.0)
+    current(mut trial, output, -1.0)
+    let model = frequency_system(linear, trial)
     transpose(mut model.g)
     transpose(mut model.storage)
     Adjoint { model, bias }

@@ -18,7 +18,7 @@ struct NoiseModel {
 fn shot_source(name: str, mechanism: str, port: Port, amps: f64) -> NoiseSource fails { Invalid } {
     if !amps.is_finite() { fail Invalid { why: "invalid bias current for '$name'" } }
     let density = (2.0 * ELECTRON_CHARGE).sqrt() * amps.abs().sqrt()
-    NoiseSource { name, mechanism, port, amps_per_root_hz: density }
+    NoiseSource { name: name.clone(), mechanism: mechanism.clone(), port, amps_per_root_hz: density }
 }
 
 fn noise_model(c: Circuit, output: Port, input: Option<Part>) -> NoiseModel fails { Invalid } {
@@ -28,18 +28,19 @@ fn noise_model(c: Circuit, output: Port, input: Option<Part>) -> NoiseModel fail
         }
     }
     let plan = adjoint(c, output)?
-    let result = NoiseModel { network: plan.model, input }
+    let bias = plan.bias.clone()
+    let result = NoiseModel { network: plan.model, input: input.clone() }
     let thermal = (4.0 * ELECTRON_CHARGE * THERMAL_VOLTAGE).sqrt()
     for part in c.parts {
         if part.kind == .Resistor {
             result.sources.push(NoiseSource {
-                name: part.name, mechanism: "thermal", port: part.port, amps_per_root_hz: thermal / part.value.sqrt(),
+                name: part.name.clone(), mechanism: "thermal", port: part.port, amps_per_root_hz: thermal / part.value.sqrt(),
             })
         } else if part.kind == .Diode {
-            let amps = dc_amps(c, part, plan.bias)
+            let amps = dc_amps(c, part, bias)
             result.sources.push(shot_source(part.name, "junction", part.port, amps)?)
         } else if part.kind == .Transistor {
-            let t = terminal_currents(c, part, plan.bias)
+            let t = terminal_currents(c, part, bias)
             let base = Port { p: part.base, n: part.port.n }
             result.sources.push(shot_source(part.name, "collector", part.port, t.collector)?)
             result.sources.push(shot_source(part.name, "base", base, t.base)?)

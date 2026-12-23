@@ -26,7 +26,7 @@ fn ac_fit_columns(c: Circuit, data: Measurements, directions: Tolerances) -> Vec
     for hz in data.x {
         let point = ac_state(base, hz)?
         let obs = Observation {
-            signal: data.signal, column: data.column, at: Conditions { frequency: .Some(hz), reference: data.reference },
+            signal: data.signal.clone(), column: data.column.clone(), at: Conditions { frequency: .Some(hz), reference: data.reference.clone() },
         }
         for k in 0..columns.len() {
             let delta = ac_response_change(point, shifts[k])?

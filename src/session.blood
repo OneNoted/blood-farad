@@ -34,7 +34,7 @@ fn after_word(line: str, head: str) -> str { line[head.len()..line.len()].trim()
 
 fn caption(raw: str, limit: u64, label: str) -> str fails { Invalid } {
     if raw == "" || raw.len() > limit { fail Invalid { why: "expected $label of 1 to $limit bytes" } }
-    raw
+    raw.clone()
 }
 
 fn comparison(text: str) -> Comparison fails { Invalid } {
@@ -48,23 +48,23 @@ fn comparison(text: str) -> Comparison fails { Invalid } {
         if pair.len() != 2 || pair[0] == "" || pair[1] == "" {
             fail Invalid { why: "expected PART=VALUE, got '$raw'" }
         }
-        let key = pair[0].to_lowercase()
+        let key = std.text.lower(pair[0])
         for older in item.changes {
             if key == older.key { fail Invalid { why: "duplicate change '$key'" } }
         }
         if item.changes.len() == 8 { fail Invalid { why: "at most eight changes per comparison" } }
-        item.changes.push(Setting { key, raw: pair[1] })
+        item.changes.push(Setting { key, raw: pair[1].clone() })
     }
     item
 }
 
 fn session_path(text: str, extension: str) -> str fails { Invalid } {
     let why = "expected a relative $extension path below the session directory"
-    if !text.to_lowercase().ends_with(extension) || text.contains("\\") || text.contains(":") { fail Invalid { why } }
+    if !std.text.lower(text).ends_with(extension) || text.contains("\\") || text.contains(":") { fail Invalid { why } }
     for part in text.split("/") {
         if part == "" || part == "." || part == ".." { fail Invalid { why } }
     }
-    text
+    text.clone()
 }
 
 fn add_experiment(mut result: SessionPlan, body: str, number: u64) fails { Invalid } {
@@ -108,7 +108,7 @@ fn add_study_line(mut entry: Experiment, head: str, body: str, line: str) fails 
               head == "noise" || head == "impedance" {
         if entry.analysis != "" { fail Invalid { why: "choose one analysis per study" } }
         if body == "" { fail Invalid { why: "missing arguments for $head" } }
-        entry.analysis = line
+        entry.analysis = line.clone()
     } else { fail Invalid { why: "unexpected or repeated study field '$head'" } }
 }
 
@@ -141,18 +141,18 @@ fn parse_session(text: str) -> SessionPlan fails { Invalid } {
     }
     if result.experiments.len() == 0 { fail Invalid { why: "session needs at least one study" } }
     for i in 0..result.experiments.len() {
-        let item = result.experiments[i]
+        let item = result.experiments[i].clone()
         let label = "line ${item.line}, study '${item.key}'"
         if item.circuit == "" { fail Invalid { why: "$label: missing circuit" } }
         if item.analysis == "" { fail Invalid { why: "$label: missing analysis" } }
-        let base = if item.base == "" { "Nominal" } else { item.base }
+        let base = if item.base == "" { "Nominal" } else { item.base.clone() }
         let reserved = ""
         if item.measured is .Some(input) {
             let mode = item.analysis.split_whitespace()[0]
             if mode != "ac" && mode != "dc" {
                 fail Invalid { why: "$label: measurements require a dc or ac study" }
             }
-            reserved = input.label
+            reserved = input.label.clone()
             if reserved == base { fail Invalid { why: "$label: repeated label '$base'" } }
         }
         for other in item.comparisons {
@@ -165,7 +165,7 @@ fn parse_session(text: str) -> SessionPlan fails { Invalid } {
 
 fn analysis_args(item: Experiment) -> Vec<str> {
     let words = item.analysis.split_whitespace()
-    let args = [words[0], item.circuit]
-    for i in 1..words.len() { args.push(words[i]) }
+    let args: Vec<str> = [words[0].clone(), item.circuit.clone()]
+    for i in 1..words.len() { args.push(words[i].clone()) }
     args
 }

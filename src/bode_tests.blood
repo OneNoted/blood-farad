@@ -9,29 +9,33 @@ test "relative gain cancels excitation amplitude and phase" {
     let result = bode(c, [10000.0 / TAU], relative_response(c, "v(out)", "v(in)")?)?
     assert result.columns[1].unit == "" && result.columns[2].unit == "dB"
     let row = result.rows[0]
-    assert near(row[1] ?? 0.0, 0.5.sqrt(), 1e-14)
+    assert near(row[1] ?? 0.0, 0.5f64.sqrt(), 1e-14)
     assert near(row[2] ?? 0.0, -3.01029995664, 1e-10)
     assert near(row[3] ?? 0.0, -45.0, 1e-11)
 }
 
 test "voltage divided by through current yields complex series impedance" {
-    let c = read_circuit("examples/lowpass.cir")?
-    let config = relative_response(c, "v(in)", "i(r1)")?
-    let result = bode(c, [10000.0 / TAU], config)?
-    assert result.columns[1].unit == "ohm"
-    assert near(result.rows[0][1] ?? 0.0, 1000.0 * 2.0.sqrt(), 1e-10)
-    assert near(result.rows[0][3] ?? 0.0, -45.0, 1e-11)
-    let inverse = bode(c, [10000.0 / TAU], relative_response(c, "i(r1)", "v(in)")?)?
-    assert inverse.columns[1].unit == "S" && near(inverse.rows[0][3] ?? 0.0, 45.0, 1e-11)
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/lowpass.cir")?
+        let config = relative_response(c, "v(in)", "i(r1)")?
+        let result = bode(c, [10000.0 / TAU], config)?
+        assert result.columns[1].unit == "ohm"
+        assert near(result.rows[0][1] ?? 0.0, 1000.0 * 2.0f64.sqrt(), 1e-10)
+        assert near(result.rows[0][3] ?? 0.0, -45.0, 1e-11)
+        let inverse = bode(c, [10000.0 / TAU], relative_response(c, "i(r1)", "v(in)")?)?
+        assert inverse.columns[1].unit == "S" && near(inverse.rows[0][3] ?? 0.0, 45.0, 1e-11)
+    }
 }
 
 test "exact stopband nulls leave a gap in phase and log level" {
-    let c = read_circuit("examples/notch.cir")?
-    let result = bode(c, [10000.0 / TAU], Response { signals: [probe(c, "v(out)")?] })?
-    assert result.rows[0][1] == .Some(0.0) && result.rows[0][2] is .None && result.rows[0][3] is .None
-    assert bode_text(result, .Csv).ends_with(",0.0,,")
-    assert bode_text(result, .Json).contains(",null,null")
-    assert (try bode(c, [10000.0 / TAU], relative_response(c, "v(input)", "v(out)")?)) is .Err
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/notch.cir")?
+        let result = bode(c, [10000.0 / TAU], Response { signals: [probe(c, "v(out)")?] })?
+        assert result.rows[0][1] == .Some(0.0) && result.rows[0][2] is .None && result.rows[0][3] is .None
+        assert bode_text(result, .Csv).ends_with(",0.0,,")
+        assert bode_text(result, .Json).contains(",null,null")
+        assert (try bode(c, [10000.0 / TAU], relative_response(c, "v(input)", "v(out)")?)) is .Err
+    }
 }
 
 test "unwrap follows the nearest cycle and resets at a null" {
@@ -44,7 +48,7 @@ test "unwrap follows the nearest cycle and resets at a null" {
 }
 
 test "normalization avoids squaring huge or tiny reference components" {
-    for scale in [1e-250, 1e250] {
+    for scale in [1e-250f64, 1e250] {
         let v = normalized(Phasor { re: scale, im: scale }, Phasor { re: scale, im: -scale })?
         assert v.re == 0.0 && v.im == 1.0
     }
@@ -52,8 +56,10 @@ test "normalization avoids squaring huge or tiny reference components" {
 }
 
 test "finite-gain active low-pass rolls off at forty decibels per decade" {
-    let c = read_circuit("examples/active-lowpass.cir")?
-    let curve = bode(c, [1.0, 100000.0, 1000000.0], relative_response(c, "v(out)", "v(input)")?)?
-    assert near(curve.rows[0][1] ?? 0.0, 1.0 / 1.00001, 1e-6)
-    assert near((curve.rows[2][2] ?? 0.0) - (curve.rows[1][2] ?? 0.0), -40.0, 0.01)
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/active-lowpass.cir")?
+        let curve = bode(c, [1.0, 100000.0, 1000000.0], relative_response(c, "v(out)", "v(input)")?)?
+        assert near(curve.rows[0][1] ?? 0.0, 1.0 / 1.00001, 1e-6)
+        assert near((curve.rows[2][2] ?? 0.0) - (curve.rows[1][2] ?? 0.0), -40.0, 0.01)
+    }
 }

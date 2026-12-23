@@ -1,5 +1,6 @@
 namespace farad
 
+@derive(std.Json)
 struct TraceStats {
     signal: Column
     minimum: f64
@@ -14,6 +15,7 @@ struct TraceStats {
     integral_unit: str
 }
 
+@derive(std.Json)
 struct WaveStats {
     title: str
     start_s: f64
@@ -46,7 +48,7 @@ fn trace_stats(rows: Vec<Vec<f64>>, k: u64, signal: Column) -> TraceStats fails 
     let span = maximum - minimum
     if !span.is_finite() { fail Invalid { why: "peak-to-peak value out of range at ${signal.name}" } }
     let mean = minimum
-    let ac_rms = 0.0
+    let ac_rms: f64 = 0.0
     if span > 0.0 {
         let baseline = if minimum < 0.0 && maximum > 0.0 { 0.0 } else { minimum }
         let area = Accumulator {}
@@ -57,7 +59,7 @@ fn trace_stats(rows: Vec<Vec<f64>>, k: u64, signal: Column) -> TraceStats fails 
             accumulate(mut area, weight * ((a + b) * 0.5))
         }
         let center = area.total + area.residual
-        mean = center.mul_add(span, baseline)
+        mean = std.f64.fma(center, span, baseline)
         let variance = Accumulator {}
         for i in 1..rows.len() {
             let weight = (rows[i][0] - rows[i - 1][0]) / duration
@@ -72,7 +74,7 @@ fn trace_stats(rows: Vec<Vec<f64>>, k: u64, signal: Column) -> TraceStats fails 
     if !rms.is_finite() || !integral.is_finite() { fail Invalid { why: "integral out of range at ${signal.name}" } }
     let unit = match signal.unit { "W" => "J", "A" => "C", _ => "V·s" }
     TraceStats {
-        signal, minimum, maximum, minimum_s: rows[low][0], maximum_s: rows[high][0],
+        signal: signal.clone(), minimum, maximum, minimum_s: rows[low][0], maximum_s: rows[high][0],
         peak_to_peak: span, mean, rms, ac_rms, integral, integral_unit: unit,
     }
 }
@@ -80,7 +82,7 @@ fn trace_stats(rows: Vec<Vec<f64>>, k: u64, signal: Column) -> TraceStats fails 
 fn wave_stats(data: Transient) -> WaveStats fails { Invalid } {
     if data.rows.len() < 2 { fail Invalid { why: "need a nonempty measurement window" } }
     let result = WaveStats {
-        title: data.title, start_s: data.rows[0][0], stop_s: data.rows[data.rows.len() - 1][0], samples: data.rows.len(),
+        title: data.title.clone(), start_s: data.rows[0][0], stop_s: data.rows[data.rows.len() - 1][0], samples: data.rows.len(),
     }
     for i in 1..data.columns.len() { result.signals.push(trace_stats(data.rows, i, data.columns[i])?) }
     result

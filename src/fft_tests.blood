@@ -9,8 +9,8 @@ test "bit-reversed FFT agrees with a direct complex DFT at every bin" {
     let bins = input.clone()
     fft(mut bins)?
     for k in 0..32 {
-        let re = 0.0
-        let im = 0.0
+        let re: f64 = 0.0
+        let im: f64 = 0.0
         for i in 0..32 {
             let angle = -TAU * (i * k).to_f64() / 32.0
             re += input[i].re * angle.cos() - input[i].im * angle.sin()
@@ -37,7 +37,7 @@ test "all coherent-gain corrections preserve an isolated sinusoid and its cosine
 
 test "DC and Nyquist keep their original amplitudes and Parseval accounts for both" {
     let data: Vec<f64> = []
-    let energy = 0.0
+    let energy: f64 = 0.0
     for i in 0..64 {
         let alternating = if i % 2 == 0 { 0.75 } else { -0.75 }
         let x = -2.0 + alternating + (TAU * 3.0 * i.to_f64() / 64.0).sin()
@@ -45,7 +45,7 @@ test "DC and Nyquist keep their original amplitudes and Parseval accounts for bo
         energy += x * x
     }
     let bins = spectrum(data, 0.01, .Rectangular, false)?.bins
-    let sum = 0.0
+    let sum: f64 = 0.0
     for k in 0..bins.len() {
         let scale = if k == 0 || k == 32 { 1.0 } else { 0.5 }
         sum += bins[k].peak * bins[k].peak * scale

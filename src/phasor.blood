@@ -44,7 +44,7 @@ fn driven_model(c: Circuit) -> FrequencyModel fails { Invalid } {
 fn frequency_system(c: Circuit, drive: Vec<f64>) -> FrequencyModel {
     let labels = variable_names(c)
     for i in 0..variable_count(c) { labels.push("imag(${labels[i]})") }
-    FrequencyModel { circuit: c, g: dc_system(c).g, storage: storage_matrix(c), labels, drive }
+    FrequencyModel { circuit: c.clone(), g: dc_system(c).g, storage: storage_matrix(c), labels, drive: drive.clone() }
 }
 
 fn harmonic_factor(model: FrequencyModel, hz: f64) -> Factor fails { Invalid } {
@@ -112,13 +112,13 @@ fn ac_signal(c: Circuit, item: Probe, state: Harmonic) -> Phasor fails { Invalid
 fn phasors(c: Circuit, hz: f64, probes: Vec<Probe>) -> Table fails { Invalid } {
     let model = frequency_model(c)?
     let state = harmonic(model, hz)?
-    let table = Table { title: c.title, columns: [Column { name: "frequency", unit: "Hz" }] }
+    let table = Table { title: c.title.clone(), columns: [Column { name: "frequency", unit: "Hz" }] }
     let row: Vec<f64> = [hz]
     for item in probes {
         let value = ac_signal(model.circuit, item, state)?
         let col = item.column
-        table.columns.push(Column { name: "re(${col.name})", unit: col.unit })
-        table.columns.push(Column { name: "im(${col.name})", unit: col.unit })
+        table.columns.push(Column { name: "re(${col.name})", unit: col.unit.clone() })
+        table.columns.push(Column { name: "im(${col.name})", unit: col.unit.clone() })
         row.push(value.re)
         row.push(value.im)
     }

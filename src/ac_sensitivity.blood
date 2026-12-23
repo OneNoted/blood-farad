@@ -14,7 +14,7 @@ fn ac_linearization(c: Circuit) -> AcLinearization fails { Invalid } {
     let bias: Option<Linearization> = .None
     if c.devices.len() != 0 {
         let small = linearize(c)?
-        linear = small.circuit
+        linear = small.circuit.clone()
         bias = .Some(move small)
     }
     AcLinearization { model: driven_model(linear)?, bias }
@@ -23,7 +23,7 @@ fn ac_linearization(c: Circuit) -> AcLinearization fails { Invalid } {
 fn ac_state(base: AcLinearization, hz: f64) -> AcPoint fails { Invalid } {
     let factorization = harmonic_factor(base.model, hz)?
     let state = harmonic_solution(factorization, base.model.drive, TAU * hz)?
-    AcPoint { linear: base.model.circuit, bias: base.bias, factorization, state }
+    AcPoint { linear: base.model.circuit.clone(), bias: base.bias.clone(), factorization, state }
 }
 
 fn ac_point(c: Circuit, hz: f64) -> AcPoint fails { Invalid } {
@@ -149,7 +149,7 @@ fn magnitude_change(point: AcPoint, change: AcChange, obs: Observation) -> f64 f
     let value = ac_signal(point.linear, obs.signal, point.state)?
     let derivative = phasor_change(point.linear, change, obs.signal)?
     let denominator = Phasor { re: 1.0 }
-    let rate = 0.0
+    let rate: f64 = 0.0
     if obs.at.reference is .Some(base) {
         denominator = ac_signal(point.linear, base, point.state)?
         rate = normalized(phasor_change(point.linear, change, base)?, denominator)?.re

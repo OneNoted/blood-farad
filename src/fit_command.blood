@@ -29,7 +29,7 @@ fn fit_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
         let word = args[i]
         if word == "--json" && !json { json = true }
         else if word.starts_with("--") { fail Invalid { why: "unexpected or repeated option '$word'" } }
-        else { words.push(word) }
+        else { words.push(word.clone()) }
     }
     let c = read_circuit(args[1])?
     let data = read_measurements(c, args[2])?

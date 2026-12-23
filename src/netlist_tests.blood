@@ -10,7 +10,7 @@ test "case-insensitive ports preserve positive to negative polarity" {
     assert c.parts[1].port == Port { p: 1, n: 2 } && c.parts[1].value == 2200.0
     assert c.parts[0].branch == 1 && c.parts[1].branch == 0 && c.parts[2].line == 5
     assert c.parts[2].port == Port { p: 0, n: 2 } && c.parts[2].value == -0.001
-    assert c.node_ids.get_view("b") == .Some(2) && variable_count(c) == 3
+    assert c.node_ids.get_cloned("b") == .Some(2) && variable_count(c) == 3
 }
 
 test "diagnostics identify duplicates, missing ground and line errors" {

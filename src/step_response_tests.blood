@@ -2,7 +2,7 @@ namespace farad
 
 fn test_step(rows: Vec<Vec<f64>>, start: f64, target: f64) -> LevelCapture {
     let col = Column { name: "v(out)", unit: "V" }
-    let data = Transient { title: "step", columns: [Column { name: "time", unit: "s" }, col], rows }
+    let data = Transient { title: "step", columns: [Column { name: "time", unit: "s" }, col.clone()], rows: rows.clone() }
     LevelCapture { signal: col, begin: start, end: target, data, json: false }
 }
 
@@ -26,13 +26,15 @@ test "downward steps preserve the sign of final error and the direction of excur
 }
 
 test "a short input ramp approaches the underdamped series RLC step formula" {
-    let cap = level_capture(["step", "examples/ring.cir", "2u", "4m", "v(out)", "0", "1", "--tol", "1e-6"])?
-    let result = step_response(cap, 0.02)?
-    let alpha = 30.0 / (2.0 * 0.01)
-    let omega = (1.0 / (0.01 * 1e-6) - alpha * alpha).sqrt()
-    let delay = TAU / (2.0 * omega)
-    assert near(result.peak_s, 105e-6 + delay, 2e-6)
-    assert near(result.overshoot, (-alpha * delay).exp(), 0.001)
-    assert result.settled_s is .Some { .. }
-    assert (try step_command(["step", "examples/ring.cir", "10u", "1m", "v(out)", "0", "1", "--band", "2"])) is .Err
+    provide { std.sys.Host } {
+        let cap = level_capture(["step", "examples/ring.cir", "2u", "4m", "v(out)", "0", "1", "--tol", "1e-6"])?
+        let result = step_response(cap, 0.02)?
+        let alpha = 30.0 / (2.0 * 0.01)
+        let omega = (1.0 / (0.01 * 1e-6) - alpha * alpha).sqrt()
+        let delay = TAU / (2.0 * omega)
+        assert near(result.peak_s, 105e-6 + delay, 2e-6)
+        assert near(result.overshoot, (-alpha * delay).exp(), 0.001)
+        assert result.settled_s is .Some { .. }
+        assert (try step_command(["step", "examples/ring.cir", "10u", "1m", "v(out)", "0", "1", "--band", "2"])) is .Err
+    }
 }

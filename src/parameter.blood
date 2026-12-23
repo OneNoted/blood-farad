@@ -47,7 +47,7 @@ fn part_parameter(c: Circuit, index: u64) -> Parameter fails { Invalid } {
 }
 
 fn parameter(c: Circuit, raw: str) -> Parameter fails { Invalid } {
-    let name = raw.to_lowercase()
+    let name = std.text.lower(raw)
     let words = name.split("[")
     let index = lookup_part(c, words[0])?
     if words.len() == 1 { return part_parameter(c, index)? }
@@ -56,7 +56,7 @@ fn parameter(c: Circuit, raw: str) -> Parameter fails { Invalid } {
     }
     let part = c.parts[index]
     let key = words[1][0..words[1].len() - 1]
-    let field = if part.kind == .Diode {
+    let field: Field = if part.kind == .Diode {
         match key {
             "is" => .Saturation,
             "n" => .ForwardFactor,

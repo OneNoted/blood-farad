@@ -55,12 +55,12 @@ fn equilibrate(matrix: Matrix, labels: Vec<str>) -> Factor fails { Invalid } {
             for i in 0..n { lu[i * n + j] /= columns[j] }
         }
     }
-    Factor { original: matrix, lu, order, rows, columns }
+    Factor { original: matrix.clone(), lu, order, rows, columns }
 }
 
 fn pivot_rows(mut lu: Vec<f64>, mut order: Vec<u64>, n: u64, k: u64, name: str) fails { Invalid } {
     let best = k
-    let peak = 0.0
+    let peak: f64 = 0.0
     for i in k..n {
         let candidate = lu[i * n + k].abs()
         if candidate > peak { peak = candidate; best = i }
@@ -101,11 +101,11 @@ fn factor(matrix: Matrix, labels: Vec<str>) -> Factor fails { Invalid } {
 
 fn scaled_residual(f: Factor, b: Vec<f64>, x: Vec<f64>) -> f64 fails { Invalid } {
     let n = f.original.n
-    let peak = 0.0
+    let peak: f64 = 0.0
     for j in 0..n { peak = peak.max(x[j].abs() * f.columns[j]) }
-    let error = 0.0
+    let error: f64 = 0.0
     for i in 0..n {
-        let total = 0.0
+        let total: f64 = 0.0
         let scale = b[i].abs() / f.rows[i]
         for j in 0..n {
             let cell = f.original.a[i * n + j]

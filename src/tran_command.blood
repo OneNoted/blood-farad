@@ -4,10 +4,10 @@ struct Capture { request: TimeRequest, selection: Selection }
 
 fn time_options(c: Circuit, args: Vec<str>) -> Capture fails { Invalid } {
     let request = TimeRequest { interval: positive(args[2], "s")?, stop: positive(args[3], "s")? }
-    capture_options(c, args, request)?
+    capture_options(c, args, move request)?
 }
 
-fn capture_options(c: Circuit, args: Vec<str>, request: TimeRequest) -> Capture fails { Invalid } {
+fn capture_options(c: Circuit, args: Vec<str>, move request: TimeRequest) -> Capture fails { Invalid } {
     let signals: Vec<str> = []
     let i: u64 = 4
     let from_set = false
@@ -39,7 +39,7 @@ fn capture_options(c: Circuit, args: Vec<str>, request: TimeRequest) -> Capture 
                 fail Invalid { why: "choose --tol between 1e-8 and 0.01" }
             }
         } else if word == "--edges" && !request.edges { request.edges = true }
-        else { signals.push(word) }
+        else { signals.push(word.clone()) }
         i += 1
     }
     Capture { request, selection: select_probes(c, signals, 0)? }

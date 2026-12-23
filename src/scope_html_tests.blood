@@ -1,30 +1,35 @@
 namespace farad
 
 test "scope data stays inside a single HTML data block even when a title contains markup" {
-    let scope = Scope { version: VERSION, title: "</ScRiPt><script>1 & 2</script> µF {{SCOPE_STYLE}}" }
-    let data = html_data(scope)
-    assert !data.contains("<") && !data.contains(">") && !data.contains("&")
-    assert data.contains("\\u003c/ScRiPt\\u003e") && data.contains("\\u0026")
-    let html = scope_html(scope, "web")?
-    assert html.contains(data) && html.contains("{{SCOPE_STYLE}}")
-    assert html.split("</script>").len() == 4 && !html.contains("<script src=")
-    assert !html.contains("{{SCOPE_PLOT}}") && !html.contains("{{SCOPE_DATA}}")
+    provide { std.sys.Host } {
+        let scope = Scope { version: VERSION, title: "</ScRiPt><script>1 & 2</script> µF {{SCOPE_STYLE}}" }
+        let data = html_data(scope)
+        assert !data.contains("<") && !data.contains(">") && !data.contains("&")
+        assert data.contains("\\u003c/ScRiPt\\u003e") && data.contains("\\u0026")
+        let html = scope_html(scope, "web")?
+        assert html.contains(data) && html.contains("{{SCOPE_STYLE}}")
+        assert html.split("</script>").len() == 4 && !html.contains("<script src=")
+        assert !html.contains("{{SCOPE_PLOT}}") && !html.contains("{{SCOPE_DATA}}")
+    }
 }
 
 test "viewer assembly rejects missing or repeated markers and invalid output modes" {
-    assert insert_asset("a-XYZ-b", "XYZ", "data")? == "a-data-b"
-    assert (try insert_asset("no marker", "XYZ", "data")) is .Err
-    assert (try insert_asset("XYZaXYZ", "XYZ", "data")) is .Err
-    assert (try scope_asset("examples", "scope.css")) is .Err
-    let options = export_options(["scope", "input.scope", "output.html", "--replace", "--assets", "assets"])?
-    assert options.replace && options.assets == "assets"
-    for args in [
-        ["scope", "input.scope", "input.scope"],
-        ["scope", "input.scope", "output.html", "--replace", "--replace"],
-        ["scope", "input.scope", "--json", "--replace"],
-        ["scope", "input.scope", "output.html", "--assets"],
-    ] {
-        assert (try export_options(args)) is .Err
+    provide { std.sys.Host } {
+        assert insert_asset("a-XYZ-b", "XYZ", "data")? == "a-data-b"
+        assert (try insert_asset("no marker", "XYZ", "data")) is .Err
+        assert (try insert_asset("XYZaXYZ", "XYZ", "data")) is .Err
+        assert (try scope_asset("examples", "scope.css")) is .Err
+        let options = export_options(["scope", "input.scope", "output.html", "--replace", "--assets", "assets"])?
+        assert options.replace && options.assets == "assets"
+        let bad: Vec<Vec<str>> = [
+            ["scope", "input.scope", "input.scope"],
+            ["scope", "input.scope", "output.html", "--replace", "--replace"],
+            ["scope", "input.scope", "--json", "--replace"],
+            ["scope", "input.scope", "output.html", "--assets"],
+        ]
+        for args in bad {
+            assert (try export_options(args)) is .Err
+        }
+        assert (try check_output(HtmlExport { destination: "web/scope.html" })) is .Err
     }
-    assert (try check_output(HtmlExport { destination: "web/scope.html" })) is .Err
 }

@@ -12,8 +12,10 @@ fn lookup_port(c: Circuit, first: str, second: str) -> Port fails { Invalid } {
     Port { p, n }
 }
 
+@derive(std.Json)
 struct LoadResult { ohms: f64, volts: f64, amps: f64, watts: f64 }
 
+@derive(std.Json)
 struct Equivalent {
     positive: str
     negative: str
@@ -30,7 +32,7 @@ fn equivalent(c: Circuit, port: Port, load: Option<f64>) -> Equivalent fails { I
     let source = looking_in(small.factorization, port)?
     if !open.is_finite() || !source.is_finite() { fail Invalid { why: "port result out of range" } }
     let result = Equivalent {
-        positive: c.nodes[port.p], negative: c.nodes[port.n], open_volts: open, source_ohms: source, incremental: nonlinear,
+        positive: c.nodes[port.p].clone(), negative: c.nodes[port.n].clone(), open_volts: open, source_ohms: source, incremental: nonlinear,
     }
     if load is .Some(ohms) {
         if ohms <= 0.0 || !ohms.is_finite() { fail Invalid { why: "expected a positive, finite load" } }

@@ -1,5 +1,6 @@
 namespace farad
 
+@derive(std.Json)
 struct Distribution {
     mean: f64
     deviation: f64
@@ -21,14 +22,14 @@ fn quantile(sorted: Vec<f64>, fraction: f64) -> f64 {
 
 fn distribution(mut readings: Vec<f64>) -> Distribution fails { Invalid } {
     if readings.len() == 0 { fail Invalid { why: "no measurements" } }
-    let scale = 0.0
+    let scale: f64 = 0.0
     for v in readings {
         if !v.is_finite() { fail Invalid { why: "nonfinite measurement" } }
         scale = scale.max(v.abs())
     }
     if scale == 0.0 { scale = 1.0 }
-    let center = 0.0
-    let m2 = 0.0
+    let center: f64 = 0.0
+    let m2: f64 = 0.0
     for i in 0..readings.len() {
         let x = readings[i] / scale
         let delta = x - center

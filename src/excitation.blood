@@ -26,7 +26,7 @@ fn source_drive(words: Vec<str>, kind: Kind) -> Drive fails { Invalid } {
     let unit = component_unit(kind)
     let drive = Drive {}
     for j in 3..words.len() {
-        let token = words[j].to_lowercase()
+        let token = std.text.lower(words[j])
         if token.contains("(") || token == "pwl" || token == "sin" || token == "pulse" {
             let wave = parse_wave(words, j, unit)?
             drive.dc = wave_at(wave, 0.0)
@@ -37,14 +37,14 @@ fn source_drive(words: Vec<str>, kind: Kind) -> Drive fails { Invalid } {
     }
     if count == 3 { return drive }
     let i: u64 = 3
-    if words[i].to_lowercase() != "ac" {
-        if words[i].to_lowercase() == "dc" { i += 1 }
+    if std.text.lower(words[i]) != "ac" {
+        if std.text.lower(words[i]) == "dc" { i += 1 }
         if i >= count { fail Invalid { why: syntax } }
         drive.dc = quantity(words[i], unit)?
         i += 1
     }
     if i == count { return drive }
-    if words[i].to_lowercase() != "ac" || count < i + 2 || count > i + 3 { fail Invalid { why: syntax } }
+    if std.text.lower(words[i]) != "ac" || count < i + 2 || count > i + 3 { fail Invalid { why: syntax } }
     let magnitude = quantity(words[i + 1], unit)?
     let phase = if count == i + 3 { quantity(words[i + 2], "deg")? } else { 0.0 }
     drive.ac = polar(magnitude, phase)?

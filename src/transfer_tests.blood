@@ -20,15 +20,17 @@ test "current gain includes direct feedthrough with other independent sources he
 }
 
 test "the emitter follower transfer equals the local slope of its nonlinear bias curve" {
-    let c = read_circuit("examples/follower.cir")?
-    let signals = select_probes(c, ["v(out)", "ib(qbuffer)"], 0)?.probes
-    let points = dc_sweep(c, part_parameter(c, 1)?, [1.649999, 1.650001], signals)?
-    let result = transfer(c, 1, signals[0])?
-    let gain = (points.rows[1][1] - points.rows[0][1]) / 0.000002
-    let resistance = 0.000002 / (points.rows[1][2] - points.rows[0][2])
-    assert near(result.gain, gain, 1e-8)
-    assert near(result.input_ohms ?? 0.0, resistance, 0.01)
-    assert near(result.output_ohms ?? 0.0, (1.0 - gain) * 1000.0, 1e-5)
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/follower.cir")?
+        let signals = select_probes(c, ["v(out)", "ib(qbuffer)"], 0)?.probes
+        let points = dc_sweep(c, part_parameter(c, 1)?, [1.649999, 1.650001], signals)?
+        let result = transfer(c, 1, signals[0])?
+        let gain = (points.rows[1][1] - points.rows[0][1]) / 0.000002
+        let resistance = 0.000002 / (points.rows[1][2] - points.rows[0][2])
+        assert near(result.gain, gain, 1e-8)
+        assert near(result.input_ohms ?? 0.0, resistance, 0.01)
+        assert near(result.output_ohms ?? 0.0, (1.0 - gain) * 1000.0, 1e-5)
+    }
 }
 
 test "an unloaded voltage source has an open input and clamped output" {

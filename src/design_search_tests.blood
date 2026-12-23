@@ -20,18 +20,23 @@ test "all exact ties keep their original ascending inventory order" {
 }
 
 test "no pass leaves an explicit miss status and a complete interval report" {
-    let c = read_circuit("examples/bias.cir")?
-    let plan = parse_design(c, "stock Rupper 5% list 6k 7k 8k\ndc v(tap) 2.8 3.2")?
-    let report = design_search(c, plan, 5)?
-    assert report.passed == 0 && !report.results[0].passed && report.results[0].values == [6000.0]
-    assert design_text(report).contains("No combination meets every limit")
-    assert design_csv(report).contains("min v(tap) [V]") && design_csv(report).split("\n").len() == 4
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/bias.cir")?
+        let plan = parse_design(c, "stock Rupper 5% list 6k 7k 8k\ndc v(tap) 2.8 3.2")?
+        let report = design_search(c, plan, 5)?
+        assert report.passed == 0 && !report.results[0].passed && report.results[0].values == [6000.0]
+        assert design_text(report).contains("No combination meets every limit")
+        assert design_csv(report).contains("min v(tap) [V]") && design_csv(report).split("\n").len() == 4
+    }
 }
 
 test "design rejects conflicting output modes and repeated shortlist lengths" {
-    for flags in [["--csv", "--json"], ["--top", "0"], ["--top", "101"], ["--top"], ["--top", "1", "--top", "2"]] {
-        let args = ["design", "examples/bias.cir", "examples/bias.design"]
-        for flag in flags { args.push(flag) }
-        assert (try design_command(args)) is .Err
+    provide { std.sys.Host } {
+        let conflicts: Vec<Vec<str>> = [["--csv", "--json"], ["--top", "0"], ["--top", "101"], ["--top"], ["--top", "1", "--top", "2"]]
+        for flags in conflicts {
+            let args: Vec<str> = ["design", "examples/bias.cir", "examples/bias.design"]
+            for flag in flags { args.push(flag.clone()) }
+            assert (try design_command(args)) is .Err
+        }
     }
 }

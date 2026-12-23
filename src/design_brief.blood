@@ -65,7 +65,7 @@ fn add_design_line(mut plan: DesignBrief, c: Circuit, words: Vec<str>) fails { I
         plan.stock.push(move bin)
     } else if head == "vary" {
         let terms: Vec<str> = []
-        for i in 1..words.len() { terms.push(words[i]) }
+        for i in 1..words.len() { terms.push(words[i].clone()) }
         add_spread(mut plan.fixed, c, terms, true)?
         let key = plan.fixed.items[plan.fixed.items.len() - 1].target.column.name
         for item in plan.stock {

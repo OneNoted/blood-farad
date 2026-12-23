@@ -12,7 +12,7 @@ fn scaled_change(initial: f64, coarse: f64, fine: f64, floor: f64) -> f64 {
 
 fn local_error(model: TimeModel, start: TimeState, coarse: TimeState, fine: TimeState, rule: Rule) -> f64 {
     let c = model.circuit
-    let peak = 0.0
+    let peak: f64 = 0.0
     for i in model.reactive {
         let part = c.parts[i]
         if part.kind == .Capacitor {

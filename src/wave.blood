@@ -129,13 +129,13 @@ fn parse_wave(words: Vec<str>, start: u64, unit: str) -> Wave fails { Invalid } 
     for i in (start + 1)..words.len() { expression.push(" ${words[i]}") }
     let parts = expression.split("(")
     if parts.len() != 2 || !expression.ends_with(")") { fail Invalid { why: "expected a parenthesized waveform" } }
-    let body = parts[1][0..parts[1].len() - 1]
+    let body = parts[1][0..parts[1].len() - 1].clone()
     let fields: Vec<str> = []
     for segment in body.split(",") {
         if segment.trim() == "" { fail Invalid { why: "empty waveform argument" } }
-        for item in segment.split_whitespace() { fields.push(item) }
+        for item in segment.split_whitespace() { fields.push(item.clone()) }
     }
-    match parts[0].trim().to_lowercase() {
+    match std.text.lower(parts[0].trim()) {
         "pulse" => pulse_wave(fields, unit)?,
         "pwl" => piecewise_wave(fields, unit)?,
         "sin" => sine_wave(fields, unit)?,

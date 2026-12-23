@@ -10,15 +10,15 @@ struct FitGeometry {
 }
 
 fn vector_norm(values: Vec<f64>) -> f64 fails { Invalid } {
-    let length = 0.0
+    let length: f64 = 0.0
     for v in values { length = length.hypot(v) }
     if !length.is_finite() { fail Invalid { why: "fit magnitude out of range, check measurement scales" } }
     length
 }
 
 fn dot_product(x: Vec<f64>, y: Vec<f64>) -> f64 {
-    let result = 0.0
-    for i in 0..x.len() { result = x[i].mul_add(y[i], result) }
+    let result: f64 = 0.0
+    for i in 0..x.len() { result = std.f64.fma(x[i], y[i], result) }
     result
 }
 
@@ -43,7 +43,7 @@ fn fit_geometry(columns: Vec<Vec<f64>>, errors: Vec<f64>, names: Vec<str>) -> Fi
     for pass in 0..2 {
         let projection = dot_product(q, next)
         result.cosine += projection
-        for i in 0..next.len() { next[i] = (-projection).mul_add(q[i], next[i]) }
+        for i in 0..next.len() { next[i] = std.f64.fma((-projection), q[i], next[i]) }
     }
     result.sine = vector_norm(next)?
     if result.sine < 1e-8 {
@@ -68,7 +68,7 @@ fn step_axis(position: f64, scale: f64) -> FitAxis fails { Invalid } {
 fn next_coordinate(axis: FitAxis, step: f64) -> f64 {
     if step <= axis.low { return 0.0 }
     if step >= axis.high { return 1.0 }
-    step.mul_add(axis.scale, axis.position).max(0.0).min(1.0)
+    std.f64.fma(step, axis.scale, axis.position).max(0.0).min(1.0)
 }
 
 struct TrialStep {
@@ -114,7 +114,7 @@ fn constrained_step(g: FitGeometry, a: FitAxis, b: FitAxis, damping: f64) -> Tri
 struct FitStep { positions: Vec<f64>, predicted: f64 }
 
 fn fit_step(g: FitGeometry, positions: Vec<f64>, damping: f64) -> FitStep fails { Invalid } {
-    if g.error_norm == 0.0 { return FitStep { positions, predicted: 0.0 } }
+    if g.error_norm == 0.0 { return FitStep { positions: positions.clone(), predicted: 0.0 } }
     let a = step_axis(positions[0], g.error_norm / g.column_norms[0])?
     if positions.len() == 1 {
         let x = (-g.first / (1.0 + damping)).max(a.low).min(a.high)

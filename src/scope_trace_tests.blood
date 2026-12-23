@@ -3,7 +3,7 @@ namespace farad
 fn test_experiment(text: str, deck: str) -> ScopeStudy fails { Invalid } {
     let plan = parse_session("title Bench\nstudy one One\ncircuit sample.cir\n$text")?
     let remaining = SCOPE_VALUES
-    run_experiment(plan.experiments[0], StudyFiles { deck }, mut remaining)?
+    run_experiment(plan.experiments[0], StudyFiles { deck: deck.clone() }, mut remaining)?
 }
 
 test "session comparisons begin from the same deck and preserve nonuniform time grids and measurements" {

@@ -1,8 +1,11 @@
 namespace farad
 
+@derive(std.Json)
 struct NodeResult { name: str, volts: f64 }
+@derive(std.Json)
 struct PartResult { name: str, volts: f64, amps: f64, watts: f64 }
 
+@derive(std.Json)
 struct Operating {
     title: str
     nodes: Vec<NodeResult> = []
@@ -28,10 +31,10 @@ fn dc_amps(c: Circuit, part: Part, x: Vec<f64>) -> f64 {
 }
 
 fn measurements(c: Circuit, result: Solution) -> Operating fails { Invalid } {
-    let point = Operating { title: c.title, residual: result.residual, newton_steps: result.iterations }
+    let point = Operating { title: c.title.clone(), residual: result.residual, newton_steps: result.iterations }
     let kcl: Vec<f64> = Vec.filled(c.nodes.len(), 0.0)
     for i in 0..c.nodes.len() {
-        point.nodes.push(NodeResult { name: c.nodes[i], volts: voltage(result.x, i) })
+        point.nodes.push(NodeResult { name: c.nodes[i].clone(), volts: voltage(result.x, i) })
     }
     for part in c.parts {
         let volts = difference(result.x, part.port)
@@ -47,7 +50,7 @@ fn measurements(c: Circuit, result: Solution) -> Operating fails { Invalid } {
             point.transistors.push(move bias)
         }
         point.balance_watts += watts
-        point.parts.push(PartResult { name: part.name, volts, amps, watts })
+        point.parts.push(PartResult { name: part.name.clone(), volts, amps, watts })
     }
     for delta in kcl {
         if !delta.is_finite() { fail Invalid { why: "current balance out of range" } }
@@ -77,7 +80,7 @@ fn op_text(point: Operating) -> str {
         output.push("\n  ${part.name}  ${engineering(part.volts, "V")}  ${engineering(part.amps, "A")}  ${engineering(part.watts, "W")}")
     }
     for q in point.transistors {
-        output.push("\n${q.name}  ${q.region}  Vbe ${engineering(q.vbe, "V")}  Vbc ${engineering(q.vbc, "V")}")
+        output.push("\n${q.name}  ${q.r#region}  Vbe ${engineering(q.vbe, "V")}  Vbc ${engineering(q.vbc, "V")}")
         output.push("\n  Ic ${engineering(q.collector_amps, "A")}  Ib ${engineering(q.base_amps, "A")}  Ie ${engineering(q.emitter_amps, "A")}")
     }
     output.push("\nMax current imbalance  ${engineering(point.max_kcl_amps, "A")}")

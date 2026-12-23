@@ -2,16 +2,18 @@ namespace farad
 
 fn phasor_row(c: Circuit, hz: f64, expressions: Vec<str>) -> Vec<f64> fails { Invalid } {
     let selection = select_probes(c, expressions, 0)?
-    phasors(c, hz, selection.probes)?.rows[0]
+    phasors(c, hz, selection.probes)?.rows[0].clone()
 }
 
 test "capacitor current leads voltage by 90 degrees at the RC half-power frequency" {
-    let c = read_circuit("examples/lowpass.cir")?
-    let row = phasor_row(c, 10000.0 / TAU, ["v(out)", "i(c1)", "i(vsig)"])?
-    assert near(row[1], 0.5, 1e-14) && near(row[2], -0.5, 1e-14)
-    assert near(row[3], 0.0005, 1e-14) && near(row[4], 0.0005, 1e-14)
-    assert near(row[3] + row[5], 0.0, 1e-14) && near(row[4] + row[6], 0.0, 1e-14)
-    assert near(operating_point(c)?.nodes[2].volts, 1.65, 1e-14)
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/lowpass.cir")?
+        let row = phasor_row(c, 10000.0 / TAU, ["v(out)", "i(c1)", "i(vsig)"])?
+        assert near(row[1], 0.5, 1e-14) && near(row[2], -0.5, 1e-14)
+        assert near(row[3], 0.0005, 1e-14) && near(row[4], 0.0005, 1e-14)
+        assert near(row[3] + row[5], 0.0, 1e-14) && near(row[4] + row[6], 0.0, 1e-14)
+        assert near(operating_point(c)?.nodes[2].volts, 1.65, 1e-14)
+    }
 }
 
 test "complex source phases superpose and remain distinct from DC" {
@@ -21,16 +23,18 @@ test "complex source phases superpose and remain distinct from DC" {
     assert row[3] == -0.001 && row[4] == 0.0 && row[5] == 1.0 && row[6] == 0.0
     assert operating_point(c)?.parts[3].volts == 2.0
     let angle = polar(2.0, 390.0)?
-    assert near(angle.re, 3.0.sqrt(), 1e-14) && near(angle.im, 1.0, 1e-14)
+    assert near(angle.re, 3.0f64.sqrt(), 1e-14) && near(angle.im, 1.0, 1e-14)
 }
 
 test "loaded LC response agrees with the series branch impedance at resonance" {
-    let c = read_circuit("examples/resonator.cir")?
-    let row = phasor_row(c, 10000.0 / TAU, ["v(out)", "i(l1)"])?
-    let den = 0.0012 * 0.0012 + 0.13 * 0.13
-    assert near(row[1], 0.0012 / den, 1e-11) && near(row[2], -0.13 / den, 1e-11)
-    assert near(row[3], row[1] / 10000.0 - 0.01 * row[2], 1e-12)
-    assert near(row[4], row[2] / 10000.0 + 0.01 * row[1], 1e-12)
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/resonator.cir")?
+        let row = phasor_row(c, 10000.0 / TAU, ["v(out)", "i(l1)"])?
+        let den = 0.0012 * 0.0012 + 0.13 * 0.13
+        assert near(row[1], 0.0012 / den, 1e-11) && near(row[2], -0.13 / den, 1e-11)
+        assert near(row[3], row[1] / 10000.0 - 0.01 * row[2], 1e-12)
+        assert near(row[4], row[2] / 10000.0 + 0.01 * row[1], 1e-12)
+    }
 }
 
 test "AC can solve a capacitive return without a DC ground path" {

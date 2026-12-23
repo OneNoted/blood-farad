@@ -64,18 +64,15 @@ fn command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     fail Invalid { why: "unknown command '${args[0]}'\n${usage()}" }
 }
 
-pub fn main() -> u8 {
-    provide { std.sys.SystemStdio, std.sys.SystemEnv, std.sys.SystemFs } {
-        let args: Vec<str> = []
-        loop {
-            let item = std.sys.Env.arg(args.len()) ?? break
-            args.push(move item)
-        }
-        try {
-            std.sys.Stdio.println(command(args)?)
-            0u8
-        } catch {
-            Invalid { why } => { std.sys.Stdio.eprintln("farad: $why"); 2u8 },
-        }
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out("${command(std.os.args())?}\n")?
+        0
+    } catch {
+        Invalid { why } => {
+            std.sys.Stdio.eprintln("farad: $why")
+            2
+        },
+        std.sys.IoError { .. } => 1,
     }
 }

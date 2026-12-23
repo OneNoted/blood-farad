@@ -19,9 +19,10 @@ test "equilibration handles coefficients spanning many decades" {
 }
 
 test "pinpoint an unconstrained column, an empty row and dependent equations" {
-    let labels = ["v(in)", "v(out)"]
-    for row in [[1.0, 0.0, 1.0, 0.0], [1.0, 1.0, 0.0, 0.0], [1.0, 1.0, 2.0, 2.0], [1.0, 1.0, 1.0, 1.000000000000001]] {
-        let why = try { factor(Matrix { n: 2, a: row }, labels)?; "" } catch { Invalid { why } => why }
+    let labels: Vec<str> = ["v(in)", "v(out)"]
+    let singular: Vec<Vec<f64>> = [[1.0, 0.0, 1.0, 0.0], [1.0, 1.0, 0.0, 0.0], [1.0, 1.0, 2.0, 2.0], [1.0, 1.0, 1.0, 1.000000000000001]]
+    for row in singular {
+        let why = try { factor(Matrix { n: 2, a: row.clone() }, labels)?; "" } catch { Invalid { why } => why }
         assert why.contains("v(out)")
     }
 }

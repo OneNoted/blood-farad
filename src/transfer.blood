@@ -16,7 +16,7 @@ fn linearize(c: Circuit) -> Linearization fails { Invalid } {
     let base = dc_system(c)
     let factorization = dc_factor(c, base.g)?
     let bias = solve(factorization, base.rhs)?.x
-    Linearization { circuit: c, bias, factorization }
+    Linearization { circuit: c.clone(), bias, factorization }
 }
 
 fn looking_in(f: Factor, port: Port) -> f64 fails { Invalid } {
@@ -27,6 +27,7 @@ fn looking_in(f: Factor, port: Port) -> f64 fails { Invalid } {
     ohms
 }
 
+@derive(std.Json)
 struct Transfer {
     input: str
     output: str
@@ -48,8 +49,8 @@ fn transfer(c: Circuit, source: u64, signal: Probe) -> Transfer fails { Invalid 
     if part.kind == .Voltage { rhs[branch_id(c, part) - 1] = 1.0 }
     else { current(mut rhs, part.port, 1.0) }
     let dx = solve(small.factorization, rhs)?.x
-    let gain = 0.0
-    let bias = 0.0
+    let gain: f64 = 0.0
+    let bias: f64 = 0.0
     let output: Option<f64> = .None
     if signal.kind == .Volts {
         bias = difference(small.bias, signal.port)
@@ -75,7 +76,7 @@ fn transfer(c: Circuit, source: u64, signal: Probe) -> Transfer fails { Invalid 
     }
     if !gain.is_finite() || !bias.is_finite() { fail Invalid { why: "transfer result out of range" } }
     Transfer {
-        input: part.name, output: signal.column.name, bias, gain, unit: "${signal.column.unit}/${component_unit(part.kind)}",
+        input: part.name, output: signal.column.name.clone(), bias, gain, unit: "${signal.column.unit}/${component_unit(part.kind)}",
         input_ohms: input, output_ohms: output,
     }
 }

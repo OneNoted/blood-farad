@@ -1,5 +1,6 @@
 namespace farad
 
+@derive(std.Json)
 struct Scope {
     schema: u64 = 1
     version: str
@@ -16,7 +17,7 @@ fn session_directory(path: str) -> str {
 }
 
 fn compile_scope(plan: SessionPlan, directory: str) -> Scope needs { std.sys.Fs } fails { Invalid } {
-    let scope = Scope { version: VERSION, title: plan.title }
+    let scope = Scope { version: VERSION, title: plan.title.clone() }
     let remaining = SCOPE_VALUES
     for entry in plan.experiments {
         let path = "$directory${entry.circuit}"

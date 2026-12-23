@@ -20,7 +20,7 @@ test "transport gain and base current reverse together on complementary devices"
 
 test "forward and reverse transport both contribute when both junctions conduct" {
     let c = biased_pair(Bipolar { bf: 50.0, br: 2.0 })
-    let x = [0.0, 0.73, 0.0]
+    let x: Vec<f64> = [0.0, 0.73, 0.0]
     let pins = terminal_currents(c, c.parts[0], x)
     let amps = junction_current(Junction { saturation: 1e-16 }, 0.73)
     assert near(pins.collector, -amps / 2.0, 1e-16)
@@ -29,7 +29,7 @@ test "forward and reverse transport both contribute when both junctions conduct"
 
 test "terminal measurements agree with nonlinear injections and tangent stamps" {
     let c = biased_pair(Bipolar { pnp: true, bf: 220.0, br: 1.5 })
-    let x = [1.0, 2.58, 3.3]
+    let x: Vec<f64> = [1.0, 2.58, 3.3]
     let rhs: Vec<f64> = [0.0, 0.0, 0.0]
     for k in 0..2 { path_injection(mut rhs, c.devices[k], path_amps(c, k, x)) }
     let pins = terminal_currents(c, c.parts[0], x)

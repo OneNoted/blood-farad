@@ -44,7 +44,7 @@ fn time_model(c: Circuit) -> TimeModel {
         if part.kind == .Capacitor || part.kind == .Inductor { reactive.push(i) }
     }
     TimeModel {
-        circuit: c, base: dc_system(zero), storage: storage_matrix(c),
+        circuit: c.clone(), base: dc_system(zero), storage: storage_matrix(c),
         labels: variable_names(c), reactive, timed,
     }
 }
@@ -82,13 +82,13 @@ fn companion_matrix(model: TimeModel, alpha: f64) -> Matrix {
 
 fn step_factor(mut cache: StepCache, model: TimeModel, alpha: f64) -> StepFactor fails { Invalid } {
     for entry in cache.entries {
-        if (entry.alpha - alpha).abs() <= alpha * 1e-12 { return entry }
+        if (entry.alpha - alpha).abs() <= alpha * 1e-12 { return entry.clone() }
     }
     let entry = StepFactor { alpha, system: factor(companion_matrix(model, alpha), model.labels)? }
     cache.builds += 1
-    if cache.entries.len() < 4 { cache.entries.push(entry) }
+    if cache.entries.len() < 4 { cache.entries.push(entry.clone()) }
     else {
-        cache.entries[cache.next] = entry
+        cache.entries[cache.next] = entry.clone()
         cache.next = (cache.next + 1) % 4
     }
     entry

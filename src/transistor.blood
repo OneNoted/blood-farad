@@ -26,9 +26,10 @@ fn device_model(spec: ModelSpec) -> DeviceModel fails { Invalid } {
     .ThreeTerminal(model)
 }
 
+@derive(std.Json)
 struct TransistorBias {
     name: str
-    region: str
+    r#region: str
     vbe: f64
     vbc: f64
     collector_amps: f64
@@ -42,12 +43,12 @@ fn transistor_bias(c: Circuit, part: Part, x: Vec<f64>) -> TransistorBias {
     let currents = terminal_currents(c, part, x)
     let forward = difference(x, c.devices[part.path_id].gate) > 0.0
     let reverse = difference(x, c.devices[part.path_id + 1].gate) > 0.0
-    let region = if forward && reverse { "saturation" }
+    let state = if forward && reverse { "saturation" }
                  else if forward { "forward active" }
                  else if reverse { "reverse active" }
                  else { "cutoff" }
     TransistorBias {
-        name: part.name, region, vbe, vbc,
+        name: part.name.clone(), r#region: state, vbe, vbc,
         collector_amps: currents.collector, base_amps: currents.base, emitter_amps: currents.emitter,
     }
 }

@@ -2,7 +2,7 @@ namespace farad
 
 fn test_wave(spec: str) -> Wave fails { Invalid } {
     let c = parse_circuit("V1 x 0 $spec")?
-    c.parts[0].wave ?? fail Invalid { why: "missing waveform" }
+    c.parts[0].wave.clone() ?? fail Invalid { why: "missing waveform" }
 }
 
 test "pulse timing covers finite transitions and the next cycle" {
@@ -10,8 +10,8 @@ test "pulse timing covers finite transitions and the next cycle" {
     assert wave_at(wave, 0.0) == 0.0 && near(wave_at(wave, 11e-6), 1.65, 1e-12)
     assert near(wave_at(wave, 24e-6), 1.65, 1e-12) && wave_at(wave, 30e-6) == 0.0
     assert near(wave_at(wave, 43e-6), 3.3, 1e-12)
-    let t = 0.0
-    for target in [10.0, 12.0, 22.0, 26.0, 40.0, 42.0, 52.0, 56.0] {
+    let t: f64 = 0.0
+    for target in [10.0f64, 12.0, 22.0, 26.0, 40.0, 42.0, 52.0, 56.0] {
         t = wave_break(wave, t, 1.0)
         assert near(t, target * 1e-6, 1e-18)
     }
@@ -19,7 +19,7 @@ test "pulse timing covers finite transitions and the next cycle" {
 
 test "pulse edges stay distinct when fall completes exactly at the next cycle" {
     let wave = test_wave("PULSE(0 1 0 1u 1u 3u 5u)")?
-    let t = 0.0
+    let t: f64 = 0.0
     for i in 0..200 {
         let next = wave_break(wave, t, 1.0)
         assert next - t > 0.99e-6 && next - t < 3.01e-6
@@ -35,15 +35,17 @@ test "PWL interpolates and holds the last level without creating future edges" {
 }
 
 test "DC, AC and time-domain settings coexist on a source" {
-    let c = parse_circuit("V1 x 0 DC 3 AC 2 90 SIN(1 0.5 1k 1m 10 90)")?
-    let p = c.parts[0]
-    let w = p.wave ?? fail Invalid { why: "missing sine" }
-    assert p.value == 3.0 && p.ac.re == 0.0 && p.ac.im == 2.0
-    assert wave_at(w, 0.0) == 1.5 && wave_at(w, 0.001) == 1.5
-    assert near(wave_at(w, 0.0015), 1.0 - 0.5 * (-0.005).exp(), 1e-14)
-    assert wave_break(w, 0.0, 1.0) == 0.001 && wave_break(w, 0.001, 1.0) == 1.0
-    let sensor = read_circuit("examples/sensor.cir")?
-    assert near(sensor.parts[0].value, 2e-6, 1e-18)
+    provide { std.sys.Host } {
+        let c = parse_circuit("V1 x 0 DC 3 AC 2 90 SIN(1 0.5 1k 1m 10 90)")?
+        let p = c.parts[0]
+        let w = p.wave ?? fail Invalid { why: "missing sine" }
+        assert p.value == 3.0 && p.ac.re == 0.0 && p.ac.im == 2.0
+        assert wave_at(w, 0.0) == 1.5 && wave_at(w, 0.001) == 1.5
+        assert near(wave_at(w, 0.0015), 1.0 - 0.5 * (-0.005f64).exp(), 1e-14)
+        assert wave_break(w, 0.0, 1.0) == 0.001 && wave_break(w, 0.001, 1.0) == 1.0
+        let sensor = read_circuit("examples/sensor.cir")?
+        assert near(sensor.parts[0].value, 2e-6, 1e-18)
+    }
 }
 
 test "ambiguous schedules, bad units and incomplete sources fail at the netlist line" {

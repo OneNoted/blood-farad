@@ -4,7 +4,7 @@ fn check_slopes(c: Circuit, text: str, words: Vec<str>) fails { Invalid } {
     let spec = tolerances(c, text, false)?
     let signals = select_probes(c, words, 0)?.probes
     let small = linearize(c)?
-    let h = 0.0001
+    let h: f64 = 0.0001
     for group in 0..spec.groups.len() {
         let offsets: Vec<f64> = Vec.filled(spec.groups.len(), 0.0)
         let work = c.clone()
@@ -42,15 +42,19 @@ test "both current and voltage controlled sources affect their own power and con
 }
 
 test "junction and gain derivatives include base charge flow in a saturated switch" {
-    let fields = "Qswitch[is] 5%\nQswitch[bf] 2%\nQswitch[br] 4%\nQswitch[nf] 0.02\nQswitch[nr] 0.02\nRbase 2%"
-    check_slopes(read_circuit("examples/switch.cir")?, fields,
-        ["v(base)", "v(out)", "ic(qswitch)", "ib(qswitch)", "ie(qswitch)", "p(qswitch)", "p(rbase)"])?
+    provide { std.sys.Host } {
+        let fields = "Qswitch[is] 5%\nQswitch[bf] 2%\nQswitch[br] 4%\nQswitch[nf] 0.02\nQswitch[nr] 0.02\nRbase 2%"
+        check_slopes(read_circuit("examples/switch.cir")?, fields,
+            ["v(base)", "v(out)", "ic(qswitch)", "ib(qswitch)", "ie(qswitch)", "p(qswitch)", "p(rbase)"])?
+    }
 }
 
 test "reverse polarity and linked fields contribute with their physical signs" {
-    let c = read_circuit("examples/mirror.cir")?
-    check_slopes(c, "Qref[is] 2% chip\nQcopy[is] 3% -chip\nQcopy[bf] 12 chip\nQref[nf] 0.001\nRset 1%",
-        ["v(ref)", "i(rset)", "ic(qcopy)", "ib(qcopy)", "ie(qcopy)", "p(qcopy)"])?
-    check_slopes(read_circuit("examples/clamp.cir")?, "Dpos[n] 5%\nDpos[is] 10%\nVdrive 20m",
-        ["v(out)", "i(dpos)", "p(dpos)", "i(dneg)"])?
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/mirror.cir")?
+        check_slopes(c, "Qref[is] 2% chip\nQcopy[is] 3% -chip\nQcopy[bf] 12 chip\nQref[nf] 0.001\nRset 1%",
+            ["v(ref)", "i(rset)", "ic(qcopy)", "ib(qcopy)", "ie(qcopy)", "p(qcopy)"])?
+        check_slopes(read_circuit("examples/clamp.cir")?, "Dpos[n] 5%\nDpos[is] 10%\nVdrive 20m",
+            ["v(out)", "i(dpos)", "p(dpos)", "i(dneg)"])?
+    }
 }

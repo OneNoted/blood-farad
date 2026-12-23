@@ -56,7 +56,7 @@ fn preferred_values(mut bin: Stock, series: str, low: f64, high: f64) fails { In
     let exponent = low.log10().floor() - 1.0
     let last = high.log10().floor() + 1.0
     while exponent <= last {
-        let scale = 10.0.pow(exponent - 1.0)
+        let scale = 10.0f64.pow(exponent - 1.0)
         let i: u64 = 0
         while i < mantissas.len() {
             let value = mantissas[i] * scale
@@ -76,8 +76,8 @@ fn stock_options(c: Circuit, words: Vec<str>) -> Stock fails { Invalid } {
     if target.kind != .Resistor && target.kind != .Capacitor && target.kind != .Inductor {
         fail Invalid { why: "stock requires a resistor, capacitor or inductor" }
     }
-    let bin = Stock { target, fraction: stock_fraction(words[2])? }
-    let series = words[3].to_lowercase()
+    let bin = Stock { target: target.clone(), fraction: stock_fraction(words[2])? }
+    let series = std.text.lower(words[3])
     if series == "list" {
         for i in 4..words.len() { add_stock_value(mut bin, parameter_value(target, words[i])?)? }
     } else {

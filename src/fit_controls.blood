@@ -41,7 +41,7 @@ fn adjustment(c: Circuit, data: Measurements, key: str, first: str, last: str) -
 
 fn fit_problem(c: Circuit, data: Measurements, words: Vec<str>) -> FitProblem fails { Invalid } {
     if words.len() != 3 && words.len() != 6 { fail Invalid { why: "choose one or two groups of PART MIN MAX" } }
-    let problem = FitProblem { circuit: c, data }
+    let problem = FitProblem { circuit: c.clone(), data: data.clone() }
     let i: u64 = 0
     while i < words.len() {
         let control = adjustment(c, data, words[i], words[i + 1], words[i + 2])?
@@ -77,7 +77,7 @@ fn fit_circuit(problem: FitProblem, positions: Vec<f64>) -> Circuit fails { Inva
 fn fit_directions(problem: FitProblem, c: Circuit) -> Tolerances fails { Invalid } {
     let result = Tolerances {}
     for item in problem.controls {
-        let name = item.target.column.name
+        let name = item.target.column.name.clone()
         let target = parameter(c, name)?
         let radius = if item.log { item.span * target.nominal } else { item.span }
         if radius == 0.0 || !radius.is_finite() { fail Invalid { why: "unusable derivative scale for '$name'" } }

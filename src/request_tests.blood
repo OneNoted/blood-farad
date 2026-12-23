@@ -1,24 +1,29 @@
 namespace farad
 
 test "scope and CLI use exactly the same sweep ordering, normalization and sample values" {
-    let c = read_circuit("examples/lowpass.cir")?
-    for args in [
-        ["vary", "examples/lowpass.cir", "C1", "1u", "10n", "5", "--log", "--ref", "v(in)", "--at", "1k", "v(out)", "--csv"],
-        ["dc", "examples/lowpass.cir", "Vsig", "0", "3", "7", "v(out)", "i(vsig)", "--json"],
-    ] {
-        let request = sweep_request(c, args)?
-        assert request.log == (args[0] == "vary")
-        let table = sweep_table(c, request)?
-        assert sweep_command(args)? == render_table(table, request.selection.format)
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/lowpass.cir")?
+        let requests: Vec<Vec<str>> = [
+            ["vary", "examples/lowpass.cir", "C1", "1u", "10n", "5", "--log", "--ref", "v(in)", "--at", "1k", "v(out)", "--csv"],
+            ["dc", "examples/lowpass.cir", "Vsig", "0", "3", "7", "v(out)", "i(vsig)", "--json"],
+        ]
+        for args in requests {
+            let request = sweep_request(c, args)?
+            assert request.log == (args[0] == "vary")
+            let table = sweep_table(c, request)?
+            assert sweep_command(args)? == render_table(table, request.selection.format)
+        }
+        assert (try sweep_request(c, ["vary", "file", "R1", "1", "10", "9", "v(out)", "i(c1)", "i(r1)"])) is .Err
     }
-    assert (try sweep_request(c, ["vary", "file", "R1", "1", "10", "9", "v(out)", "i(c1)", "i(r1)"])) is .Err
 }
 
 test "AC requests preserve group delay, cleanup of phase and descending frequency axes" {
-    let c = read_circuit("examples/active-lowpass.cir")?
-    let args = ["ac", "examples/active-lowpass.cir", "10k", "100", "9", "--delay", "v(out)", "--unwrap", "--ref", "v(input)", "--json"]
-    let request = frequency_request(c, args)?
-    assert request.config.delay && request.config.unwrap && request.log && request.config.reference is .Some { .. }
-    assert request.hz[0] == 10000.0 && request.hz[8] == 100.0
-    assert std.json.encode(bode(c, request.hz, request.config)?) == ac_command(args)?
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/active-lowpass.cir")?
+        let args: Vec<str> = ["ac", "examples/active-lowpass.cir", "10k", "100", "9", "--delay", "v(out)", "--unwrap", "--ref", "v(input)", "--json"]
+        let request = frequency_request(c, args)?
+        assert request.config.delay && request.config.unwrap && request.log && request.config.reference is .Some { .. }
+        assert request.hz[0] == 10000.0 && request.hz[8] == 100.0
+        assert std.json.encode(bode(c, request.hz, request.config)?) == ac_command(args)?
+    }
 }

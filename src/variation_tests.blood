@@ -15,23 +15,27 @@ test "capacitor variation at fixed frequency follows a complex RC divider" {
 }
 
 test "a bias sweep recomputes the incremental response of a nonlinear clamp" {
-    let c = read_circuit("examples/clamp.cir")?
-    let at = Conditions { frequency: .Some(1000.0) }
-    let signal = probe(c, "v(out)")?
-    let result = ac_variation(c, parameter(c, "vdrive")?, [-1.2, 0.0, 1.2], at, [signal])?
-    assert near(result.rows[0][1], result.rows[2][1], 1e-12)
-    assert near(result.rows[2][1], transfer(c, 0, signal)?.gain, 1e-12)
-    assert result.rows[1][1] > 20.0 * result.rows[0][1]
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/clamp.cir")?
+        let at = Conditions { frequency: .Some(1000.0) }
+        let signal = probe(c, "v(out)")?
+        let result = ac_variation(c, parameter(c, "vdrive")?, [-1.2, 0.0, 1.2], at, [signal.clone()])?
+        assert near(result.rows[0][1], result.rows[2][1], 1e-12)
+        assert near(result.rows[2][1], transfer(c, 0, signal)?.gain, 1e-12)
+        assert result.rows[1][1] > 20.0 * result.rows[0][1]
+    }
 }
 
 test "diagnostics identify unmeasurable magnitudes and the setting at a singular ratio" {
-    let c = parse_circuit("Vin in 0 AC 1\nE1 out 0 in 0 2")?
-    let target = parameter(c, "e1")?
-    let at = Conditions { frequency: .Some(1.0), reference: .Some(probe(c, "v(out)")?) }
-    let why = try { ac_variation(c, target, [-1.0, 0.0, 1.0], at, [probe(c, "v(in)")?])?; "" }
-              catch { Invalid { why } => why }
-    assert why.contains("e1=0") && why.contains("zero reference")
-    assert (try measurement_column(at, probe(c, "p(e1)")?)) is .Err
-    assert (try sweep_command(["vary", "examples/lowpass.cir", "c1", "1n", "10n", "5", "--at", "1k", "--at", "100", "v(out)"])) is .Err
-    assert (try sweep_command(["vary", "examples/lowpass.cir", "c1", "1n", "10n", "5", "--ref", "v(in)", "v(out)"])) is .Err
+    provide { std.sys.Host } {
+        let c = parse_circuit("Vin in 0 AC 1\nE1 out 0 in 0 2")?
+        let target = parameter(c, "e1")?
+        let at = Conditions { frequency: .Some(1.0), reference: .Some(probe(c, "v(out)")?) }
+        let why = try { ac_variation(c, target, [-1.0, 0.0, 1.0], at, [probe(c, "v(in)")?])?; "" }
+                  catch { Invalid { why } => why }
+        assert why.contains("e1=0") && why.contains("zero reference")
+        assert (try measurement_column(at, probe(c, "p(e1)")?)) is .Err
+        assert (try sweep_command(["vary", "examples/lowpass.cir", "c1", "1n", "10n", "5", "--at", "1k", "--at", "100", "v(out)"])) is .Err
+        assert (try sweep_command(["vary", "examples/lowpass.cir", "c1", "1n", "10n", "5", "--ref", "v(in)", "v(out)"])) is .Err
+    }
 }

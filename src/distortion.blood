@@ -1,5 +1,6 @@
 namespace farad
 
+@derive(std.Json)
 struct HarmonicLevel {
     order: u64
     frequency_hz: f64
@@ -9,6 +10,7 @@ struct HarmonicLevel {
     dbc: Option<f64> = .None
 }
 
+@derive(std.Json)
 struct Distortion {
     title: str
     signal: Column
@@ -36,13 +38,13 @@ fn harmonic_levels(data: SpectrumCapture, cycles: u64, orders: u64) -> Distortio
     if s.window != "rect" { fail Invalid { why: "coherent harmonics require a rectangular window" } }
     let mean = s.removed_dc ?? fail Invalid { why: "remove the mean before measuring distortion" }
     let fundamental = s.bins[cycles]
-    let strongest = 0.0
+    let strongest: f64 = 0.0
     for i in 1..s.bins.len() { strongest = strongest.max(s.bins[i].peak) }
     if fundamental.peak <= strongest * 1e-12 {
         fail Invalid { why: "missing or unresolved fundamental at ${fundamental.frequency_hz} Hz, check the drive and capture window" }
     }
     let result = Distortion {
-        title: data.title, signal: data.signal, start_s: data.start_s, samples: s.samples,
+        title: data.title.clone(), signal: data.signal.clone(), start_s: data.start_s, samples: s.samples,
         cycles, rate_hz: s.rate_hz, fundamental_hz: fundamental.frequency_hz, mean,
     }
     for i in 1..s.bins.len() {
@@ -55,7 +57,7 @@ fn harmonic_levels(data: SpectrumCapture, cycles: u64, orders: u64) -> Distortio
             result.harmonics.push(row)
             if order > 1 { result.thd = result.thd.hypot(ratio) }
         } else {
-            let weight = if i == s.samples / 2 { 2.0.sqrt() } else { 1.0 }
+            let weight = if i == s.samples / 2 { 2.0f64.sqrt() } else { 1.0 }
             result.residual_ratio = result.residual_ratio.hypot(weight * ratio)
         }
     }
@@ -65,7 +67,7 @@ fn harmonic_levels(data: SpectrumCapture, cycles: u64, orders: u64) -> Distortio
 
 fn set_tone_amplitude(mut c: Circuit, name: str, raw: str) fails { Invalid } {
     let i = lookup_part(c, name)?
-    let part = c.parts[i]
+    let part = c.parts[i].clone()
     let why = "choose a SIN source for --drive"
     let wave = part.wave ?? fail Invalid { why }
     let tone = wave.tone ?? fail Invalid { why }
@@ -93,7 +95,7 @@ fn distortion_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invali
     if args.len() < 4 { fail Invalid { why: "expected distortion FILE HZ SIGNAL [--cycles N] [--samples N] [--harmonics N] [--drive SOURCE PEAK] [OPTIONS]" } }
     let c = read_circuit(args[1])?
     let hz = positive(args[2], "Hz")?
-    let words = [args[0], args[1], "", "", args[3]]
+    let words: Vec<str> = [args[0].clone(), args[1].clone(), "", "", args[3].clone()]
     let cycles: Option<u64> = .None
     let samples: Option<u64> = .None
     let orders: Option<u64> = .None
@@ -113,7 +115,7 @@ fn distortion_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invali
             samples = .Some(bounded_count(args[i + 1], 8, MAX_FFT, "sample count")?)
         } else if word == "--harmonics" && orders is .None && i + 1 < args.len() {
             orders = .Some(bounded_count(args[i + 1], 2, 64, "harmonic count")?)
-        } else { words.push(word); i += 1; continue }
+        } else { words.push(word.clone()); i += 1; continue }
         i += 2
     }
     let n = samples ?? 512u64
@@ -123,7 +125,7 @@ fn distortion_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invali
     let interval = (periods.to_f64() / n.to_f64()) / hz
     let capture = uniform_capture(c, words, n, interval)?
     if capture.selection.format == .Csv { fail Invalid { why: "use --json or spectrum for all bins in CSV" } }
-    let options = FrequencyCapture { capture, count: n, window: .Rectangular, remove_dc: true }
+    let options = FrequencyCapture { capture: capture.clone(), count: n, window: .Rectangular, remove_dc: true }
     let result = harmonic_levels(capture_spectrum(c, options)?, periods, harmonics)?
     if capture.selection.format == .Json { return std.json.encode(result) }
     distortion_text(result)

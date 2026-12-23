@@ -36,7 +36,7 @@ fn group_number(mut spec: Tolerances, label: str) -> u64 {
     for k in 0..spec.groups.len() {
         if spec.groups[k] == label { return k }
     }
-    spec.groups.push(label)
+    spec.groups.push(label.clone())
     spec.groups.len() - 1
 }
 

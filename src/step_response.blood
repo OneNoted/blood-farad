@@ -1,5 +1,6 @@
 namespace farad
 
+@derive(std.Json)
 struct StepResponse {
     signal: Column
     initial: f64
@@ -40,7 +41,7 @@ fn step_response(input: LevelCapture, band: f64) -> StepResponse fails { Invalid
         fail Invalid { why: "step response out of range" }
     }
     let result = StepResponse {
-        signal: input.signal, initial: input.begin, target: input.end, peak, peak_s, final_error, band,
+        signal: input.signal.clone(), initial: input.begin, target: input.end, peak, peak_s, final_error, band,
         overshoot: if rising { above } else { below }, undershoot: if rising { below } else { above },
     }
     for edge in transitions(rows, low, high)? {
@@ -81,7 +82,7 @@ fn step_text(result: StepResponse) -> str {
 
 fn step_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
     let words: Vec<str> = []
-    let band = 0.02
+    let band: f64 = 0.02
     let specified = false
     let i: u64 = 0
     while i < args.len() {
@@ -92,7 +93,7 @@ fn step_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid } {
             let raw = args[i]
             if !raw.ends_with("%") { fail Invalid { why: "include the percent sign, for example --band 2%" } }
             band = positive(raw[0..raw.len() - 1], "")? / 100.0
-        } else { words.push(args[i]) }
+        } else { words.push(args[i].clone()) }
         i += 1
     }
     let input = level_capture(words)?

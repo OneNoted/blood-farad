@@ -18,7 +18,7 @@ fn design_variations(plan: DesignBrief, values: Vec<f64>) -> Tolerances {
     for i in 0..values.len() {
         let bin = plan.stock[i]
         if bin.fraction == 0.0 { continue }
-        let target = bin.target
+        let target = bin.target.clone()
         target.nominal = values[i]
         let group = spec.groups.len()
         spec.groups.push("@${target.column.name}")
@@ -46,12 +46,12 @@ fn design_readings(c: Circuit, plan: DesignBrief) -> Vec<f64> fails { Invalid } 
             let item = plan.goals[k].observation
             if item.at.frequency is .Some { .. } { continue }
             let row: Vec<f64> = []
-            dc_signals(mut row, c, [item.signal], bias)?
+            dc_signals(mut row, c, [item.signal.clone()], bias)?
             values[k] = row[0]
         }
     }
     if !plan.ac { return values }
-    let linear = if c.devices.len() == 0 { c } else { small_signal(c, bias)? }
+    let linear = if c.devices.len() == 0 { c.clone() } else { small_signal(c, bias)? }
     let model = driven_model(linear)?
     let seen: Vec<f64> = []
     for goal in plan.goals {
@@ -73,6 +73,7 @@ fn design_readings(c: Circuit, plan: DesignBrief) -> Vec<f64> fails { Invalid } 
     values
 }
 
+@derive(std.Json)
 struct LimitingPoint {
     goal: u64 = 0
     corner: u64 = 0
@@ -80,6 +81,7 @@ struct LimitingPoint {
     settings: Vec<f64> = []
 }
 
+@derive(std.Json)
 struct Candidate {
     values: Vec<f64>
     nominal: Vec<f64> = []
@@ -93,7 +95,7 @@ struct Candidate {
 
 fn judge_candidate(mut result: Candidate, plan: DesignBrief, readings: Vec<f64>, corner: u64, settings: Vec<f64>) fails { Invalid } {
     if corner == 0 {
-        result.nominal = readings
+        result.nominal = readings.clone()
         result.minimum = readings.clone()
         result.maximum = readings.clone()
     }
@@ -113,7 +115,7 @@ fn judge_candidate(mut result: Candidate, plan: DesignBrief, readings: Vec<f64>,
         result.maximum[k] = result.maximum[k].max(value)
         if error > result.score || (corner == 0 && k == 0) {
             result.score = error
-            result.limiting = LimitingPoint { goal: k, corner, reading: value, settings }
+            result.limiting = LimitingPoint { goal: k, corner, reading: value, settings: settings.clone() }
         }
     }
     if corner == 0 { result.nominal_score = result.score }
@@ -125,7 +127,7 @@ fn evaluate_design(c: Circuit, plan: DesignBrief, index: u64) -> Candidate fails
     for i in 0..values.len() { set_parameter(mut work, plan.stock[i].target, values[i])? }
     let spec = design_variations(plan, values)
     let plan_offsets = Sampling { count: plan.corners, dimensions: spec.groups.len() }
-    let result = Candidate { values, limiting: LimitingPoint {} }
+    let result = Candidate { values: values.clone(), limiting: LimitingPoint {} }
     for corner in 0..(1 + plan.corners) {
         let offsets = if corner == 0 { Vec.filled(spec.groups.len(), 0.0) }
                       else { next_offsets(mut plan_offsets, corner - 1) }

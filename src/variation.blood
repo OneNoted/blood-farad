@@ -22,7 +22,7 @@ fn read_condition(mut at: Conditions, c: Circuit, args: Vec<str>, i: u64) -> boo
 fn measurement_column(at: Conditions, signal: Probe) -> Column fails { Invalid } {
     if at.frequency is .None {
         if at.reference is .Some { .. } { fail Invalid { why: "--ref requires --at HZ" } }
-        return signal.column
+        return signal.column.clone()
     }
     magnitude_column(signal, at.reference)?
 }
@@ -38,7 +38,7 @@ fn magnitude_column(signal: Probe, reference: Option<Probe>) -> Column fails { I
 
 fn measure_at(mut row: Vec<f64>, c: Circuit, at: Conditions, signals: Vec<Probe>) fails { Invalid } {
     if at.frequency is .Some(hz) {
-        let config = Response { signals, reference: at.reference }
+        let config = Response { signals: signals.clone(), reference: at.reference.clone() }
         let values = response_at(frequency_model(c)?, hz, config)?
         for item in values {
             let magnitude = item.value.re.hypot(item.value.im)
@@ -52,7 +52,7 @@ fn measure_at(mut row: Vec<f64>, c: Circuit, at: Conditions, signals: Vec<Probe>
 
 fn ac_variation(c: Circuit, target: Parameter, values: Vec<f64>, at: Conditions, signals: Vec<Probe>) -> Table fails { Invalid } {
     let hz = at.frequency ?? fail Invalid { why: "vary requires --at HZ for AC, use dc to sweep the operating point" }
-    let table = Table { title: "${c.title} at ${engineering(hz, "Hz")}", columns: [target.column] }
+    let table = Table { title: "${c.title} at ${engineering(hz, "Hz")}", columns: [target.column.clone()] }
     for item in signals { table.columns.push(measurement_column(at, item)?) }
     let work = c.clone()
     for value in values {

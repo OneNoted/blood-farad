@@ -24,12 +24,14 @@ test "an ungrounded voltage source may sit between two biased nodes" {
 }
 
 test "the loaded bridge has its Thevenin differential across the meter" {
-    let c = read_circuit("examples/bridge.cir")?
-    let point = operating_point(c)?
-    let expected = 0.15 / (100000.0 + parallel(10000.0, 12000.0) + 5000.0)
-    assert near(point.parts[5].amps, expected, 1e-16)
-    assert near(point.parts[5].volts, expected * 100000.0, 1e-14)
-    assert point.parts[0].watts < 0.0 && point.parts[5].watts > 0.0
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/bridge.cir")?
+        let point = operating_point(c)?
+        let expected = 0.15 / (100000.0 + parallel(10000.0, 12000.0) + 5000.0)
+        assert near(point.parts[5].amps, expected, 1e-16)
+        assert near(point.parts[5].volts, expected * 100000.0, 1e-14)
+        assert point.parts[0].watts < 0.0 && point.parts[5].watts > 0.0
+    }
 }
 
 test "floating islands, current source cutsets and voltage loops name a useful repair" {

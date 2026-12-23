@@ -9,13 +9,15 @@ test "compensated current sums preserve a weak branch between large opposing cur
 }
 
 test "floating rectifier reservoir converges as the high impedance readout takes over" {
-    let c = read_circuit("examples/rectifier.cir")?
-    let request = TimeRequest { interval: 2e-5, stop: 0.0009, tolerance: 1e-6 }
-    let signals = select_probes(c, ["v(high,low)", "i(d1)", "i(d2)", "i(chold)", "i(rload)"], 0)?.probes
-    let result = transient(c, request, signals)?
-    assert result.rows.len() == 46 && result.stats.hardest_solve < 20
-    assert result.rows[40][1] > 1.8 && result.rows[45][1] < result.rows[40][1]
-    for row in result.rows {
-        assert near(row[2] + row[3], row[4] + row[5], 1e-11)
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/rectifier.cir")?
+        let request = TimeRequest { interval: 2e-5, stop: 0.0009, tolerance: 1e-6 }
+        let signals = select_probes(c, ["v(high,low)", "i(d1)", "i(d2)", "i(chold)", "i(rload)"], 0)?.probes
+        let result = transient(c, request, signals)?
+        assert result.rows.len() == 46 && result.stats.hardest_solve < 20
+        assert result.rows[40][1] > 1.8 && result.rows[45][1] < result.rows[40][1]
+        for row in result.rows {
+            assert near(row[2] + row[3], row[4] + row[5], 1e-11)
+        }
     }
 }

@@ -22,14 +22,16 @@ test "a heavy added load requires a fresh nonlinear operating point" {
 }
 
 test "AC and DC finite differences agree on a bidirectional clamp" {
-    let c = read_circuit("examples/clamp.cir")?
-    let signals = select_probes(c, ["v(out)", "i(dpos)", "i(dneg)"], 0)?.probes
-    let h = 0.000001
-    let dc = dc_sweep(c, part_parameter(c, 0)?, [1.2 - h, 1.2 + h], signals)?
-    let ac = phasors(c, 600.0, signals)?.rows[0]
-    for i in 0..signals.len() {
-        let response = (dc.rows[1][i + 1] - dc.rows[0][i + 1]) / (2.0 * h)
-        assert near(response, ac[2 * i + 1], 1e-9) && ac[2 * i + 2] == 0.0
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/clamp.cir")?
+        let signals = select_probes(c, ["v(out)", "i(dpos)", "i(dneg)"], 0)?.probes
+        let h: f64 = 0.000001
+        let dc = dc_sweep(c, part_parameter(c, 0)?, [1.2 - h, 1.2 + h], signals)?
+        let ac = phasors(c, 600.0, signals)?.rows[0]
+        for i in 0..signals.len() {
+            let response = (dc.rows[1][i + 1] - dc.rows[0][i + 1]) / (2.0 * h)
+            assert near(response, ac[2 * i + 1], 1e-9) && ac[2 * i + 2] == 0.0
+        }
     }
 }
 
@@ -39,6 +41,6 @@ test "frequency response includes a biased junction shunting a capacitor" {
     let config = relative_response(c, "v(x)", "i(ib)")?
     config.delay = true
     let row = bode(c, [1.0 / (TAU * r * 1e-6)], config)?.rows[0]
-    assert near(row[1] ?? 0.0, r / 2.0.sqrt(), 1e-8)
+    assert near(row[1] ?? 0.0, r / 2.0f64.sqrt(), 1e-8)
     assert near(row[3] ?? 0.0, -45.0, 1e-9) && near(row[4] ?? 0.0, 0.5 * r * 1e-6, 1e-12)
 }

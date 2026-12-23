@@ -1,13 +1,13 @@
 namespace farad
 
 test "piecewise linear integration respects unequal spacing and the first peak time" {
-    let rows = [[0.0, -2.0], [1.0, 4.0], [1.5, 4.0], [3.0, -2.0], [5.0, -2.0]]
+    let rows: Vec<Vec<f64>> = [[0.0, -2.0], [1.0, 4.0], [1.5, 4.0], [3.0, -2.0], [5.0, -2.0]]
     let signal = Column { name: "v(out)", unit: "V" }
     let result = trace_stats(rows, 1, signal)?
     assert result.maximum_s == 1.0 && result.minimum_s == 0.0 && result.peak_to_peak == 6.0
     assert near(result.integral, 0.5, 1e-14)
-    assert near(result.rms, (26.0 / 5.0).sqrt(), 1e-14)
-    assert near(result.ac_rms, (26.0 / 5.0 - 0.01).sqrt(), 1e-14)
+    assert near(result.rms, (26.0f64 / 5.0).sqrt(), 1e-14)
+    assert near(result.ac_rms, (26.0f64 / 5.0 - 0.01).sqrt(), 1e-14)
     assert result.integral_unit == "V·s"
     assert (try trace_stats([[0.0, 1.0], [0.0, 2.0]], 1, signal)) is .Err
 }
@@ -16,7 +16,7 @@ test "small ripple atop a large offset retains its RMS amplitude" {
     let col = Column { name: "v(x)", unit: "V" }
     let stats = trace_stats([[0.0, 1e12], [0.5, 1e12 + 0.25], [1.0, 1e12]], 1, col)?
     assert stats.mean == 1e12 + 0.125
-    assert near(stats.ac_rms, 0.25 / 12.0.sqrt(), 1e-15)
+    assert near(stats.ac_rms, 0.25 / 12.0f64.sqrt(), 1e-15)
     let constant = trace_stats([[0.0, 5e200], [2.0, 5e200]], 1, col)?
     assert constant.rms == 5e200 && constant.ac_rms == 0.0 && constant.integral == 1e201
 }
@@ -33,10 +33,12 @@ test "source and load energy have opposite signs and charge integrates to curren
 }
 
 test "edge captures integrate narrow pulses between requested samples" {
-    let c = read_circuit("examples/pulse.cir")?
-    let request = TimeRequest { interval: 500e-6, stop: 0.001, edges: true }
-    let stats = wave_stats(transient(c, request, [probe(c, "v(in)")?])?)?.signals[0]
-    assert near(stats.mean, 3.3 * 252.0 / 500.0, 1e-13)
-    assert near(stats.rms, 3.3 * ((250.0 + 4.0 / 3.0) / 500.0).sqrt(), 1e-13)
-    assert (try measure_command(["measure", "examples/pulse.cir", "100u", "1m", "v(in)", "--csv"])) is .Err
+    provide { std.sys.Host } {
+        let c = read_circuit("examples/pulse.cir")?
+        let request = TimeRequest { interval: 500e-6, stop: 0.001, edges: true }
+        let stats = wave_stats(transient(c, request, [probe(c, "v(in)")?])?)?.signals[0]
+        assert near(stats.mean, 3.3 * 252.0 / 500.0, 1e-13)
+        assert near(stats.rms, 3.3 * ((250.0f64 + 4.0 / 3.0) / 500.0).sqrt(), 1e-13)
+        assert (try measure_command(["measure", "examples/pulse.cir", "100u", "1m", "v(in)", "--csv"])) is .Err
+    }
 }

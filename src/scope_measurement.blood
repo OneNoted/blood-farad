@@ -1,7 +1,9 @@
 namespace farad
 
+@derive(std.Json)
 struct ErrorTrace { predictions: Vec<f64>, errors: Vec<f64>, stats: ErrorStats }
 
+@derive(std.Json)
 struct ScopeMeasurement {
     label: str
     file: str
@@ -47,7 +49,7 @@ fn scope_measurement(base: Circuit, args: Vec<str>, variants: Vec<Comparison>, r
             fail Invalid { why: "uncertainty out of range at $x" }
         }
     }
-    let result = ScopeMeasurement { label: input.label, file: input.file, channel, x: data.x, y: data.y, sigma: data.sigma }
+    let result = ScopeMeasurement { label: input.label.clone(), file: input.file.clone(), channel, x: data.x.clone(), y: data.y.clone(), sigma: data.sigma.clone() }
     for variant in variants {
         let predicted = try { predict_curve(case_circuit(base, args, variant)?, data)? } catch {
             Invalid { why } => fail Invalid { why: "case '${variant.label}': $why" },

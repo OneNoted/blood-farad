@@ -11,13 +11,13 @@ struct LevelCapture {
 fn level_capture(args: Vec<str>) -> LevelCapture needs { std.sys.Fs } fails { Invalid } {
     if args.len() < 7 { fail Invalid { why: "expected ${args[0]} FILE STEP STOP SIGNAL LEVEL1 LEVEL2 [OPTIONS]" } }
     let c = read_circuit(args[1])?
-    let words = [args[0], args[1], args[2], args[3], args[4]]
-    for i in 7..args.len() { words.push(args[i]) }
+    let words = args.slice(0, 5)
+    for i in 7..args.len() { words.push(args[i].clone()) }
     let config = time_options(c, words)?
     if config.selection.probes.len() != 1 || config.selection.format == .Csv {
         fail Invalid { why: "choose one signal and text or JSON output" }
     }
-    let signal = config.selection.probes[0].column
+    let signal = config.selection.probes[0].column.clone()
     let begin = quantity(args[5], signal.unit)?
     let end = quantity(args[6], signal.unit)?
     if begin == end || !(end - begin).is_finite() { fail Invalid { why: "choose distinct levels with a finite difference" } }
@@ -25,6 +25,7 @@ fn level_capture(args: Vec<str>) -> LevelCapture needs { std.sys.Fs } fails { In
     LevelCapture { signal, begin, end, data, json: config.selection.format == .Json }
 }
 
+@derive(std.Json)
 struct Transition {
     rising: bool
     start_s: f64
@@ -33,6 +34,7 @@ struct Transition {
     duration_s: f64
 }
 
+@derive(std.Json)
 struct Cycle {
     start_s: f64
     period_s: f64
@@ -41,6 +43,7 @@ struct Cycle {
     duty: f64
 }
 
+@derive(std.Json)
 struct Timing {
     signal: Column
     low: f64
@@ -63,7 +66,7 @@ fn crossing_time(a: Vec<f64>, b: Vec<f64>, level: f64) -> f64 fails { Invalid } 
     let t = if delta.is_finite() { (level - a[1]) / delta }
             else { (level / scale - a[1] / scale) / (b[1] / scale - a[1] / scale) }
     if t < 0.0 || t > 1.0 || !t.is_finite() { fail Invalid { why: "crossing outside sample interval" } }
-    t.mul_add(b[0] - a[0], a[0])
+    std.f64.fma(t, b[0] - a[0], a[0])
 }
 
 fn transitions(rows: Vec<Vec<f64>>, low: f64, high: f64) -> Vec<Transition> fails { Invalid } {
@@ -109,19 +112,19 @@ fn transitions(rows: Vec<Vec<f64>>, low: f64, high: f64) -> Vec<Transition> fail
 
 fn timing(data: LevelCapture) -> Timing fails { Invalid } {
     let edges = transitions(data.data.rows, data.begin, data.end)?
-    let result = Timing { signal: data.signal, low: data.begin, high: data.end, edges }
+    let result = Timing { signal: data.signal.clone(), low: data.begin, high: data.end, edges: edges.clone() }
     let rises: u64 = 0
     let falls: u64 = 0
-    let rise_time = 0.0
-    let fall_time = 0.0
+    let rise_time: f64 = 0.0
+    let fall_time: f64 = 0.0
     for edge in edges {
         if edge.rising { rises += 1; rise_time += edge.duration_s }
         else { falls += 1; fall_time += edge.duration_s }
     }
     if rises > 0 { result.mean_rise_s = .Some(rise_time / rises.to_f64()) }
     if falls > 0 { result.mean_fall_s = .Some(fall_time / falls.to_f64()) }
-    let elapsed = 0.0
-    let active = 0.0
+    let elapsed: f64 = 0.0
+    let active: f64 = 0.0
     let i: u64 = 0
     while i + 2 < edges.len() {
         let start = edges[i].midpoint_s

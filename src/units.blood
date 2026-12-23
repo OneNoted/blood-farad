@@ -50,6 +50,11 @@ fn resistance(text: str) -> f64 fails { Invalid } {
     value
 }
 
+fn plain(value: f64) -> str {
+    let text = "$value"
+    if text.ends_with(".0") { text[0..text.len() - 2].clone() } else { text }
+}
+
 fn engineering(value: f64, unit: str) -> str {
     if !value.is_finite() { return "undefined" }
     if value == 0.0 { return "0 $unit" }
@@ -65,9 +70,9 @@ fn engineering(value: f64, unit: str) -> str {
         while scaled.abs() >= 10.0 { scaled /= 10.0; exponent += 1 }
         scaled = (scaled * 1e6).round() / 1e6
         if scaled.abs() == 10.0 { scaled /= 10.0; exponent += 1 }
-        return "${scaled}e$exponent $unit"
+        return "${plain(scaled)}e$exponent $unit"
     }
     scaled = (scaled * 1e6).round() / 1e6
     if scaled.abs() == 1000.0 && index + 1 < prefixes.len() { scaled /= 1000.0; index += 1 }
-    "$scaled ${prefixes[index]}$unit"
+    "${plain(scaled)} ${prefixes[index]}$unit"
 }

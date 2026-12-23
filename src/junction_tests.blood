@@ -12,7 +12,7 @@ test "model syntax rejects unsupported coefficients and malformed assignments" {
     for line in [".model", ".model d1 d(is=1n", ".model d1 d(n=0)", ".model d1 d(is=1n,)",
                  ".model d1 d(N=1 n=2)", ".model d1 d(RS=1)", ".model d1 d(IS=2V)",
                  ".model d1 d(N=)", ".model d1 d(N 1)", ".model d1 d(IS=1e-50)", ".model d1 d(N=30)"] {
-        assert (try diode_model(model_spec(line)?)) is .Err
+        assert (try { diode_model(model_spec(line)?)? }) is .Err
     }
 }
 

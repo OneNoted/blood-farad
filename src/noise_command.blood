@@ -20,7 +20,7 @@ fn noise_text(result: NoiseReport, format: Format) -> str {
     for item in result.sources {
         let scale = engineering(item.amps_per_root_hz, "A/√Hz")
         let percent = (item.variance_share * 1e6).round() / 1e4
-        text.push("\n${item.name}  ${item.mechanism}  $scale  ${engineering(item.output_rms, "V")}  $percent%")
+        text.push("\n${item.name}  ${item.mechanism}  $scale  ${engineering(item.output_rms, "V")}  ${plain(percent)}%")
     }
     text
 }

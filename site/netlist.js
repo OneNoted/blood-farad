@@ -32,7 +32,7 @@ export function say(value, unit, digits = 3) {
   if (unit.startsWith("dB")) return `${signed(value.toFixed(1))} dB`
   const [number, power] = scaled(value, digits)
   const letter = { u: "µ", Meg: "M" }[LETTERS.get(power)] ?? LETTERS.get(power)
-  return `${signed(number)} ${letter}${unit}`.trimEnd()
+  return `${signed(number)}${unit ? " " : ""}${letter}${unit}`
 }
 
 export function stops(unit, centre) {

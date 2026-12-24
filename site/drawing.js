@@ -145,7 +145,7 @@ function listed(circuit, width, chip) {
       sheet.labels.push({ text: base, x: x - 8, y: y + 36, start: true }, { text: part.name, x: x + 34, y: y + 49, start: true })
       continue
     }
-    sheet.place(part, [x, y, x, y + 88])
+    sheet.place(part, [x, y, x, y + 88], { nudge: part.knobs.length > 1 ? 14 : 0 })
     name(part.nodes[0], x, y)
     name(part.nodes[1], x, y + 88, true)
     if (!part.knobs.length) sheet.labels.push({ text: part.name, x: x + 20, y: y + 49, start: true })

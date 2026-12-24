@@ -130,7 +130,7 @@ function present({ view, window, answers, old }) {
     spectrum: { unit: "Hz", range: [0, 80 / window] },
   }[view] ?? { unit: "Hz", log: true, range: [readNumber(from), readNumber(to)] }
   screen.show({ axis, lanes: [...lanes.values()].filter((lane) => lane.series.some((series) => !series.before)) })
-  bench.classList.toggle("changed", !same)
+  bench.classList.toggle("changed", !same && old !== null)
   const total = answers.reduce((sum, answer) => sum + answer.ms, 0)
   $("#speed").textContent = `${first.curves.x.length} points in ${total < 10 ? total.toFixed(1) : Math.round(total)} ms`
 }
@@ -157,7 +157,8 @@ function tell(view, reading, answers) {
     return
   }
   const unit = channel.signal.unit
-  output.textContent = `${channel.signal.name} from ${say(Math.min(...values), unit)} to ${say(Math.max(...values), unit)}`
+  const [low, high] = [say(Math.min(...values), unit), say(Math.max(...values), unit)]
+  output.textContent = low === high ? `${channel.signal.name} stays at ${low}` : `${channel.signal.name} from ${low} to ${high}`
 }
 
 function complain({ error, line }) {
@@ -267,6 +268,10 @@ function placeKnobs() {
   for (const old of sheet.querySelectorAll(".knob")) if (!wanted.has(old.id)) old.remove()
   for (const { part, x, y, side } of drawing.knobs) {
     let box = document.getElementById(`knob-${part.id}`)
+    if (box && box.querySelectorAll(".field").length !== part.knobs.length) {
+      box.remove()
+      box = null
+    }
     if (!box) {
       box = document.createElement("div")
       box.id = `knob-${part.id}`
@@ -498,18 +503,17 @@ function readText(text) {
     const all = everySignal()
     if (!all.length) return simulate()
     const kept = state.probes.filter((probe) => all.includes(probe.signal))
-    state.probes = kept.length ? kept : [{ signal: all[0], at: null }]
+    const best = all.includes("v(out)") ? "v(out)" : `v(${parsed.nodes.at(-1)})`
+    state.probes = kept.length ? kept : [{ signal: best, at: null }]
     buildChannels()
     measureSheet()
   } else {
-    const missing = drawing.knobs.some(({ part }) => {
-      const fields = document.getElementById(`knob-${part.id}`).querySelectorAll(".field").length
-      return parsed.parts.find((item) => item.id === part.id).knobs.length > fields
+    const other = parsed.parts.some((part) => {
+      const fields = document.getElementById(`knob-${part.id}`)?.querySelectorAll(".field").length ?? 0
+      return part.knobs.length > 0 && part.knobs.length !== fields
     })
-    if (missing) {
-      for (const old of sheet.querySelectorAll(".knob")) old.remove()
-      measureSheet()
-    } else readKnobs()
+    if (other) measureSheet()
+    else readKnobs()
   }
   simulate()
 }

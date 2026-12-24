@@ -47,7 +47,8 @@ function rangeOf(lane, before) {
   if (low > high) return before ?? [lane.log ? 1e-9 : -1, 1]
   if (lane.log) return [10 ** Math.floor(Math.log10(low) + 0.02), 10 ** Math.ceil(Math.log10(high) - 0.02)]
   if (lane.floor) low = Math.max(low, high - lane.floor)
-  const span = high - low || Math.abs(high) || 1
+  const reach = Math.max(Math.abs(low), Math.abs(high))
+  const span = high - low > 1e-4 * reach ? high - low : reach || 1
   if (before && low >= before[0] - span * 0.002 && high <= before[1] + span * 0.002 && span > 0.4 * (before[1] - before[0])) return before
   const [from, to] = [low >= 0 && low < span * 0.05 ? 0 : low - span * 0.04, high + span * 0.04]
   if (lane.unit === "°") return [45 * Math.floor(low / 45), 45 * Math.ceil(high / 45)]

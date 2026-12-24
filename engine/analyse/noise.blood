@@ -85,8 +85,8 @@ pub fn Impedance.run(impedance: Impedance, circuit: Circuit) -> Curves fails { F
     for frequency in hz {
         let z = network.weigh(port, frequency)?.drop(drive)
         let size = finite(z.magnitude(), signal.name) catch { fault => fail fault.at(.Frequency(frequency)) }
-        curves.push_row(frequency, [z.re, z.im, size])
-        curves.channels[3].values.push(if size == 0.0 { .None } else { .Some(z.degrees()) })
+        let angle: Option<f64> = if size == 0.0 { .None } else { .Some(z.degrees()) }
+        curves.push_row(frequency, [.Some(z.re), .Some(z.im), .Some(size), angle])
     }
     curves
 }
@@ -123,6 +123,33 @@ pub fn Noise.run(noise: Noise, circuit: Circuit) -> NoiseBudget fails { Fault } 
     circuit.noise(output, port, input, hz, !noise.span.linear)?
 }
 
+priv struct Tally {
+    shares: Vec<f64>
+    output: f64 = 0.0
+    input: Option<f64>
+    last: Option<NoiseSample> = .None
+}
+
+priv fn Tally.add(mut tally: Tally, move sample: NoiseSample) fails { Fault } {
+    if sample.input is .None { tally.input = .None }
+    if tally.last is .Some(before) {
+        let (low, high) = (before.hz, sample.hz)
+        tally.output = 0.0
+        for k in 0..tally.shares.len() {
+            tally.shares[k] = tally.shares[k].hypot(band_noise(low, high, before.parts[k], sample.parts[k]))
+            tally.output = tally.output.hypot(tally.shares[k])
+        }
+        if tally.input is .Some(total) && before.gain is .Some(first) && sample.gain is .Some(last) {
+            for k in 0..sample.parts.len() {
+                total = total.hypot(band_noise(low, high, before.parts[k] / first, sample.parts[k] / last))
+            }
+            tally.input = .Some(total)
+        }
+        let _ = finite(tally.output + (tally.input ?? 0.0), "the integrated noise")?
+    }
+    tally.last = .Some(sample)
+}
+
 pub fn Circuit.noise(
     circuit: Circuit,
     output: Signal,
@@ -138,6 +165,7 @@ pub fn Circuit.noise(
         title: circuit.title.clone(), axis: frequency_axis(), log,
         channels: [Channel.new(output, .OutputDensity, .VoltPerRootHertz), Channel.new(output, .OutputRms, .Volt)],
     }
+    let tally = Tally { shares: Vec.filled(sources.len(), 0.0f64), input: .None }
     let referred: Option<Signal> = .None
     if input is .Some(k) {
         let signal = circuit.drive_signal(k)?
@@ -145,31 +173,21 @@ pub fn Circuit.noise(
         curves.channels.push(Channel.new(ratio, .Gain, ratio.unit))
         curves.channels.push(Channel.new(signal, .InputDensity, signal.unit.density()))
         curves.channels.push(Channel.new(signal, .InputRms, signal.unit))
+        tally.input = .Some(0.0)
         referred = .Some(move signal)
     }
-    let shares = Vec.filled(sources.len(), 0.0f64)
-    let (output_rms, input_rms): (f64, Option<f64>) = (0.0, if input is .Some(_) { .Some(0.0) } else { .None })
-    let previous: Option<NoiseSample> = .None
     for frequency in hz {
         let sample = network.sample_noise(sources, port, input, frequency)?
-        if previous is .Some(before) {
-            input_rms = integrate_input(before, sample, input_rms)
-            output_rms = 0.0
-            for k in 0..shares.len() {
-                shares[k] = shares[k].hypot(band_noise(before.hz, sample.hz, before.parts[k], sample.parts[k]))
-                output_rms = output_rms.hypot(shares[k])
-            }
-            let _ = finite(output_rms + (input_rms ?? 0.0), "the integrated noise")?
-        } else if sample.input is .None { input_rms = .None }
-        curves.push_row(frequency, [sample.output, output_rms])
-        if input is .Some(_) {
-            curves.channels[2].values.push(sample.gain)
-            curves.channels[3].values.push(sample.input)
-            curves.channels[4].values.push(input_rms)
-        }
-        previous = .Some(move sample)
+        let (density, gain, referred_density) = (sample.output, sample.gain, sample.input)
+        tally.add(move sample)?
+        let row: Vec<Option<f64>> = [.Some(density), .Some(tally.output), gain, referred_density, tally.input]
+        row.truncate(curves.channels.len())
+        curves.push_row(frequency, row)
     }
-    NoiseBudget { output: output.clone(), input: referred, output_rms, input_rms, sources: rank(sources, shares, output_rms), curves }
+    NoiseBudget {
+        output: output.clone(), input: referred, output_rms: tally.output, input_rms: tally.input,
+        sources: rank(sources, tally.shares, tally.output), curves,
+    }
 }
 
 priv fn Circuit.drive_signal(circuit: Circuit, k: u64) -> Signal fails { Fault } {
@@ -202,16 +220,6 @@ pub fn Network.sample_noise(
         if gain != 0.0 { sample.input = .Some(finite(sample.output / gain, "the input noise")?) }
     }
     sample
-}
-
-priv fn integrate_input(before: NoiseSample, sample: NoiseSample, sum: Option<f64>) -> Option<f64> {
-    let .Some(total) = sum else { return .None }
-    let (first, last) = (before.gain ?? 0.0, sample.gain ?? 0.0)
-    if first == 0.0 || last == 0.0 { return .None }
-    for k in 0..sample.parts.len() {
-        total = total.hypot(band_noise(before.hz, sample.hz, before.parts[k] / first, sample.parts[k] / last))
-    }
-    .Some(total)
 }
 
 pub fn band_noise(low: f64, high: f64, left: f64, right: f64) -> f64 {

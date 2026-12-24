@@ -232,10 +232,11 @@ pub fn Circuit.swing(circuit: Circuit, tolerances: Tolerances) -> Swing fails { 
 }
 
 pub fn Swing.slopes(swing: Swing, probe: Probe, spot: Spot) -> Vec<f64> fails { Fault } {
-    let network = swing.network
-    let factor = network.factor(spot.hz)?
-    let state = network.solve(factor, swing.drive, spot.hz)?
-    [swing.slope(factor, state, shifts, probe, spot)? for shifts in swing.shifts]
+    try {
+        let factor = swing.network.factor(spot.hz)?
+        let state = swing.network.solve(factor, swing.drive, spot.hz)?
+        [swing.slope(factor, state, shifts, probe, spot)? for shifts in swing.shifts]
+    } catch { fault => fail fault.at(.Frequency(spot.hz)) }
 }
 
 priv fn Swing.slope(

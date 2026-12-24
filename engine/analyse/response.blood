@@ -47,31 +47,30 @@ pub fn Network.factor(network: Network, hz: f64) -> Factor<Phasor> fails { Fault
     let g = network.conductance
     let c = network.storage
     let m = Matrix { size: g.size, cells: [Phasor { re: g.cells[k], im: omega * c.cells[k] } for k in 0..g.cells.len()] }
-    m.factor() catch { why => fail network.explain(why, hz) }
+    m.factor() catch { why => fail network.explain(why) }
 }
 
-priv fn Network.explain(network: Network, why: Unsolvable, hz: f64) -> Fault {
-    let fault = match why {
+priv fn Network.explain(network: Network, why: Unsolvable) -> Fault {
+    match why {
         .TooLarge => overflow("the response"),
         .Singular { unknown } => Problem.Singular { near: network.circuit.unknown_name(unknown) }.fault(),
     }
-    fault.at(.Frequency(hz))
 }
 
 pub fn Network.solve(network: Network, factor: Factor<Phasor>, drive: [Phasor], hz: f64) -> Harmonic fails { Fault } {
-    let solution = factor.solve(drive) catch { why => fail network.explain(why, hz) }
+    let solution = factor.solve(drive) catch { why => fail network.explain(why) }
     Harmonic.new(std.f64.TAU * hz, solution.x)
 }
 
 pub fn Network.respond(network: Network, drive: [Phasor], hz: f64) -> Harmonic fails { Fault } {
-    network.solve(network.factor(hz)?, drive, hz)?
+    try { network.solve(network.factor(hz)?, drive, hz)? } catch { fault => fail fault.at(.Frequency(hz)) }
 }
 
 pub fn Network.weigh(network: Network, output: Port, hz: f64) -> Harmonic fails { Fault } {
     let selector = Vec.filled(network.circuit.size, Phasor {})
     output.inject(mut selector, Phasor { re: -1.0 })
-    let factor = network.factor(hz)?
-    let solution = factor.solve_transposed(selector) catch { why => fail network.explain(why, hz) }
+    let factor = network.factor(hz) catch { fault => fail fault.at(.Frequency(hz)) }
+    let solution = factor.solve_transposed(selector) catch { why => fail network.explain(why).at(.Frequency(hz)) }
     Harmonic.new(std.f64.TAU * hz, solution.x)
 }
 
@@ -131,6 +130,33 @@ pub struct Response {
     @cli.Command(help: "Add the group delay") pub delay: bool
 }
 
+priv struct Track {
+    probe: Probe
+    size: Channel
+    level: Channel
+    phase: Channel
+    delay: Channel
+    angle: Option<f64> = .None
+}
+
+priv fn Track.new(probe: Probe, reference: Option<Probe>) -> Track {
+    let signal = ratio_signal(probe, reference)
+    Track {
+        probe: probe.clone(), size: Channel.new(signal, .Magnitude, signal.unit),
+        level: Channel.new(signal, .Decibels, signal.unit.level()),
+        phase: Channel.new(signal, .Phase, .Degree), delay: Channel.new(signal, .Delay, .Second),
+    }
+}
+
+priv fn Track.push(mut track: Track, value: Phasor, unwrap: bool) fails { Fault } {
+    let size = finite(value.magnitude(), track.probe.signal.name)?
+    let previous: Option<f64> = if unwrap { track.angle } else { .None }
+    track.angle = if size == 0.0 { .None } else { .Some(nearest_turn(value.degrees(), previous)) }
+    track.size.values.push(.Some(size))
+    track.level.values.push(decibels(size))
+    track.phase.values.push(track.angle)
+}
+
 pub fn Response.run(response: Response, circuit: Circuit) -> Curves fails { Fault } {
     let probes = circuit.probes(response.signals)?
     let reference = circuit.reference(response.reference)?
@@ -138,42 +164,37 @@ pub fn Response.run(response: Response, circuit: Circuit) -> Curves fails { Faul
     if hz.len() * probes.len() > MAX_READINGS { fail too_many("pairs of frequency and signal", MAX_READINGS) }
     let network = circuit.network()?
     let drive = network.drive()?
-    let curves = Curves { title: circuit.title.clone(), axis: frequency_axis(), log: !response.span.linear }
-    for probe in probes {
-        let signal = ratio_signal(probe, reference)
-        curves.channels.push(Channel.new(signal, .Magnitude, signal.unit))
-        curves.channels.push(Channel.new(signal, .Decibels, signal.unit.level()))
-        curves.channels.push(Channel.new(signal, .Phase, .Degree))
-        if response.delay { curves.channels.push(Channel.new(signal, .Delay, .Second)) }
-    }
-    let width = if response.delay { 4u64 } else { 3 }
-    let angles: Vec<Option<f64>> = Vec.filled(probes.len(), .None)
+    let tracks = [Track.new(probe, reference) for probe in probes]
     for frequency in hz {
-        let factor = network.factor(frequency)?
-        let state = network.solve(factor, drive, frequency)?
-        curves.x.push(frequency)
-        for k in 0..probes.len() {
-            let value = state.ratio(network.circuit, probes[k], reference) catch {
-                fault => fail fault.at(.Frequency(frequency)),
-            }
-            let size = finite(value.magnitude(), probes[k].signal.name)?
-            let previous: Option<f64> = if response.unwrap { angles[k] } else { .None }
-            angles[k] = if size == 0.0 { .None } else { .Some(nearest_turn(value.degrees(), previous)) }
-            curves.channels[width * k].values.push(.Some(size))
-            curves.channels[width * k + 1].values.push(decibels(size))
-            curves.channels[width * k + 2].values.push(angles[k])
+        network.track(mut tracks, drive, frequency, reference, response) catch {
+            fault => fail fault.at(.Frequency(frequency)),
         }
-        if response.delay {
-            let slope = network.slope(factor, state)?
-            for k in 0..probes.len() {
-                let delay = slope.delay(state, network.circuit, probes[k], reference) catch {
-                    fault => fail fault.at(.Frequency(frequency)),
-                }
-                curves.channels[width * k + 3].values.push(delay)
-            }
-        }
+    }
+    let curves = Curves { title: circuit.title.clone(), axis: frequency_axis(), log: !response.span.linear, x: hz }
+    for track in move tracks {
+        curves.channels.append_move([track.size, track.level, track.phase])
+        if response.delay { curves.channels.push(track.delay) }
     }
     curves
+}
+
+priv fn Network.track(
+    network: Network,
+    mut tracks: Vec<Track>,
+    drive: [Phasor],
+    hz: f64,
+    reference: Option<Probe>,
+    response: Response,
+) fails { Fault } {
+    let factor = network.factor(hz)?
+    let state = network.solve(factor, drive, hz)?
+    let slope: Option<Harmonic> = if response.delay { .Some(network.slope(factor, state)?) } else { .None }
+    for track in mut tracks {
+        track.push(state.ratio(network.circuit, track.probe, reference)?, response.unwrap)?
+        if slope is .Some(change) {
+            track.delay.values.push(change.delay(state, network.circuit, track.probe, reference)?)
+        }
+    }
 }
 
 pub fn Circuit.reference(circuit: Circuit, expression: Option<str>) -> Option<Probe> fails { Fault } {

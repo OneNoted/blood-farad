@@ -228,7 +228,8 @@ priv fn Candidate.judge(
         candidate.maximum = readings.to_vec()
     }
     for k in 0..readings.len() {
-        let (goal, value) = (brief.goals[k].clone(), readings[k])
+        let goal = brief.goals[k]
+        let value = readings[k]
         let distance = finite(goal.distance(value), "the distance of ${goal.item.signal().name} from its goal")?
         candidate.passed = candidate.passed && goal.admits(value)
         candidate.minimum[k] = candidate.minimum[k].min(value)

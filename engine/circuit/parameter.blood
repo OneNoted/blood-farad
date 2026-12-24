@@ -87,7 +87,7 @@ pub fn Circuit.parameters(circuit: Circuit) -> Vec<Parameter> {
     parameters
 }
 
-pub fn Element.fields(element: Element) -> Vec<(Field, str)> {
+priv fn Element.fields(element: Element) -> Vec<(Field, str)> {
     if element.main_field() is .Some(field) { return [(field, "")] }
     if element is .Diode { .. } { return [(.Saturation, "[is]"), (.ForwardIdeality, "[n]")] }
     [
@@ -111,7 +111,7 @@ pub fn Circuit.set(mut circuit: Circuit, parameter: Parameter, value: f64) fails
     circuit.parts[parameter.part].element = circuit.parts[parameter.part].element.with(parameter.field, value)
 }
 
-pub fn Element.main_field(element: Element) -> Option<Field> {
+priv fn Element.main_field(element: Element) -> Option<Field> {
     match element {
         .Resistor { .. } => .Some(.Resistance),
         .Capacitor { .. } => .Some(.Capacitance),

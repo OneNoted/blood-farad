@@ -64,9 +64,9 @@ pub fn Channel.label(channel: Channel) -> Signal {
     Signal { name: label, unit: channel.signal.unit }
 }
 
-pub fn Curves.push_row(mut curves: Curves, x: f64, values: [f64]) {
+pub fn Curves.push_row(mut curves: Curves, x: f64, values: Vec<Option<f64>>) {
     curves.x.push(x)
-    for k in 0..values.len() { curves.channels[k].values.push(.Some(values[k])) }
+    for k in 0..values.len() { curves.channels[k].values.push(values[k]) }
 }
 
 pub fn frequency_axis() -> Signal { Signal { name: "frequency", unit: .Hertz } }

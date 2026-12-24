@@ -112,6 +112,6 @@ priv fn Problem.text(problem: Problem) -> str {
             "$part on line $line closes a loop of ideal voltages, remove a source or add a series resistance",
         .Singular { near } => "the equations have no unique solution near $near",
         .Diverged { near, steps, change } =>
-            "no operating point after $steps Newton steps near $near (still moving by ${show(change, .Volt)}), check source levels and current paths",
+            "$near still moves by ${show(change, .Volt)} after $steps Newton steps, check sources and current paths",
     }
 }

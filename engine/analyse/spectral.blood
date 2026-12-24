@@ -63,12 +63,17 @@ priv fn Circuit.check_sampling(circuit: Circuit, plan: Plan) fails { Fault } {
 
 pub fn SpectrumCapture.curves(capture: SpectrumCapture) -> Curves {
     let bins = capture.spectrum.bins
-    let (peak, level) = (Channel.new(capture.signal, .Peak, capture.signal.unit), Channel.new(capture.signal, .Decibels, capture.signal.unit.level()))
+    let unit = capture.signal.unit
+    let peak = Channel.new(capture.signal, .Peak, unit)
+    let level = Channel.new(capture.signal, .Decibels, unit.level())
     let phase = Channel.new(capture.signal, .Phase, .Degree)
     peak.values = [.Some(bin.peak) for bin in bins]
     level.values = [bin.db for bin in bins]
     phase.values = [bin.phase_deg for bin in bins]
-    Curves { title: capture.title.clone(), axis: frequency_axis(), x: [bin.frequency_hz for bin in bins], channels: [peak, level, phase] }
+    Curves {
+        title: capture.title.clone(), axis: frequency_axis(), x: [bin.frequency_hz for bin in bins],
+        channels: [peak, level, phase],
+    }
 }
 
 @derive(cli.Command)

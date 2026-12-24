@@ -51,7 +51,7 @@ pub fn Circuit.sweep(
         let row = sweep_point(work, fixed, probes) catch {
             fault => fail fault.at(.Setting { name: target.signal.name.clone(), value }),
         }
-        curves.push_row(value, row)
+        curves.push_row(value, [.Some(reading) for reading in row])
     }
     curves
 }
@@ -79,7 +79,7 @@ pub fn Variation.run(variation: Variation, circuit: Circuit) -> Curves fails { F
         let row = work.measure(items) catch {
             fault => fail fault.at(.Setting { name: target.signal.name.clone(), value }),
         }
-        curves.push_row(value, row)
+        curves.push_row(value, [.Some(reading) for reading in row])
     }
     curves
 }

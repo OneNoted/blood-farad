@@ -82,7 +82,7 @@ test "exact nulls leave a gap in phase and level, and cannot be a reference" {
     for channel in curves.channels[1..] { assert channel.values == [.None, .None, .None] }
     assert curves.channels[0].values == [.Some(0.0), .Some(0.0), .Some(0.0)]
     assert (try analyse(c, "ac 100 1k 3 --ref v(out) v(in)")) is .Err
-    assert response(read_circuit(NOTCH)?, [CUTOFF], "v(out)", .None)?[0].magnitude() < 1e-12
+    assert response(read_circuit(NOTCH)?, [CUTOFF], "v(out)", .None)?[0].magnitude() == 0.0
 }
 
 test "unwrap follows the nearest cycle" {

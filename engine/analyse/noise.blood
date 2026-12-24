@@ -140,7 +140,8 @@ priv fn Tally.add(mut tally: Tally, move sample: NoiseSample) fails { Fault } {
             tally.shares[k] = tally.shares[k].hypot(band_noise(low, high, before.parts[k], sample.parts[k]))
             tally.output = tally.output.hypot(tally.shares[k])
         }
-        if tally.input is .Some(total) && before.gain is .Some(first) && sample.gain is .Some(last) {
+        if tally.input is .Some(sum) && before.gain is .Some(first) && sample.gain is .Some(last) {
+            let total = sum
             for k in 0..sample.parts.len() {
                 total = total.hypot(band_noise(low, high, before.parts[k] / first, sample.parts[k] / last))
             }

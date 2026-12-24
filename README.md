@@ -62,13 +62,13 @@ $ farad op indicator.cir
 Current-limited indicator with a simplified junction
 Newton steps  16
 Node voltages
-  0  0 V
-  rail  3.3 V
-  led  1.858781 V
+  0            0 V
+  rail       3.3 V
+  led   1.858781 V
 Branch drop, current and absorbed power
-  vin  3.3 V  -4.367331 mA  -14.412194 mW
-  rlimit  1.441219 V  4.367331 mA  6.294283 mW
-  dlight  1.858781 V  4.367331 mA  8.117911 mW
+  vin          3.3 V  -4.367331 mA  -14.412194 mW
+  rlimit  1.441219 V   4.367331 mA    6.294283 mW
+  dlight  1.858781 V   4.367331 mA    8.117911 mW
 Max current imbalance  0.022551 fA
 Net absorbed power  0.041633 fW
 ```
@@ -78,11 +78,11 @@ What does another resistor do to the current?
 ```
 $ farad dc indicator.cir Rlimit 100 1k 4 --log 'i(dlight)' 'v(led)'
 Current-limited indicator with a simplified junction
-rlimit  i(dlight)  v(led)
-100 ohm  13.874057 mA  1.912594 V
-215.443469 ohm  6.600307 mA  1.878007 V
-464.158883 ohm  3.138165 mA  1.843393 V
-1 kohm  1.491247 mA  1.808753 V
+      rlimit     i(dlight)      v(led)
+       100 Ω  13.874057 mA  1.912594 V
+215.443469 Ω   6.600307 mA  1.878007 V
+464.158883 Ω   3.138165 mA  1.843393 V
+        1 kΩ   1.491247 mA  1.808753 V
 ```
 
 How much does a 100 kΩ meter change the reading of a sensor bridge?
@@ -91,8 +91,8 @@ How much does a 100 kΩ meter change the reading of a sensor bridge?
 $ farad port thermistor.cir sense ref 100k
 Port  sense to ref
 Open circuit  150 mV
-Source resistance  10.454545 kohm
-With 100 kohm  135.802469 mV  1.358025 uA  184.423106 nW
+Source resistance  10.454545 kΩ
+With 100 kΩ  135.802469 mV  1.358025 µA  184.423106 nW
 ```
 
 `--csv` and `--json` print numbers for other programs. `M` and `m` both mean milli, as in SPICE; mega is `Meg`.
@@ -108,7 +108,7 @@ With 100 kohm  135.802469 mV  1.358025 uA  184.423106 nW
 
 If you came to read [Blood](https://blood-lang.org), start with [matrix.blood](engine/solve/matrix.blood). One LU solver over a `Scalar` trait serves the real equations of a bias point and the complex ones of a frequency, and its transposed solve gives every noise source from a single factorization. A function that touches files or the clock has to say so in its signature, and the compiler checks that. The engine has no such function. The types of the analyses are shared too: a command line, a line in a session file and a request from the page are read by the same code.
 
-`mise run test` runs the tests. `mise run oracle` needs Python and ngspice, and compares bias voltages, AC phasors, transient samples and noise densities of the examples and of random networks. `mise run site` builds the website into `build/site`.
+`mise run test` runs the tests. `mise run oracle` needs Python and ngspice, and compares bias voltages and AC phasors of the examples and of random networks, and waveforms, impedances and noise of several examples. `mise run site` builds the website into `build/site`.
 
 ## Limits
 

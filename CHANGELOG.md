@@ -8,17 +8,16 @@ New:
 
 - The page draws five circuits with a slider on every part, simulates while you drag, and takes your own netlist. Probes can be put on any wire or part.
 - `farad.wasm` and `farad.js` for your own pages, with a [guide](docs/browser.md).
-- Every command has `--help` with all its arguments, and `--version` prints the version.
+- Every command has `--help` with all its arguments.
 - Options may stand anywhere on the line.
 - `farad scope` works from any folder, because the page is inside the program.
-- A mistake in a netlist is reported with its file, line and part.
 - Programs for Linux and macOS.
 
 Changed:
 
-- Without a command the program ends with status 2 and a usage error.
+- Tables are lined up in columns, and what people read says Ω and µ. Input, CSV and JSON keep `ohm`.
 - Error messages have a new wording.
-- In CSV, spectrum columns are named `db(v(out))` and `phase(v(out))`. They were `db` and `phase`.
+- In CSV, whole numbers have no `.0`, and spectrum columns are named `db(v(out))` and `phase(v(out))`. They were `db` and `phase`.
 - In session JSON, runs carry their title, and `vary` studies have the view `magnitude`.
 - A phase of -180° is written as 180°.
 

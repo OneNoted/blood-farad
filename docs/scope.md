@@ -80,6 +80,6 @@ Export offers three formats.
 - SVG redraws the plot at 1280 pixels wide with the selected traces, cursor markers and readouts.
 - JSON includes every study, every original sample and all comparison settings, regardless of zoom or visibility. Undefined measurements are `null`. The saved URL fragment carries the view, cursor and zoom state separately.
 
-The session format allows 20 studies, four comparisons per study and eight assignments per manually written comparison. Each run is limited to 8,193 plotted positions and 16 output channels. A complete report can contain 250,000 numbers including horizontal positions. Session files are limited to 64 KiB and each circuit to 128 KiB. Only share a report if its netlists, titles, filenames, observations, design briefs and comparison values are suitable for the recipient.
+The session format allows 20 studies, four comparisons per study and eight assignments per manually written comparison. Each run is limited to 8,193 plotted positions and 16 output channels. A complete report can contain 250,000 numbers including horizontal positions. Session files are limited to 64 KiB and each circuit to 1 MiB. Only share a report if its netlists, titles, filenames, observations, design briefs and comparison values are suitable for the recipient.
 
 With Node and Chromium installed, run `mise run test-page` for browser interaction, responsive layout and file export checks. Set `CHROME` to select the executable.

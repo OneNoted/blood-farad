@@ -207,7 +207,7 @@ console.log(curves.x, curves.channels[0].values)</pre>
   <div>
     <h2>How it works</h2>
     <p>Farad writes one equation for each node and solves them together. Diodes and transistors bend, so it repeats the solution with a new tangent until nothing moves. For a waveform it does that step after step, takes every step twice, once whole and once in halves, and shortens it when the two disagree.</p>
-    <p>The results are compared with ngspice: bias voltages, AC phasors, transient samples and noise densities of the examples and of random networks agree.</p>
+    <p>The results are compared with ngspice. Bias voltages and AC responses agree for every example that has them and for random networks, and so do waveforms, impedances and noise of several examples.</p>
     <p>The engine never reads a file or the clock. In Blood a function that does has to say so in its signature, and the compiler checks it, so the same code runs in the terminal and here.</p>
   </div>
   <div>

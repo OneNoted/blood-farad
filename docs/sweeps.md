@@ -17,7 +17,7 @@ build/farad dc examples/feedback.cir Vin 200m -200m 9 'v(out)' 'i(eamp)' --json
 build/farad dc examples/feedback.cir Eamp 1k 1Meg 4 --log 'v(out)'
 ```
 
-The `dc` command takes a file, component name, first value, last value and point count. Both endpoints are included. Use [per-device fields](tolerances.md#test-one-change) such as `Qgain[bf]` to vary an individual model parameter. Choose 2 to 20,001 points. Add `--log` immediately after the count for a geometric progression with strictly positive endpoints. Descending order is supported. A singular or out-of-range sample stops the command without printing a partial table.
+The `dc` command takes a file, component name, first value, last value and point count. Both endpoints are included. Use [per-device fields](tolerances.md#test-one-change) such as `Qgain[bf]` to vary an individual model parameter. Choose 2 to 20,001 points. Add `--log` for a geometric progression with strictly positive endpoints. Descending order is supported. A singular or out-of-range sample stops the command without printing a partial table.
 
 In a linear circuit an independent source sweep factors the fixed system once. Changing a passive value or dependent gain changes the matrix, so each setting gets its own factorization. The input file stays unchanged.
 

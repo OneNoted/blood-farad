@@ -41,4 +41,4 @@ Newton iteration solves for corrections to node voltages and branch currents. Th
 
 A failure names the operating point or time and, where possible, the affected branch. Check source directions, supply levels and DC return paths. An ideal current source trying to force reverse current beyond saturation may have no finite solution. A smaller time step can help near rapid changes of bias. The `newton_steps` and `hardest_solve` statistics count work during time stepping, including rejected trials, and exclude the initial bias.
 
-The optional reference suite compares direct junction biases with a separate bisection of the resistor load line. It also checks ngspice DC, frequency and transient results. Small differences in thermal constants and reverse-bias approximations can be visible at high precision.
+`mise run oracle` compares bias points, frequency responses and waveforms with ngspice. Small differences in thermal constants and reverse-bias approximations can be visible at high precision.

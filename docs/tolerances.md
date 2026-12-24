@@ -53,6 +53,6 @@ build/farad sensitivity examples/active-lowpass.cir examples/active-lowpass.tol 
 build/farad sensitivity examples/preamp.cir examples/preamp.tol 'v(collector)' --json
 ```
 
-Each row varies a single group. An `@` prefix denotes an independent parameter. The signed slope is the derivative with respect to the group offset at zero, expressed in the output unit for one full tolerance. The last two columns solve the whole circuit at offsets −1 and +1 for that group. Strong asymmetry about nominal warns that the linear approximation may miss the limiting setting.
+Each row varies a single group. A row for a shared group lists its members with their signs. In JSON an independent parameter has the prefix `@`. The signed slope is the derivative with respect to the group offset at zero, expressed in the output unit for one full tolerance. The last two columns solve the whole circuit at offsets −1 and +1 for that group. Strong asymmetry about nominal warns that the linear approximation may miss the limiting setting.
 
 Farad differentiates the modified nodal equations and reuses their nominal factorization. AC analysis propagates the change through both the nonlinear bias and the complex signal. The magnitude of a phasor crossing through zero may have a cusp. In that case, use finite variations. The first-order half range sums absolute slopes. The uniform standard deviation is `sqrt(sum(slope²) / 3)`. Both estimates assume a locally linear response.

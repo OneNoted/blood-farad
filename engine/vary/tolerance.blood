@@ -20,14 +20,9 @@ pub struct Tolerances {
 pub enum Regime { Steady, Swinging }
 
 pub fn Circuit.read_tolerances(circuit: Circuit, text: str, regime: Regime) -> Tolerances fails { Fault } {
-    if text.len() > LONGEST_LIST { fail refused("the tolerance file is longer than 64 KiB") }
     let tolerances = Tolerances {}
-    let number: u64 = 0
-    for raw in text.lines() {
-        number += 1
-        let words = statement(raw).split_whitespace()
-        if words.is_empty() { continue }
-        tolerances.read_line(circuit, words, regime) catch { fault => fail fault.at(.Line(number)) }
+    for line in read_statements(text, LONGEST_LIST)? {
+        tolerances.read_line(circuit, line.text.split_whitespace(), regime) catch { fault => fail fault.at(.Line(line.number)) }
     }
     if tolerances.spreads.is_empty() { fail refused("the tolerance file names no parameter") }
     tolerances

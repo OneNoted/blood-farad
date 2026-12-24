@@ -59,13 +59,9 @@ pub struct Shortlist {
 }
 
 pub fn Circuit.read_brief(circuit: Circuit, text: str) -> Brief fails { Fault } {
-    if text.len() > LONGEST_LIST { fail refused("the design brief is longer than 64 KiB") }
     let brief = Brief {}
-    let number: u64 = 0
-    for raw in text.lines() {
-        number += 1
-        let words = statement(raw).split_whitespace()
-        if !words.is_empty() { brief.read_line(circuit, words) catch { fault => fail fault.at(.Line(number)) } }
+    for line in read_statements(text, LONGEST_LIST)? {
+        brief.read_line(circuit, line.text.split_whitespace()) catch { fault => fail fault.at(.Line(line.number)) }
     }
     brief.check(circuit)?
     brief

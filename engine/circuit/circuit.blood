@@ -163,5 +163,7 @@ pub fn Circuit.unknown_name(circuit: Circuit, unknown: u64) -> str {
 
 pub fn Circuit.describe(circuit: Circuit) -> str {
     let title = if circuit.title == "" { "" } else { "${circuit.title}\n" }
-    "$title${circuit.parts.len()} elements, ${circuit.nodes.len() - 1} non-ground nodes, ${circuit.size - 1} unknowns"
+    let parts = counted(circuit.parts.len(), "element", "elements")
+    let nodes = counted(circuit.nodes.len() - 1, "non-ground node", "non-ground nodes")
+    "$title$parts, $nodes, ${counted(circuit.size - 1, "unknown", "unknowns")}"
 }

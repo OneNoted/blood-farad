@@ -24,6 +24,13 @@ test "a fault knows its line" {
     assert result is .Err(fault) && fault.line() == .Some(2) && fault.problem is .NotANumber(_)
 }
 
+test "a byte order mark is skipped and control characters are refused" {
+    assert read_circuit("\u{feff}V1 a 0 1\r\nR1\ta 0 1k\r\n")?.parts.len() == 2
+    for text in ["V1 a 0 1\n\u{0}\u{0}", "* ok\n.title a\u{1b}[31m", "V1 a 0 1\nR1 a 0 1k\u{7f}"] {
+        assert netlist_error(text).starts_with("line 2: a control character")
+    }
+}
+
 test "no unknown statements or trailing junk are ignored" {
     for text in [
         "", "* just a comment", "V1 a 0 DC", "V1", "R1 a 0 1 t", "J1 a 0 1", ".include models", ".title",

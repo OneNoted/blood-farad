@@ -1,7 +1,6 @@
 namespace farad
 
 priv const LONGEST_NETLIST: u64 = 1_048_576
-priv const LONGEST_LINE: u64 = 4096
 
 @derive(Copy, Eq)
 priv enum Kind {
@@ -46,27 +45,13 @@ struct Draft {
 }
 
 pub fn read_circuit(text: str) -> Circuit fails { Fault } {
-    if text.len() > LONGEST_NETLIST { fail refused("the netlist is longer than 1 MiB") }
     let draft = Draft {}
-    let number: u64 = 0
-    for raw in text.lines() {
-        number += 1
-        if raw.len() > LONGEST_LINE { fail refused("longer than $LONGEST_LINE bytes").at(.Line(number)) }
-        let line = statement(raw)
-        if line != "" { draft.read_line(line, number) catch { fault => fail fault.at(.Line(number)) } }
+    for line in read_statements(text, LONGEST_NETLIST)? {
+        draft.read_line(line.text, line.number) catch { fault => fail fault.at(.Line(line.number)) }
     }
     if draft.cards.is_empty() { fail refused("the netlist has no elements") }
     if !draft.grounded { fail refused("nothing is connected to ground, call one terminal 0 or GND") }
     draft.finish()?
-}
-
-pub fn statement(raw: str) -> str {
-    let text = raw.trim()
-    if text.starts_with("*") { return "" }
-    for i in 0..text.len() {
-        if text.byte(i) == ';' || text.byte(i) == '$' { return text[..i].trim() }
-    }
-    text
 }
 
 pub fn read_name(raw: str) -> str fails { Fault } {
@@ -104,7 +89,7 @@ fn Draft.read_card(mut draft: Draft, words: [str], line: u64) fails { Fault } {
     let name = read_name(words[0])?
     if draft.cards.len() == MAX_PARTS { fail too_many("elements", MAX_PARTS) }
     if (draft.cards.find_index { card => card.name == name }) is .Some(k) {
-        fail repeated("element first declared on line ${draft.cards[k].line},", name)
+        fail refused("'$name' was first declared on line ${draft.cards[k].line}")
     }
     let kind = kind_of(name)?
     let last = 1 + kind.terminals()

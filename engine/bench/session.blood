@@ -56,15 +56,10 @@ struct Entry {
 }
 
 pub fn read_session(text: str) -> Session fails { Fault } {
-    if text.len() > LONGEST_LIST { fail refused("the session is longer than 64 KiB") }
     let title: Option<str> = .None
     let entries: Vec<Entry> = []
-    let number: u64 = 0
-    for raw in text.lines() {
-        number += 1
-        let line = raw.trim()
-        if line == "" || line.starts_with("*") { continue }
-        read_line(mut title, mut entries, line, number) catch { fault => fail fault.at(.Line(number)) }
+    for line in read_lines(text, LONGEST_LIST)? {
+        read_entry(mut title, mut entries, line.text, line.number) catch { fault => fail fault.at(.Line(line.number)) }
     }
     if entries.is_empty() { fail refused("a session needs at least one study") }
     let experiments = [
@@ -73,7 +68,7 @@ pub fn read_session(text: str) -> Session fails { Fault } {
     Session { title: title ?? "", experiments }
 }
 
-priv fn read_line(mut title: Option<str>, mut entries: Vec<Entry>, line: str, number: u64) fails { Fault } {
+priv fn read_entry(mut title: Option<str>, mut entries: Vec<Entry>, line: str, number: u64) fails { Fault } {
     let head = line.split_whitespace()[0].clone()
     let body = line[head.len()..].trim()
     if title is .None {

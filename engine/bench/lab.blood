@@ -92,18 +92,17 @@ pub fn Session.run(session: Session, files: [File]) -> Lab fails { Fault } {
     lab
 }
 
+pub fn Lab.size(lab: Lab) -> str {
+    "${counted(lab.studies.len(), "study", "studies")}, ${counted(lab.runs, "run", "runs")}"
+}
+
 priv fn text_of(files: [File], name: str) -> str fails { Fault } {
     let k = (files.find_index { file => file.name == name }) ?? fail unknown("file", name)
     files[k].text.clone()
 }
 
-priv fn tidy(text: str) -> str {
-    let source = ""
-    for raw in text.lines() {
-        let line = statement(raw)
-        if line != "" { source.push("$line\n") }
-    }
-    source
+priv fn tidy(text: str) -> str fails { Fault } {
+    std.text.join(["${line.text}\n" for line in read_statements(text, text.len())?], "")
 }
 
 pub fn Experiment.run(experiment: Experiment, files: [File], mut allowance: Allowance) -> LabStudy fails { Fault } {
@@ -111,7 +110,7 @@ pub fn Experiment.run(experiment: Experiment, files: [File], mut allowance: Allo
     let base = read_circuit(deck) catch { fault => fail fault.at(.File(experiment.circuit.clone())) }
     let study = LabStudy {
         key: experiment.key.clone(), title: experiment.title.clone(), note: experiment.note.clone(),
-        kind: experiment.analysis.name(), file: experiment.circuit.clone(), source: tidy(deck),
+        kind: experiment.analysis.name(), file: experiment.circuit.clone(), source: tidy(deck)?,
         analysis: experiment.command.clone(),
     }
     let cases = experiment.cases.clone()
@@ -237,7 +236,7 @@ priv fn choose_parts(circuit: Circuit, text: str, file: str, mut cases: Vec<Case
         cases.push(Case { label: "Limiting corner", changes: corner })
     }
     if cases.len() > MOST_CASES + 1 { fail too_many("comparisons with the chosen parts", MOST_CASES) }
-    LabDesign { file: file.clone(), source: tidy(text), selected_run, report }
+    LabDesign { file: file.clone(), source: tidy(text)?, selected_run, report }
 }
 
 priv fn Circuit.overlay(

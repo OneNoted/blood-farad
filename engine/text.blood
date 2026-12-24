@@ -1,0 +1,47 @@
+namespace farad
+
+priv const LONGEST_LINE: u64 = 4096
+priv const BYTE_ORDER_MARK: str = "\u{feff}"
+
+pub struct Line {
+    pub number: u64
+    pub text: str
+}
+
+pub fn read_lines(text: str, limit: u64) -> Vec<Line> fails { Fault } {
+    if text.len() > limit { fail refused("the text is longer than ${limit / 1024} KiB") }
+    let lines: Vec<Line> = []
+    let number: u64 = 0
+    for raw in (text.strip_prefix(BYTE_ORDER_MARK) ?? text.clone()).lines() {
+        number += 1
+        if raw.len() > LONGEST_LINE { fail refused("longer than $LONGEST_LINE bytes").at(.Line(number)) }
+        if has_control(raw) { fail refused("a control character, save it as plain text").at(.Line(number)) }
+        let line = raw.trim()
+        if line != "" && !line.starts_with("*") { lines.push(Line { number, text: line }) }
+    }
+    lines
+}
+
+pub fn read_statements(text: str, limit: u64) -> Vec<Line> fails { Fault } {
+    let lines = read_lines(text, limit)?
+    for line in mut lines { line.text = before_comment(line.text) }
+    lines.retain { line => line.text != "" }
+    lines
+}
+
+priv fn before_comment(line: str) -> str {
+    for i in 0..line.len() {
+        if line.byte(i) == ';' || line.byte(i) == '$' { return line[..i].trim() }
+    }
+    line.clone()
+}
+
+priv fn has_control(line: str) -> bool {
+    for i in 0..line.len() {
+        let c = line.byte(i)
+        if (c < 32 && c != '\t' && c != '\r') || c == 127 { return true }
+    }
+    false
+}
+
+pub fn counted(n: u64, one: str, many: str) -> str { "$n ${if n == 1 { one } else { many }}" }

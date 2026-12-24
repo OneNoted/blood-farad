@@ -35,6 +35,8 @@ build/farad tolerance examples/bridge.cir examples/matched.tol 'v(sense,ref)' --
 build/farad tolerance examples/active-lowpass.cir examples/active-lowpass.tol 'v(out)' --at 1k --ref 'v(input)' --samples 500 --seed 321 --min 0.75 --json
 ```
 
+With independent parts, 28 of 32 corners stay inside the window and the lowest reading is 107.15 mV. When the two reference resistors track each other, all 16 corners pass. With the meter connected, the lowest falls to 111.69 mV and only 12 of 16 pass, although the parts are the same.
+
 By default, every independent group takes both endpoints. Five groups produce 32 corners. The first group alternates on each trial. The first trial places every group at −1. A negative member sign reverses its endpoints. A corner study can miss an interior peak, such as a filter tuned into resonance.
 
 `--samples` replaces corners with independent uniform draws between −1 and +1 per group. The reproducible generator multiplies its state by 48271 modulo 2147483647 before each draw. The default seed is 1. Seeds range from 1 through 2147483646. Draws follow first occurrence of each group in the file. Uniform tracking is a modeling assumption. Use measured component distributions when assessing manufacturing yield.

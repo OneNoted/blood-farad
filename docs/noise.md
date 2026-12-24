@@ -10,7 +10,7 @@ build/farad impedance examples/bypass.cir 15k 35k 5 'v(load)' --linear
 build/farad impedance examples/bridge.cir 1 1k 4 'v(sense,ref)'
 ```
 
-On the first grid the largest impedance is about 326 mΩ at 25.7 kHz. A dip near 8 MHz reaches about 20 mΩ. Try the Rail impedance study in `mise run demo`. Switching to a shorter wire reduces the peak. The curves depend on the parasitics explicitly placed in the circuit.
+On the first grid the largest impedance is about 326 mΩ at 25.7 kHz. A dip near 8 MHz reaches about 20 mΩ. Try the Rail impedance study in the [lab](https://onenoted.github.io/blood-farad/lab/). Switching to a shorter wire reduces the peak. The curves depend on the parasitics explicitly placed in the circuit.
 
 The port `v(p,n)` measures V(p) − V(n). A test current of one ampere enters p and returns through n. For `v(out)` the return is ground. All loads stay in place. Independent voltage sources become short circuits for this incremental test. Independent current sources contribute no changing current. Existing AC amplitudes and phases are ignored. If a circuit includes junctions the solver first obtains their DC operating point, including source bias.
 

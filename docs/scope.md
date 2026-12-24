@@ -2,8 +2,10 @@
 
 ## Start with the lab
 
+[Open the lab online](https://onenoted.github.io/blood-farad/lab/), or make the same file yourself:
+
 ```sh
-mise run demo
+build/farad scope examples/lab.scope build/farad.html --replace
 ```
 
 Open `build/farad.html` in a current desktop or mobile browser with JavaScript enabled. The file contains the plotted arrays, circuit inputs, solver commands and display code. You can move it to a disconnected machine. Processing a different circuit or changing a component requires another run of Farad.

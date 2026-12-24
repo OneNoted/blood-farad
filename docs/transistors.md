@@ -40,6 +40,8 @@ build/farad phasor examples/preamp.cir 1k 'v(out)' 'ic(qgain)' 'ib(qgain)'
 build/farad tran examples/preamp.cir 10u 3m 'v(signal)' 'v(out)' --csv
 ```
 
+The [follower](../examples/follower.cir) shows why one puts a transistor between a source and a load. Its gain is 0.974, the source sees 124.2 kΩ, and the load sees 25.8 Ω.
+
 `transfer FILE SOURCE SIGNAL` reports a local DC slope at the solved operating point. The input must be an independent current or voltage source. A signed unit perturbation drives the linearized system while all other independent sources keep their bias. The result uses V/V, V/A, A/V or A/A as appropriate. For a voltage source, input resistance is minus the reciprocal of the source current slope. For a current source, it is minus the terminal voltage slope. A voltage input drawing no incremental current reports an open input (`null` in JSON).
 
 A voltage output includes the resistance seen looking into that pair with the input also held fixed. All loads already in the file remain attached. A current output leaves `output_ohms` null. The preamplifier has coupling capacitors, so its DC through-gain is zero. Use the AC command to measure the passband.

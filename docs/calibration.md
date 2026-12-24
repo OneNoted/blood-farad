@@ -52,6 +52,6 @@ The local standard errors use linearized covariance. With sigma supplied, the ca
 
 ## Inspect the remaining errors
 
-Run `mise run demo`. Open `build/farad.html` and select Meter calibration or Filter calibration. Recorded diamonds use the original measurement positions. Error bars extend one supplied standard deviation on each side. In Residuals, hide the nominal case to inspect the fitted errors on a tighter vertical scale. Statistics includes standardized RMS where sigma is present.
+Open the [lab](https://onenoted.github.io/blood-farad/lab/) and select Meter calibration or Filter calibration. Recorded diamonds use the original measurement positions. Error bars extend one supplied standard deviation on each side. In Residuals, hide the nominal case to inspect the fitted errors on a tighter vertical scale. Statistics includes standardized RMS where sigma is present.
 
 The [lab file](../examples/lab.scope) shows how to combine a measured CSV, a nominal circuit and the fitted assignments in one study. The HTML includes all recorded values, uncertainties, model predictions and residuals.

@@ -108,7 +108,7 @@ With 100 kΩ  135.802469 mV  1.358025 µA  184.423106 nW
 
 If you came to read [Blood](https://blood-lang.org), start with [matrix.blood](engine/solve/matrix.blood). One LU solver over a `Scalar` trait serves the real equations of a bias point and the complex ones of a frequency, and its transposed solve gives every noise source from a single factorization. A function that touches files or the clock has to say so in its signature, and the compiler checks that. The engine has no such function. The types of the analyses are shared too: a command line, a line in a session file and a request from the page are read by the same code.
 
-`mise run test` runs the tests. `mise run oracle` needs Python and ngspice, and compares bias voltages and AC phasors of the examples and of random networks, and waveforms, impedances and noise of several examples. `mise run site` builds the website into `build/site`.
+`mise run test` runs the tests. `mise run oracle` needs Python and ngspice, and compares the bias voltages of all examples and of random networks, and the frequency responses, waveforms, impedances and noise of several of them. `mise run site` builds the website into `build/site`.
 
 ## Limits
 

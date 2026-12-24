@@ -16,7 +16,7 @@ pub fn Wave.at(wave: Wave, time: f64) -> f64 {
     match wave {
         .Pulse { delay, period, knots } => {
             let elapsed = (time - delay).max(0.0)
-            interpolate(knots, elapsed - (elapsed / period).floor() * period)
+            interpolate(knots, (elapsed - (elapsed / period).floor() * period).max(0.0))
         },
         .Piecewise { knots } => interpolate(knots, time),
         .Sine { offset, amplitude, hz, delay, damping, radians } => {

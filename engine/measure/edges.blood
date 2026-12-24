@@ -101,15 +101,15 @@ struct Step {
     b: f64
 }
 
-fn Step.leaves(step: Step, level: f64, rising: bool) -> bool {
+priv fn Step.leaves(step: Step, level: f64, rising: bool) -> bool {
     if rising { step.a <= level && step.b > level } else { step.a >= level && step.b < level }
 }
 
-fn Step.reaches(step: Step, level: f64, rising: bool) -> bool {
+priv fn Step.reaches(step: Step, level: f64, rising: bool) -> bool {
     step.has_reached(level, rising) && if rising { step.a < level } else { step.a > level }
 }
 
-fn Step.has_reached(step: Step, level: f64, rising: bool) -> bool {
+priv fn Step.has_reached(step: Step, level: f64, rising: bool) -> bool {
     if rising { step.b >= level } else { step.b <= level }
 }
 

@@ -73,7 +73,7 @@ pub struct LabDesign {
 @derive(Copy)
 struct Allowance { left: u64 }
 
-fn Allowance.spend(mut allowance: Allowance, values: u64) fails { Fault } {
+priv fn Allowance.spend(mut allowance: Allowance, values: u64) fails { Fault } {
     if values > allowance.left { fail too_many("plotted values in one session", MOST_VALUES) }
     allowance.left -= values
 }

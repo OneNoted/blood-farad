@@ -123,7 +123,7 @@ priv fn two_words(text: str) -> (str, str) fails { Fault } {
     (words[0].clone(), words[1].clone())
 }
 
-pub fn read_case(text: str) -> Case fails { Fault } {
+priv fn read_case(text: str) -> Case fails { Fault } {
     let pair = text.split_once("|") catch { _ => fail expected("LABEL | PART=VALUE ...") }
     Case { label: caption(pair.before.trim(), 60)?, changes: read_changes(pair.after)? }
 }
@@ -142,7 +142,7 @@ pub fn read_changes(text: str) -> Vec<Setting> fails { Fault } {
     changes
 }
 
-pub fn session_path(text: str, extension: str) -> str fails { Fault } {
+priv fn session_path(text: str, extension: str) -> str fails { Fault } {
     let inside = !text.split("/").any { part => part == "" || part == "." || part == ".." }
     if !inside || !std.text.lower(text).ends_with(extension) || text.contains("\\") || text.contains(":") {
         fail expected("a $extension file below the folder of the session, got '$text'")

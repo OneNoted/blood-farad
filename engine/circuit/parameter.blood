@@ -38,7 +38,7 @@ pub fn Field.unit(field: Field) -> Unit {
 
 pub fn Field.is_bias(field: Field) -> bool { field is .SourceVoltage | .SourceCurrent }
 
-pub fn Field.is_storage(field: Field) -> bool { field is .Capacitance | .Inductance }
+priv fn Field.is_storage(field: Field) -> bool { field is .Capacitance | .Inductance }
 
 pub fn Field.is_passive(field: Field) -> bool { field is .Resistance || field.is_storage() }
 

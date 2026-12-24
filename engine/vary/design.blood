@@ -238,7 +238,7 @@ priv fn Candidate.judge(
     if corner == 0 { candidate.nominal_score = candidate.score }
 }
 
-pub fn Candidate.beats(a: Candidate, b: Candidate) -> bool {
+priv fn Candidate.beats(a: Candidate, b: Candidate) -> bool {
     if a.passed != b.passed { return a.passed }
     if a.score != b.score { return a.score < b.score }
     a.nominal_score < b.nominal_score

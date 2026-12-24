@@ -27,7 +27,7 @@ pub struct Spectrum {
     pub bins: Vec<Bin> = []
 }
 
-pub fn Window.weight(window: Window, i: u64, n: u64) -> f64 {
+priv fn Window.weight(window: Window, i: u64, n: u64) -> f64 {
     let angle = std.f64.TAU * i.to_f64() / n.to_f64()
     match window {
         .Rectangular => 1.0,
@@ -43,7 +43,7 @@ pub fn check_transform(n: u64) fails { Fault } {
     }
 }
 
-pub fn transform(mut values: Vec<Phasor>) fails { Fault } {
+priv fn transform(mut values: Vec<Phasor>) fails { Fault } {
     let n = values.len()
     check_transform(n)?
     let shift = n.leading_zeros() + 1

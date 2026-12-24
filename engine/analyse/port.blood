@@ -116,7 +116,7 @@ pub fn parallel(a: f64, b: f64) -> f64 {
     small / (1.0 + small / a.max(b))
 }
 
-pub fn tap(supply: f64, upper: f64, lower: f64) -> f64 {
+priv fn tap(supply: f64, upper: f64, lower: f64) -> f64 {
     if upper <= lower { return supply / (1.0 + upper / lower) }
     let ratio = lower / upper
     supply * ratio / (1.0 + ratio)

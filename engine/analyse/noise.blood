@@ -223,7 +223,7 @@ pub fn Network.sample_noise(
     sample
 }
 
-pub fn band_noise(low: f64, high: f64, left: f64, right: f64) -> f64 {
+priv fn band_noise(low: f64, high: f64, left: f64, right: f64) -> f64 {
     if left == right { return left * (high - low).sqrt() }
     if left == 0.0 || right == 0.0 { return left.max(right) * (high - low).sqrt() / 2.0f64.sqrt() }
     let width = log_ratio(low, high)

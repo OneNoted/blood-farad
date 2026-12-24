@@ -2,7 +2,7 @@ namespace farad.cli
 
 priv const LONGEST_FILE: u64 = 4_194_304
 
-pub fn read_file(path: str) -> str needs { std.sys.Fs } fails { farad.Fault } {
+priv fn read_file(path: str) -> str needs { std.sys.Fs } fails { farad.Fault } {
     let bytes = read_bytes(path) catch {
         std.sys.IoError { kind: .NotFound, .. } => fail farad.refused("there is no such file").at(.File(path.clone())),
         std.sys.IoError { kind, .. } => fail farad.refused("the file cannot be read ($kind)").at(.File(path.clone())),
@@ -65,7 +65,7 @@ pub fn save_page(session: str, path: str, replace: bool) -> str needs { std.sys.
     "Saved $path  ${lab.size()}, ${page.len()} bytes"
 }
 
-pub fn page_of(lab: farad.Lab) -> str {
+priv fn page_of(lab: farad.Lab) -> str {
     let data = std.json.encode(lab).replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e")
     PAGE.replace("{{SCOPE_DATA}}", data)
 }

@@ -17,7 +17,7 @@ priv enum Kind {
     Bipolar
 }
 
-struct Card {
+priv struct Card {
     line: u64
     name: str
     kind: Kind
@@ -26,14 +26,14 @@ struct Card {
     values: Vec<str>
 }
 
-struct Model {
+priv struct Model {
     name: str
     device: Device
 }
 
-enum Device { Diode(Junction), Bipolar(Transistor) }
+priv enum Device { Diode(Junction), Bipolar(Transistor) }
 
-struct Draft {
+priv struct Draft {
     title: str = ""
     nodes: Vec<str> = ["0"]
     grounded: bool = false
@@ -70,7 +70,7 @@ pub fn read_node(raw: str) -> str fails { Fault } {
     if name == "gnd" { "0" } else { name }
 }
 
-fn Draft.read_line(mut draft: Draft, line: str, number: u64) fails { Fault } {
+priv fn Draft.read_line(mut draft: Draft, line: str, number: u64) fails { Fault } {
     if draft.ended { fail refused("nothing may follow .end") }
     let words = line.split_whitespace()
     if !words[0].starts_with(".") { return draft.read_card(words, number)? }
@@ -85,7 +85,7 @@ fn Draft.read_line(mut draft: Draft, line: str, number: u64) fails { Fault } {
     }
 }
 
-fn Draft.read_card(mut draft: Draft, words: [str], line: u64) fails { Fault } {
+priv fn Draft.read_card(mut draft: Draft, words: [str], line: u64) fails { Fault } {
     let name = read_name(words[0])?
     if draft.cards.len() == MAX_PARTS { fail too_many("elements", MAX_PARTS) }
     if (draft.cards.find_index { card => card.name == name }) is .Some(k) {
@@ -107,7 +107,7 @@ fn Draft.read_card(mut draft: Draft, words: [str], line: u64) fails { Fault } {
     draft.cards.push(Card { line, name, kind, nodes, branch, values: words[last..].to_vec() })
 }
 
-fn Draft.node(mut draft: Draft, raw: str) -> u64 fails { Fault } {
+priv fn Draft.node(mut draft: Draft, raw: str) -> u64 fails { Fault } {
     let name = read_node(raw)?
     if name == "0" { draft.grounded = true }
     if (draft.nodes.find_index { node => node == name }) is .Some(k) { return k }
@@ -115,7 +115,7 @@ fn Draft.node(mut draft: Draft, raw: str) -> u64 fails { Fault } {
     draft.nodes.len() - 1
 }
 
-fn Draft.finish(move draft: Draft) -> Circuit fails { Fault } {
+priv fn Draft.finish(move draft: Draft) -> Circuit fails { Fault } {
     let nodes = draft.nodes.len()
     for card in mut draft.cards { card.branch += nodes - 1 }
     let parts: Vec<Part> = []
@@ -127,7 +127,7 @@ fn Draft.finish(move draft: Draft) -> Circuit fails { Fault } {
     Circuit { title: draft.title.clone(), size: nodes + draft.branches, nodes: draft.nodes.clone(), parts }
 }
 
-fn Draft.element(draft: Draft, card: Card) -> Element fails { Fault } {
+priv fn Draft.element(draft: Draft, card: Card) -> Element fails { Fault } {
     let branch = card.branch
     match card.kind {
         .Resistor => .Resistor { ohms: read_resistance(card.value()?)? },
@@ -150,7 +150,7 @@ fn Draft.element(draft: Draft, card: Card) -> Element fails { Fault } {
     }
 }
 
-fn Draft.sensor(draft: Draft, card: Card) -> u64 fails { Fault } {
+priv fn Draft.sensor(draft: Draft, card: Card) -> u64 fails { Fault } {
     if card.values.len() != 2 { fail expected(card.kind.usage()) }
     let name = read_name(card.values[0])?
     let k = (draft.cards.find_index { other => other.name == name }) ?? fail unknown("sensing source", name)
@@ -158,20 +158,20 @@ fn Draft.sensor(draft: Draft, card: Card) -> u64 fails { Fault } {
     draft.cards[k].branch
 }
 
-fn Draft.device(draft: Draft, card: Card) -> Device fails { Fault } {
+priv fn Draft.device(draft: Draft, card: Card) -> Device fails { Fault } {
     let name = read_name(card.value()?)?
     let k = (draft.models.find_index { model => model.name == name }) ?? fail unknown("model", name)
     draft.models[k].device.clone()
 }
 
-fn Card.port(card: Card, first: u64) -> Port { Port { p: card.nodes[first], n: card.nodes[first + 1] } }
+priv fn Card.port(card: Card, first: u64) -> Port { Port { p: card.nodes[first], n: card.nodes[first + 1] } }
 
-fn Card.value(card: Card) -> str fails { Fault } {
+priv fn Card.value(card: Card) -> str fails { Fault } {
     if card.values.len() != 1 { fail expected(card.kind.usage()) }
     card.values[0].clone()
 }
 
-fn kind_of(name: str) -> Kind fails { Fault } {
+priv fn kind_of(name: str) -> Kind fails { Fault } {
     match name.byte(0) {
         'r' => .Resistor,
         'c' => .Capacitor,
@@ -188,7 +188,7 @@ fn kind_of(name: str) -> Kind fails { Fault } {
     }
 }
 
-fn Kind.terminals(kind: Kind) -> u64 {
+priv fn Kind.terminals(kind: Kind) -> u64 {
     match kind {
         .VoltageAmplifier | .Transconductor => 4,
         .Bipolar => 3,
@@ -196,11 +196,11 @@ fn Kind.terminals(kind: Kind) -> u64 {
     }
 }
 
-fn Kind.has_branch(kind: Kind) -> bool {
+priv fn Kind.has_branch(kind: Kind) -> bool {
     kind is .VoltageSource | .Inductor | .VoltageAmplifier | .Transresistor
 }
 
-fn Kind.usage(kind: Kind) -> str {
+priv fn Kind.usage(kind: Kind) -> str {
     match kind {
         .Resistor => "Rname p n ohms",
         .Capacitor => "Cname p n farads",
@@ -216,7 +216,7 @@ fn Kind.usage(kind: Kind) -> str {
     }
 }
 
-fn read_source(words: [str], unit: Unit) -> Source fails { Fault } {
+priv fn read_source(words: [str], unit: Unit) -> Source fails { Fault } {
     let source = Source {}
     let end = words.len()
     for k in 0..words.len() {
@@ -249,9 +249,9 @@ fn read_source(words: [str], unit: Unit) -> Source fails { Fault } {
     source
 }
 
-fn is_word(raw: str, word: str) -> bool { std.text.lower(raw) == word }
+priv fn is_word(raw: str, word: str) -> bool { std.text.lower(raw) == word }
 
-fn Draft.read_model(mut draft: Draft, line: str) fails { Fault } {
+priv fn Draft.read_model(mut draft: Draft, line: str) fails { Fault } {
     let usage = ".model NAME D, NPN or PNP with (PARAMETER=value ...)"
     let open = line.find("(") ?? line.len()
     let head = line[..open].clone().split_whitespace()
@@ -273,12 +273,12 @@ fn Draft.read_model(mut draft: Draft, line: str) fails { Fault } {
     draft.models.push(Model { name, device })
 }
 
-struct ModelField {
+priv struct ModelField {
     key: str
     value: str
 }
 
-fn read_fields(text: str) -> Vec<ModelField> fails { Fault } {
+priv fn read_fields(text: str) -> Vec<ModelField> fails { Fault } {
     let words = text.replace("=", " = ").replace(",", " , ").split_whitespace()
     let fields: Vec<ModelField> = []
     let at: u64 = 0
@@ -296,7 +296,7 @@ fn read_fields(text: str) -> Vec<ModelField> fails { Fault } {
     fields
 }
 
-fn read_diode(fields: [ModelField]) -> Device fails { Fault } {
+priv fn read_diode(fields: [ModelField]) -> Device fails { Fault } {
     let (saturation, ideality) = (1e-14f64, 1.0f64)
     for field in fields {
         match field.key {
@@ -308,7 +308,7 @@ fn read_diode(fields: [ModelField]) -> Device fails { Fault } {
     .Diode(.Exponential { saturation, ideality })
 }
 
-fn read_bipolar(polarity: Polarity, fields: [ModelField]) -> Device fails { Fault } {
+priv fn read_bipolar(polarity: Polarity, fields: [ModelField]) -> Device fails { Fault } {
     let (saturation, forward_gain, reverse_gain) = (1e-16f64, 100.0f64, 1.0f64)
     let (forward_ideality, reverse_ideality) = (1.0f64, 1.0f64)
     for field in fields {

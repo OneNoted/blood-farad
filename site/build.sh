@@ -26,7 +26,7 @@ show() {
         sed "$lines" "$parts/answer" | sed 's/&/\&amp;/g; s/</\&lt;/g'
     } > "$parts/$name"
 }
-show design '2,6!d' design bias.cir bias.design --top 1
+show design '2,7!d' design bias.cir bias.design --top 1
 show port '' port thermistor.cir sense ref 100k
 show fit '3,6!d' fit lowpass.cir lowpass.csv C1 40n 200n
 show noise '1d' noise receiver.cir 10 20k 161 'v(out)' --input Isense

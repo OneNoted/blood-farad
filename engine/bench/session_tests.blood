@@ -1,0 +1,37 @@
+namespace farad
+
+test "relative deck paths may name nested directories and spaces" {
+    let session = read_session("title Bench\nstudy dc1 Battery tap\ncircuit small circuits/tap.cir\ndc V1 1 4 5 v(out)")?
+    let first = session.experiments[0]
+    assert first.cases[0].label == "Nominal" && first.circuit == "small circuits/tap.cir" && first.title == "Battery tap"
+    for path in ["../deck.cir", "/tmp/file.cir", "a//b.cir", "c:/a.cir", "a.txt", "a/../b.cir"] {
+        assert (try session_path(path, ".cir")) is .Err
+    }
+}
+
+test "session labels keep Unicode and changes keep their raw text" {
+    let session = read_session("title Coils\nstudy a B\ncircuit ring.cir\nbase 30 Ω\ncompare 85 Ω | Rcoil=85 Cout=1.5u\ntran 4u 3m v(out)")?
+    let cases = session.experiments[0].cases
+    assert cases[0].label == "30 Ω" && cases[1].label == "85 Ω"
+    assert cases[1].changes[0].key == "rcoil" && cases[1].changes[1].raw == "1.5u"
+    assert session.files() == ["ring.cir"]
+}
+
+test "session diagnostics reject ambiguous cases, repeated studies and incomplete requests" {
+    let base = "title Test\nstudy one One\ncircuit test.cir\ntran 1u 20u v(out)\n"
+    for line in [
+        "study ONE Other", "circuit second.cir", "tran 1u 2u v(x)", "cursors 1u", "unknown option",
+        "compare missing assignments", "compare Same | R1=10 r1=20", "compare A | R1=2\ncompare A | R2=3",
+        "compare Nominal | R1=12",
+    ] { assert message(try read_session("$base$line")).contains("line") }
+    for text in ["", "title Empty", "study one One", "title Demo\nstudy a One", "title Demo\nstudy a One\ncircuit file.cir"] {
+        assert (try read_session(text)) is .Err
+    }
+    let head = "title Bench\nstudy one Check\ncircuit bridge.cir\nmeasured Data | bridge.csv\n"
+    for line in ["tran 1u 20u v(ref)", "dc Rprobe 6k 19k 20 v(ref)\nbase Data", "dc Rprobe 6k 19k 20 v(ref)\ncompare Data | Rmeter=123"] {
+        assert (try read_session("$head$line")) is .Err
+    }
+    for line in ["design ../a.design", "design bad.csv", "design one.design\ndesign two.design"] {
+        assert (try read_session("$base$line")) is .Err
+    }
+}

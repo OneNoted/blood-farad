@@ -1,0 +1,129 @@
+namespace farad
+
+pub const MAX_SPREADS: u64 = 32
+pub const MAX_CORNER_GROUPS: u64 = 12
+const LONGEST_LIST: u64 = 65_536
+priv const MODULUS: u64 = 2_147_483_647
+
+pub struct Spread {
+    pub parameter: Parameter
+    pub radius: f64
+    pub group: u64
+}
+
+pub struct Tolerances {
+    pub groups: Vec<str> = []
+    pub spreads: Vec<Spread> = []
+}
+
+@derive(Copy, Eq)
+pub enum Regime { Steady, Swinging }
+
+pub fn Circuit.read_tolerances(circuit: Circuit, text: str, regime: Regime) -> Tolerances fails { Fault } {
+    if text.len() > LONGEST_LIST { fail refused("the tolerance file is longer than 64 KiB") }
+    let tolerances = Tolerances {}
+    let number: u64 = 0
+    for raw in text.lines() {
+        number += 1
+        let words = statement(raw).split_whitespace()
+        if words.is_empty() { continue }
+        tolerances.read_line(circuit, words, regime) catch { fault => fail fault.at(.Line(number)) }
+    }
+    if tolerances.spreads.is_empty() { fail refused("the tolerance file names no parameter") }
+    tolerances
+}
+
+pub fn Tolerances.read_line(
+    mut tolerances: Tolerances,
+    circuit: Circuit,
+    words: [str],
+    regime: Regime,
+) fails { Fault } {
+    if tolerances.spreads.len() == MAX_SPREADS { fail too_many("varied parameters", MAX_SPREADS) }
+    if words.len() < 2 || words.len() > 3 { fail expected("PARAMETER WIDTH [GROUP]") }
+    let parameter = circuit.find_parameter(words[0])?
+    if regime is .Steady { parameter.needs_dc_effect()? }
+    let name = parameter.signal.name.clone()
+    if (tolerances.spreads.any { other => other.parameter.signal.name == name }) { fail repeated("parameter", name) }
+    let radius = parameter.read_width(words[1])?
+    let label = "@$name"
+    if words.len() == 3 {
+        let raw = words[2].clone()
+        if raw.starts_with("-") { radius = -radius }
+        if raw.starts_with("-") || raw.starts_with("+") { raw = raw[1..].clone() }
+        if raw.starts_with("-") || raw.starts_with("+") { fail Problem.BadName(raw).fault() }
+        label = read_name(raw)?
+    }
+    tolerances.add(parameter, radius, label)
+}
+
+pub fn Tolerances.add(mut tolerances: Tolerances, parameter: Parameter, radius: f64, label: str) {
+    let known = tolerances.groups.find_index { group => group == label }
+    if known is .None { tolerances.groups.push(label.clone()) }
+    let group = known ?? tolerances.groups.len() - 1
+    tolerances.spreads.push(Spread { parameter: parameter.clone(), radius, group })
+}
+
+priv fn Parameter.read_width(parameter: Parameter, text: str) -> f64 fails { Fault } {
+    let nominal = parameter.nominal
+    let width = if text.ends_with("%") {
+        if nominal == 0.0 { fail refused("a value of zero needs an absolute tolerance") }
+        nominal.abs() * read_fraction(text)?
+    } else { read_positive(text, parameter.signal.unit)? }
+    if nominal - width == nominal || nominal + width == nominal { fail refused("the tolerance is too small to change the value") }
+    parameter.field.check(nominal - width)?
+    parameter.field.check(nominal + width)?
+    width
+}
+
+pub fn Tolerances.settings(tolerances: Tolerances, offsets: [f64]) -> Vec<f64> {
+    [spread.parameter.nominal + offsets[spread.group] * spread.radius for spread in tolerances.spreads]
+}
+
+pub fn Circuit.apply(mut circuit: Circuit, tolerances: Tolerances, values: [f64]) fails { Fault } {
+    for k in 0..values.len() { circuit.set(tolerances.spreads[k].parameter, values[k])? }
+}
+
+@derive(Copy, Eq)
+pub enum Sampling {
+    Corners
+    Uniform { count: u64, seed: u64 }
+}
+
+@derive(Copy)
+pub struct Draws {
+    dimensions: u64
+    sampling: Sampling
+    pub count: u64
+    trial: u64 = 0
+    state: u64
+}
+
+pub fn Sampling.draws(sampling: Sampling, dimensions: u64) -> Draws fails { Fault } {
+    match sampling {
+        .Corners => {
+            if dimensions > MAX_CORNER_GROUPS {
+                fail too_many("independent groups for every corner, use --samples or share a group", MAX_CORNER_GROUPS)
+            }
+            Draws { dimensions, sampling, count: 1u64 << dimensions, state: 0 }
+        },
+        .Uniform { count, seed } => {
+            if count < 2 || count > 20_000 { fail refused("choose 2 to 20000 samples") }
+            if seed == 0 || seed >= MODULUS { fail refused("choose a seed from 1 to ${MODULUS - 1}") }
+            Draws { dimensions, sampling, count, state: seed }
+        },
+    }
+}
+
+pub fn Draws.next(mut draws: Draws) -> Vec<f64> {
+    let offsets: Vec<f64> = Vec.with_capacity(draws.dimensions)
+    for k in 0..draws.dimensions {
+        if draws.sampling is .Corners { offsets.push(if (draws.trial >> k) & 1 == 0 { -1.0 } else { 1.0 }) }
+        else {
+            draws.state = draws.state * 48_271 % MODULUS
+            offsets.push(2.0 * (draws.state.to_f64() / MODULUS.to_f64()) - 1.0)
+        }
+    }
+    draws.trial += 1
+    offsets
+}

@@ -1,0 +1,145 @@
+namespace farad
+
+priv fn file(name: str, text: str) -> File { File { name: name.clone(), text: text.clone() } }
+
+priv fn lab_of(study: str, files: [File]) -> Lab fails { Fault } {
+    read_session("title Bench\nstudy one One\ncircuit sample.cir\n$study")?.run(files)?
+}
+
+priv fn study_of(study: str, deck: str) -> LabStudy fails { Fault } {
+    lab_of(study, [file("sample.cir", deck)])?.studies[0].clone()
+}
+
+test "comparisons begin from the same deck and preserve nonuniform time grids" {
+    let deck = "* note\nVin a 0 PWL(0 0 300u 1 400u 2)\nR1 a 0 1k ; removed"
+    let result = study_of("tran 200u 510u i(r1) --edges\ncompare Half | R1=2k\ncompare Double | R1=500", deck)?
+    assert !result.source.contains("note") && !result.source.contains("removed")
+    assert result.runs[0].curves.x.len() == 5 && result.runs[0].curves.x == result.runs[2].curves.x
+    assert [run.curves.channels[0].values[3] for run in result.runs] == [.Some(0.002), .Some(0.001), .Some(0.004)]
+    let stats = result.runs[2].curves.channels[0].stats ?? fail refused("no statistics")
+    assert stats.integral_unit is .Coulomb && near(stats.maximum_s, 400e-6, 1e-14)
+}
+
+test "AC records keep exact nulls, response units and log axis order" {
+    let result = study_of("ac 10k 10 5 --delay --ref v(in) v(out)\ncursors 1k 100", "Vin in 0 AC 1\nE1 out 0 in 0 0\nR1 out 0 1k")?
+    let curves = result.runs[0].curves
+    assert curves.log && curves.x[0] == 10000.0 && curves.x[4] == 10.0 && result.cursors[1] == 100.0
+    assert curves.channels[0].values[0] == .Some(0.0) && curves.channels[0].signal.unit is .One
+    assert curves.channels[1].values[0] is .None && curves.channels[3].view is .Delay
+}
+
+test "changing a sine amplitude is independent of the DC source and the baseline FFT" {
+    let result = study_of("spectrum 15.625u 64 v(in) --window rect\ncompare Small | Vin[peak]=300mV", "Vin in 0 SIN(0 1 1k)\nR1 in 0 1k")?
+    assert result.runs[0].curves.x.len() == 33 && result.runs[0].curves.channels[0].view is .Peak
+    assert near(cell(result.runs[0].curves, 1, 1), 1.0, 1e-13) && near(cell(result.runs[1].curves, 1, 1), 0.3, 1e-13)
+}
+
+test "a study catches conflicting comparisons, out-of-range markers and oversized analyses" {
+    let deck = "Vin in 0 AC 1 SIN(0 1 1k)\nR1 in out 1k\nC1 out 0 100n"
+    for study in [
+        "dc R1 1k 2k 5 i(r1)\ncompare Same | R1=2k", "dc Vin 0 3 3 v(out)\ncompare Other | C1=1n",
+        "ac 1k 10k 101 v(out)\ncompare Same | Vin=0.5", "tran 1u 20u v(in)\ncompare Other | Vin=2",
+        "tran 1u 20u v(in)\ncursors 1u 4m", "tran 1u", "tran 1u 1m v(out) --csv", "ac 1 10k 10000 v(out)",
+        "ac 1k 10k 11 v(out)\ncompare Peak | Vin[peak]=2",
+    ] { assert (try study_of(study, deck)) is .Err }
+    let valid = study_of("vary C1 1n 1u 4 --at 500 --log v(out)\ncompare Series | R1=2k", deck)?
+    assert valid.runs[1].curves.log && valid.runs[0].curves.axis.name == "c1"
+}
+
+test "initial range affects only viewport and default markers on a descending axis" {
+    let (deck, request) = ("Vin in 0 1\nR1 in 0 100", "dc Vin 10 0 11 i(r1)")
+    let result = study_of("$request\nrange 3V 6V", deck)?
+    assert result.runs[0].curves.x.len() == 11 && result.viewport == [3.0, 6.0]
+    assert result.cursors[0] == 5.0 && near(result.cursors[1], 3.0, 1e-14)
+    let ends = study_of("$request\nrange 2 3", deck)?
+    assert near(ends.cursors[0], 3.0, 1e-14) && near(ends.cursors[1], 2.0, 1e-14)
+    for words in ["range 3V 6V\ncursors 2 4", "range 6 3", "range 5.2 5.3", "range 1A 8V", "range 4 15", "range 1"] {
+        assert (try study_of("$request\n$words", deck)) is .Err
+    }
+}
+
+test "noise channels retain cumulative RMS, the source budget and missing referral" {
+    let deck = "Vin in 0 1\nR1 out 0 1k"
+    let result = study_of("noise 10 1010 11 v(out) --input Vin\ncompare Double | R1=2k", deck)?
+    let first = result.runs[0]
+    assert first.noise.len() == 1 && first.curves.channels.len() == 5 && first.curves.channels[4].values[10] is .None
+    assert cell(first.curves, 10, 2) == first.noise[0].output_rms
+    assert near(result.runs[1].noise[0].output_rms / first.noise[0].output_rms, 2.0f64.sqrt(), 1e-12)
+    assert study_of("noise 10 1010 11 v(out)", deck)?.runs[0].curves.channels.len() == 2
+    assert (try study_of("noise 10 1010 11 v(out)\ncompare Wrong | Vin=2", deck)) is .Err
+}
+
+test "a transfer impedance study follows component changes" {
+    let deck = "R1 in 0 100\nG1 out 0 in 0 5m\nR2 out 0 1k"
+    let result = study_of("impedance 1 1k 7 v(out) --inject v(in)\ncompare Double | R2=2k", deck)?
+    assert result.runs[0].curves.channels[0].signal.name == "Z(v(out),v(in))"
+    assert near(cell(result.runs[0].curves, 0, 1), -500.0, 1e-10) && near(cell(result.runs[1].curves, 0, 3), 1000.0, 1e-10)
+    assert (try study_of("impedance 100 200 9000 v(in)", deck)) is .Err
+}
+
+test "a filter design overlays both the winning circuit and its limiting corner" {
+    let files = [file("sample.cir", LOWPASS), file("lowpass.design", LOWPASS_BRIEF)]
+    let study = lab_of("design lowpass.design\nac 500 2k 3 v(out) --ref v(in)", files)?.studies[0].clone()
+    let design = study.design ?? fail refused("no design")
+    let result = design.report.results[0]
+    assert [run.changes.len() for run in study.runs] == [0, 2, 2] && design.selected_run == 1
+    assert result.passed && design.report.passed == 4 && design.report.combinations == 35
+    assert result.limiting.goal == 1 && result.limiting.corner != 0
+    assert near(cell(study.runs[1].curves, 1, 1), result.nominal[1], 1e-14)
+    assert near(cell(study.runs[2].curves, 1, 1), result.limiting.reading, 1e-14)
+}
+
+test "a closest miss remains labeled and an exact choice needs no duplicate run" {
+    let files = [file("sample.cir", "V1 in 0 2\nR1 in 0 200"), file("a.design", "* omit\nstock R1 0% list 100 150\ndc i(r1) 3 4 ; hidden")]
+    let study = lab_of("design a.design\ndc V1 1 4 4 i(r1)", files)?.studies[0].clone()
+    assert study.runs.len() == 2 && study.runs[1].label == "Closest miss"
+    let design = study.design ?? fail refused("no design")
+    assert design.report.passed == 0 && !design.source.contains("omit") && !design.source.contains("hidden")
+}
+
+test "the limiting case preserves a fixed stock choice and applies all correlated changes" {
+    let brief = "stock Rupper 0% list 12k\nstock Rlower 1% list 15k\nvary Vrail 2% same\nvary Rinput 5% -same\ndc v(tap) 1.5 2"
+    let c = read_circuit(BIAS)?
+    let cases: Vec<Case> = [Case { label: "Nominal" }]
+    let design = choose_parts(c, brief, "b.design", mut cases)?
+    assert cases.len() == 3 && cases[2].changes.len() == 4
+    let chosen = c.changed(read_analysis("tran 1u 2u v(tap)")?, cases[2].changes)?
+    assert chosen.find_parameter("Rupper")?.nominal == 12000.0
+    assert near(chosen.operate()?.nodes[2].volts, design.report.results[0].limiting.reading, 1e-14)
+}
+
+test "design labels and comparison counts must stay unambiguous" {
+    let files = [file("sample.cir", LOWPASS), file("lowpass.design", LOWPASS_BRIEF)]
+    for extra in ["base Best choice", "compare Limiting corner | R1=2k", "compare a | R1=1k\ncompare b | R1=2k\ncompare c | R1=3k"] {
+        let why = message(try lab_of("ac 100 1k 4 v(out)\ndesign lowpass.design\n$extra", files))
+        assert why.contains("repeated label") || why.contains("more than 4 comparisons")
+    }
+    let missing = message(try lab_of("ac 100 1k 4 v(out)\ndesign not-here.design", files))
+    assert missing.contains("study 'one'") && missing.contains("not-here.design")
+}
+
+test "measurement overlays retain the bench grid and exact residuals for both circuits" {
+    let files = [file("sample.cir", LOWPASS), file("lowpass.csv", LOWPASS_READINGS)]
+    let lab = lab_of("ac 40 14k 20 --ref v(in) v(out)\nmeasured Test | lowpass.csv\ncompare Fit | C1=107n", files)?
+    let data = lab.studies[0].measured ?? fail refused("no overlay")
+    assert lab.values == 20 * 4 * 2 + 11 * 7 && data.channel == 0 && data.x[6] == 2200.0
+    assert data.sigma.len() == 11 && data.residuals.len() == 2
+    assert data.residuals[1].stats.rms < data.residuals[0].stats.rms / 10.0
+    assert near(data.residuals[0].predictions[6], data.y[6] + data.residuals[0].errors[6], 1e-14)
+}
+
+test "overlay diagnostics include the input and reject wrong axes, signals and range" {
+    let files = [file("sample.cir", BRIDGE), file("bridge.csv", BRIDGE_READINGS)]
+    for query in ["dc Rmeter 1k 100k 20 v(sense,ref)", "dc Rprobe 6k 19k 31 v(ref)", "dc Rprobe 7k 16k 30 v(sense,ref)"] {
+        let why = message(try lab_of("measured Data | bridge.csv\n$query", files))
+        assert why.contains("bridge.csv") && why.contains("study 'one'")
+    }
+}
+
+test "a lab carries the version and names the failing study and comparison" {
+    let files = [file("sample.cir", BRIDGE)]
+    let lab = lab_of("dc Rprobe 8k 12k 5 v(sense,ref)\ncompare Large | Rmeter=1Meg", files)?
+    assert lab.schema == 1 && lab.version == VERSION && lab.runs == 2 && lab.values == 20
+    let why = message(try lab_of("dc Rprobe 8k 12k 5 v(sense)\ncompare Wrong | Rmeter=15V", files))
+    assert why.contains("line 2: study 'one': case 'Wrong': rmeter=15V:")
+}

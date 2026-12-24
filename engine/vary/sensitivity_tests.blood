@@ -1,0 +1,130 @@
+namespace farad
+
+priv fn check_steady(circuit: Circuit, text: str, signals: Vec<str>) fails { Fault } {
+    let tolerances = circuit.read_tolerances(text, .Steady)?
+    let probes = circuit.probes(signals)?
+    let slopes = [circuit.steady_slopes(probe, tolerances)? for probe in probes]
+    let items = [Measurement { probe: probe.clone() } for probe in probes]
+    check_slopes(circuit, tolerances, items, slopes, 1e-4, 1e-12)?
+}
+
+priv fn check_swing(circuit: Circuit, text: str, hz: f64, reference: Option<str>, signals: Vec<str>) fails { Fault } {
+    let tolerances = circuit.read_tolerances(text, .Swinging)?
+    let spot = circuit.spot(hz, reference)?
+    let swing = circuit.swing(tolerances)?
+    let probes = circuit.probes(signals)?
+    let slopes = [swing.slopes(probe, spot)? for probe in probes]
+    let items = [Measurement.magnitude(probe, spot)? for probe in probes]
+    check_slopes(circuit, tolerances, items, slopes, 5e-5, 1e-13)?
+}
+
+priv fn check_slopes(
+    circuit: Circuit,
+    tolerances: Tolerances,
+    items: Vec<Measurement>,
+    slopes: Vec<Vec<f64>>,
+    h: f64,
+    floor: f64,
+) fails { Fault } {
+    for group in 0..tolerances.groups.len() {
+        let rows: Vec<Vec<f64>> = []
+        for step in [-h, h] {
+            let offsets = Vec.filled(tolerances.groups.len(), 0.0f64)
+            offsets[group] = step
+            let work = circuit.clone()
+            work.apply(tolerances, tolerances.settings(offsets))?
+            rows.push(work.measure(items)?)
+        }
+        for k in 0..items.len() {
+            let slope = slopes[k][group]
+            assert near(slope, (rows[1][k] - rows[0][k]) / (2.0 * h), 5e-6 * slope.abs() + 1e-8 * rows[0][k].abs() + floor)
+        }
+    }
+}
+
+test "partial derivatives include direct source and resistor effects in absorbed power" {
+    let c = read_circuit("Vx x 0 2\nI1 0 y 0\nR1 x y 1k\nR2 y 0 1k")?
+    check_steady(c, "Vx 20mV\nI1 3uA\nR1 1%\nR2 5%", ["v(y)", "i(vx)", "p(vx)", "p(i1)", "i(i1)", "i(r1)", "p(r1)"])?
+    let spec = c.read_tolerances("R1 2% pair\nR2 2% pair", .Steady)?
+    assert c.steady_slopes(c.probe("v(y)")?, spec)? == [0.0]
+    assert near(c.steady_slopes(c.probe("i(vx)")?, spec)?[0], 2e-5, 1e-16)
+}
+
+test "both current and voltage controlled sources affect their own power and connected loads" {
+    let deck = "V1 in 0 2\nR0 in base 1k\nVs base 0 0\nE1 e 0 in 0 2\nG1 g 0 in 0 2m\nF1 f 0 Vs 3\nH1 h 0 Vs 3k\nRe e 0 5k\nRg g 0 1k\nRf f 0 1k\nRh h 0 1k"
+    let signals: Vec<str> = ["v(e)", "v(g)", "v(f)", "v(h)", "i(f1)", "i(g1)", "p(e1)", "p(f1)", "p(g1)", "p(h1)"]
+    check_steady(read_circuit(deck)?, "V1 0.1\nE1 10%\nG1 1%\nF1 0.15\nH1 25ohm", signals)?
+}
+
+test "junction and gain derivatives include base charge flow in a saturated switch" {
+    let fields = "Qswitch[is] 5%\nQswitch[bf] 2%\nQswitch[br] 4%\nQswitch[nf] 0.02\nQswitch[nr] 0.02\nRbase 2%"
+    let signals: Vec<str> = ["v(base)", "v(out)", "ic(qswitch)", "ib(qswitch)", "ie(qswitch)", "p(qswitch)", "p(rbase)"]
+    check_steady(read_circuit(SWITCH)?, fields, signals)?
+}
+
+test "reverse polarity and linked fields contribute with their physical signs" {
+    let fields = "Qref[is] 2% chip\nQcopy[is] 3% -chip\nQcopy[bf] 12 chip\nQref[nf] 0.001\nRset 1%"
+    check_steady(read_circuit(MIRROR)?, fields, ["v(ref)", "i(rset)", "ic(qcopy)", "ib(qcopy)", "ie(qcopy)", "p(qcopy)"])?
+    check_steady(read_circuit(CLAMP)?, "Dpos[n] 5%\nDpos[is] 10%\nVdrive 20m", ["v(out)", "i(dpos)", "p(dpos)", "i(dneg)"])?
+}
+
+test "RC gain sensitivity at cutoff is minus one half of relative capacitance change" {
+    let c = read_circuit(LOWPASS)?
+    let hz = 1.0 / (std.f64.TAU * 1e-4)
+    let swing = c.swing(c.read_tolerances("C1 5%\nR1 4%", .Swinging)?)?
+    assert near(swing.slopes(c.probe("v(out)")?, c.spot(hz, .None)?)?[0], -0.025 / 2.0f64.sqrt(), 1e-15)
+    check_swing(c, "C1 5%\nR1 4%", hz, .Some("i(c1)"), ["v(in)", "v(out)", "i(r1)"])?
+}
+
+test "inductor and capacitor cross terms agree with perturbed series and parallel paths" {
+    let signals: Vec<str> = ["v(out)", "i(l1)", "i(c1)", "i(vdrive)"]
+    check_swing(read_circuit(RESONATOR)?, "L1 3%\nC1 5%\nRw 10% coil\nRload 1% -coil", 1500.0, .None, signals)?
+    check_swing(read_circuit("I1 0 x AC 1m 37\nC1 x 0 1u")?, "C1 5%", 50.0, .None, ["v(x)", "i(i1)"])?
+}
+
+test "bias shift contributes to AC sensitivity of transistor terminal current" {
+    let fields = "Vrail 5%\nQgain[bf] 30\nQgain[is] 5%\nQgain[nf] 3%\nRtop 1% pair\nRe 2% -pair\nCin 10%"
+    let signals: Vec<str> = ["v(out)", "ic(qgain)", "ib(qgain)", "ie(qgain)", "i(cin)"]
+    check_swing(read_circuit(PREAMP)?, fields, 400.0, .Some("v(signal)"), signals)?
+    check_swing(read_circuit(CLAMP)?, "Vdrive 0.2\nDpos[n] 5%\nDpos[is] 10%", 1000.0, .None, ["v(out)", "i(dpos)"])?
+}
+
+test "the magnitude cusp at a perfect bridge null is explicit" {
+    let c = read_circuit("Vin in 0 AC 1\nE1 out 0 in 0 0\nR1 out 0 1k")?
+    let spot = c.spot(1000.0, .None)?
+    let cusp = c.swing(c.read_tolerances("E1 0.1", .Swinging)?)?
+    assert message(try cusp.slopes(c.probe("v(out)")?, spot)).contains("cusp")
+    let flat = c.swing(c.read_tolerances("R1 1%", .Swinging)?)?
+    assert flat.slopes(c.probe("v(out)")?, spot)? == [0.0]
+}
+
+test "matched groups cancel and endpoint values expose curvature in the largest contributor" {
+    let c = read_circuit(THERMISTOR)?
+    let result = c.budget(steady(c, "v(sense,ref)")?, c.read_tolerances(MATCHED, .Steady)?)?
+    let top = result.groups[0]
+    assert top.group == "@rprobe" && top.members == ["+rprobe"]
+    let ratio: f64 = 12.0 / 22.0
+    let expected = 0.02 * 3.3 * ratio * (1.0 - ratio)
+    assert near(top.slope, expected, 1e-14) && near(top.plus, 3.3 * (12240.0 / 22240.0 - 0.5), 1e-14)
+    assert result.nominal - top.minus > top.plus - result.nominal
+    let last = result.groups[3]
+    assert last.group == "pair" && last.members.len() == 2 && last.slope.abs() < 1e-15 && near(last.minus, last.plus, 1e-15)
+    let rail = 0.05 * (ratio - 0.5)
+    assert near(result.half_range, 1.5 * expected + rail, 1e-14)
+    assert near(result.uniform_deviation, ((1.25 * expected * expected + rail * rail) / 3.0).sqrt(), 1e-14)
+}
+
+test "linked anti-tracking doubles a balanced divider differential slope" {
+    let c = read_circuit("V1 x 0 2\nR1 x y 1k\nR2 y 0 1k")?
+    let group = c.budget(steady(c, "v(y)")?, c.read_tolerances("R1 5% pair\nR2 5% -pair", .Steady)?)?.groups[0]
+    assert near(group.slope, -0.05, 1e-14) && group.members[1] == "-r2"
+    assert near(group.plus, 0.95, 1e-14) && near(group.minus, 1.05, 1e-14)
+}
+
+test "active filter budget is ordered by absolute influence and uses dimensionless gain" {
+    let c = read_circuit(ACTIVE_LOWPASS)?
+    let item = Measurement.magnitude(c.probe("v(out)")?, c.spot(1000.0, .Some("v(input)"))?)?
+    let result = c.budget(item, c.read_tolerances("R1 1%\nR2 1%\nCfeedback 5%\nCground 5%", .Swinging)?)?
+    assert result.frequency == .Some(1000.0) && result.signal.unit is .One && result.groups[0].group == "@cground"
+    for k in 1..result.groups.len() { assert result.groups[k - 1].slope.abs() >= result.groups[k].slope.abs() }
+}

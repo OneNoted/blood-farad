@@ -1,0 +1,103 @@
+namespace farad
+
+test "case-insensitive ports preserve positive to negative polarity" {
+    let c = read_circuit(" * bridge\r\n .title Two rails\nV1 A Gnd DC 5V\nrT a B 2.2k ; series\nI1 0 b -1mA\n.OP\n.end\n* done")?
+    assert c.title == "Two rails" && c.nodes == ["0", "a", "b"] && c.size == 4
+    assert c.parts[1].port == Port { p: 1, n: 2 } && c.parts[1].element.value(.Resistance) == 2200.0
+    assert c.parts[0].element.branch() == .Some(3) && c.parts[1].element.branch() is .None && c.parts[2].line == 5
+    assert c.parts[2].port == Port { p: 0, n: 2 } && c.parts[2].element.value(.SourceCurrent) == -0.001
+    assert c.find_node("B")? == 2 && c.unknown_name(3) == "i(v1)"
+}
+
+test "diagnostics identify duplicates, missing ground and line errors" {
+    assert netlist_error("R1 a 0 1\nr1 b 0 2").contains("first declared on line 1")
+    assert netlist_error("R1 a b 10").contains("ground")
+    assert netlist_error("R1 0 GND 1").contains("both terminals")
+    assert netlist_error("\n* title\nRbad a 0 0").starts_with("line 3: rbad:")
+    assert netlist_error("V1 a 0 DC 3mA").contains("'3mA' is not a value in V")
+    assert netlist_error("I1 a 0 1\n.end\nV2 b 0 2").contains("may follow .end")
+    assert netlist_error("V1 a 0 1\n.op\n.op").contains("misplaced")
+}
+
+test "a fault knows its line" {
+    let result = try read_circuit("V1 a 0 1\nR1 a 0 nonsense")
+    assert result is .Err(fault) && fault.line() == .Some(2) && fault.problem is .NotANumber(_)
+}
+
+test "no unknown statements or trailing junk are ignored" {
+    for text in [
+        "", "* just a comment", "V1 a 0 DC", "V1", "R1 a 0 1 t", "J1 a 0 1", ".include models", ".title",
+        "R1 (out) 0 1k", "R1 0 a -1k", "R[1] a 0 1k",
+    ] { assert netlist_error(text) != "" }
+}
+
+test "guard against unbounded matrix dimensions and part lists" {
+    let deck = ""
+    for i in 0..MAX_UNKNOWNS { deck.push("R$i n$i 0 1\n") }
+    assert read_circuit(deck)?.size == MAX_UNKNOWNS + 1
+    deck.push("V1 n0 0 1")
+    assert netlist_error(deck).contains("unknown node voltages")
+    let bank = ""
+    for i in 0..MAX_PARTS + 1 { bank.push("R$i out 0 1k\n") }
+    assert netlist_error(bank).contains("elements")
+}
+
+test "reject dangling or ambiguous current control branches" {
+    assert netlist_error("F1 b 0 Vx 2").contains("unknown sensing")
+    assert netlist_error("R1 a 0 1\nH1 b 0 R1 10").contains("independent voltage")
+    assert netlist_error("E1 out 0 a a 10").contains("both terminals")
+    assert netlist_error("G1 out 0 10").contains("control")
+    assert netlist_error("H1 out 0 V1 1 2").contains("sensing_source")
+}
+
+test "reject nonphysical storage elements" {
+    for deck in ["C1 a 0 0", "L1 a 0 -3m", "L1 a 0 2uF", "C1 a 0 1u extra"] { assert netlist_error(deck) != "" }
+}
+
+test "AC excitation needs a complete and sensible phasor" {
+    for deck in ["V1 a 0 DC 3 AC", "V1 a 0 AC -1", "V1 a 0 AC 1 0 extra", "I1 0 a AC 1V", "V1 a 0 ac 2 1e9"] {
+        assert netlist_error(deck) != ""
+    }
+}
+
+test "model declarations may follow the device and failures name the offending line" {
+    let point = operate("Va a 0 -2\nD1 a 0 part\n.model Part D(IS=2p)")?
+    assert near(point.parts[1].amps, -2e-12, 1e-23)
+    assert netlist_error("D1 a 0 absent").contains("unknown model")
+    assert netlist_error("D1 a 0 m\n.model m D\n.model M d").contains("line 3")
+    assert netlist_error("D1 a 0 m\n.model m D(CJO=1p)").contains("unsupported diode parameter")
+    assert netlist_error("D1 x 0").contains("anode")
+}
+
+test "named junction models support signed exponents, whitespace and comma separators" {
+    let c = read_circuit("D1 a 0 sensor\nD2 a 0 quiet\n.model Sensor D ( IS = 2.2pA, N= 1.7 )\n.MODEL quiet d")?
+    assert near(c.find_parameter("d1[is]")?.nominal, 2.2e-12, 1e-26) && c.find_parameter("d1[n]")?.nominal == 1.7
+    assert c.find_parameter("d2[is]")?.nominal == 1e-14 && c.find_parameter("d2[n]")?.nominal == 1.0
+}
+
+test "model syntax rejects unsupported coefficients and malformed assignments" {
+    for line in [
+        ".model", ".model d1 d(is=1n", ".model d1 d(n=0)", ".model d1 d(is=1n,)", ".model d1 d(N=1 n=2)",
+        ".model d1 d(RS=1)", ".model d1 d(IS=2V)", ".model d1 d(N=)", ".model d1 d(N 1)", ".model d1 d(IS=1e-50)",
+        ".model d1 d(N=30)",
+    ] { assert netlist_error("R1 a 0 1\n$line").starts_with("line 2") }
+}
+
+test "model families and bipolar parameter ranges cannot be confused" {
+    assert netlist_error("Q1 a b 0 m\n.model m D").contains("an NPN or PNP model")
+    assert netlist_error("D1 a 0 m\n.model m PNP").contains("a diode model")
+    assert netlist_error("Q1 a b 0").contains("collector base emitter")
+    assert netlist_error("Q1 a b 0 m\n.model m NPN(BF=0)").contains("outside")
+    assert netlist_error("Q1 a b 0 m\n.model m PNP(VAF=100)").contains("unsupported transistor")
+    assert netlist_error("Q1 a b a m\n.model m NPN").contains("both terminals")
+}
+
+test "random text is refused or read, and never stops the program" {
+    verify.property(seed: 5, trials: 400) { mut t =>
+        let words = ["R1", "V1", "Q1", "E1", ".model", ".title", "a", "0", "gnd", "1k", "SIN(0", "1", "1k)", "AC", "=", "(", ",", "\n", "*", ";", "D", "é"]
+        let text = ""
+        for _ in 0..t.uint_span(0, 24) { text.push("${words[t.pick(words.len())]} ") }
+        let _ = try read_circuit(text)
+        true
+    }
+}

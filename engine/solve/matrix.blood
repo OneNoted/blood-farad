@@ -1,0 +1,162 @@
+namespace farad
+
+priv const SMALLEST_PIVOT: f64 = 1e-14
+priv const LARGEST_RESIDUAL: f64 = 1e-9
+
+pub struct Matrix<T> {
+    pub size: u64
+    cells: Vec<T>
+}
+
+pub struct Factor<T> {
+    matrix: Matrix<T>
+    lu: Vec<T>
+    order: Vec<u64>
+    rows: Vec<f64>
+    columns: Vec<f64>
+}
+
+pub struct Solution<T> {
+    pub x: Vec<T>
+    pub residual: f64
+}
+
+@derive(Copy, Eq)
+pub enum Unsolvable {
+    Singular { unknown: u64 }
+    TooLarge
+}
+
+pub fn Matrix.new<T: Scalar + Copy>(size: u64) -> Matrix<T> {
+    Matrix { size, cells: Vec.filled(size * size, Scalar.real<T>(0.0)) }
+}
+
+pub fn Matrix.at<T: Scalar + Copy>(m: Matrix<T>, row: u64, column: u64) -> T { m.cells[row * m.size + column] }
+
+pub fn Matrix.add<T: Scalar + Copy>(mut m: Matrix<T>, row: u64, column: u64, x: T) {
+    let at = row * m.size + column
+    m.cells[at] = m.cells[at].plus(x)
+}
+
+pub fn Matrix.factor<T: Scalar + Copy>(move m: Matrix<T>) -> Factor<T> fails { Unsolvable } {
+    let n = m.size
+    let f = balance(move m)?
+    for k in 1..n {
+        f.pivot(k)?
+        let diagonal = f.lu[k * n + k].clone()
+        for i in k + 1..n {
+            let cell = f.lu[i * n + k]
+            if cell.size() == 0.0 { continue }
+            let scale = cell.over(diagonal)
+            f.lu[i * n + k] = scale
+            for j in k + 1..n { f.lu[i * n + j] = f.lu[i * n + j].minus(scale.times(f.lu[k * n + j])) }
+        }
+    }
+    f
+}
+
+priv fn balance<T: Scalar + Copy>(move m: Matrix<T>) -> Factor<T> fails { Unsolvable } {
+    let n = m.size
+    let lu = m.cells.clone()
+    let (rows, columns) = (Vec.filled(n, 0.0f64), Vec.filled(n, 0.0f64))
+    for i in 1..n {
+        for j in 1..n { rows[i] = rows[i].maximum(m.at(i, j).size()) }
+        if !rows[i].is_finite() { fail .TooLarge }
+        if rows[i] == 0.0 { fail .Singular { unknown: i } }
+        for j in 1..n {
+            lu[i * n + j] = lu[i * n + j].divided(rows[i])
+            columns[j] = columns[j].max(lu[i * n + j].size())
+        }
+    }
+    for j in 1..n {
+        if columns[j] == 0.0 { fail .Singular { unknown: j } }
+        if columns[j] != 1.0 {
+            for i in 1..n { lu[i * n + j] = lu[i * n + j].divided(columns[j]) }
+        }
+    }
+    Factor { matrix: m, lu, order: [i for i in 0..n], rows, columns }
+}
+
+priv fn Factor.pivot<T: Scalar + Copy>(mut f: Factor<T>, k: u64) fails { Unsolvable } {
+    let n = f.matrix.size
+    let (best, peak) = (k, 0.0f64)
+    for i in k..n {
+        let size = f.lu[i * n + k].size()
+        if size > peak {
+            best = i
+            peak = size
+        }
+    }
+    if peak < SMALLEST_PIVOT || !peak.is_finite() { fail .Singular { unknown: k } }
+    if best == k { return }
+    f.order.swap(k, best)
+    for j in 1..n { f.lu.swap(k * n + j, best * n + j) }
+}
+
+pub fn Factor.solve<T: Scalar + Copy>(f: Factor<T>, b: [T]) -> Solution<T> fails { Unsolvable } {
+    let n = f.matrix.size
+    let zero = Scalar.real<T>(0.0)
+    let x = Vec.filled(n, zero)
+    for i in 1..n {
+        let sum = b[f.order[i]].divided(f.rows[f.order[i]])
+        for j in 1..i { sum = sum.minus(f.lu[i * n + j].times(x[j])) }
+        x[i] = sum
+    }
+    let i = n
+    while i > 1 {
+        i -= 1
+        let sum = x[i].clone()
+        for j in i + 1..n { sum = sum.minus(f.lu[i * n + j].times(x[j])) }
+        x[i] = sum.over(f.lu[i * n + i])
+    }
+    for j in 1..n { x[j] = x[j].divided(f.columns[j]).plus(zero) }
+    let residual = mismatch(f.matrix, false, f.rows, f.columns, b, x)?
+    Solution { x, residual }
+}
+
+pub fn Factor.solve_transposed<T: Scalar + Copy>(f: Factor<T>, b: [T]) -> Solution<T> fails { Unsolvable } {
+    let n = f.matrix.size
+    let z = Vec.filled(n, Scalar.real<T>(0.0))
+    for i in 1..n {
+        let sum = b[i].divided(f.columns[i])
+        for j in 1..i { sum = sum.minus(f.lu[j * n + i].times(z[j])) }
+        z[i] = sum.over(f.lu[i * n + i])
+    }
+    let i = n
+    while i > 1 {
+        i -= 1
+        for j in i + 1..n { z[i] = z[i].minus(f.lu[j * n + i].times(z[j])) }
+    }
+    let x = Vec.filled(n, Scalar.real<T>(0.0))
+    for k in 1..n { x[f.order[k]] = z[k].divided(f.rows[f.order[k]]) }
+    let residual = mismatch(f.matrix, true, f.columns, f.rows, b, x)?
+    Solution { x, residual }
+}
+
+priv fn mismatch<T: Scalar + Copy>(
+    m: Matrix<T>,
+    transposed: bool,
+    rows: [f64],
+    columns: [f64],
+    b: [T],
+    x: [T],
+) -> f64 fails { Unsolvable } {
+    let peak: f64 = 0.0
+    for j in 1..m.size { peak = peak.maximum(x[j].size() * columns[j]) }
+    let worst: f64 = 0.0
+    for i in 1..m.size {
+        let error = Scalar.real<T>(0.0).minus(b[i].divided(rows[i]))
+        let scale = b[i].size() / rows[i]
+        for j in 1..m.size {
+            let cell = if transposed { j * m.size + i } else { i * m.size + j }
+            let term = m.cells[cell].divided(rows[i]).times(x[j])
+            error = error.plus(term)
+            scale += term.size()
+        }
+        let size = error.size()
+        if !size.is_finite() || !scale.is_finite() { fail .TooLarge }
+        if size > 0.0 { worst = worst.max(size / scale.max(peak)) }
+    }
+    if worst > LARGEST_RESIDUAL { fail .Singular { unknown: 1 } }
+    worst
+}

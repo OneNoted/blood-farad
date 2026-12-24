@@ -1,0 +1,195 @@
+namespace farad
+
+const MOST_STUDIES: u64 = 20
+const MOST_CASES: u64 = 4
+priv const MOST_CHANGES: u64 = 8
+
+@derive(std.Json)
+pub struct Setting {
+    pub key: str
+    pub raw: str
+}
+
+pub struct Case {
+    pub label: str
+    pub changes: Vec<Setting> = []
+}
+
+pub struct Recording {
+    pub label: str
+    pub file: str
+}
+
+pub struct Experiment {
+    pub key: str
+    pub title: str
+    pub line: u64
+    pub circuit: str
+    pub note: str
+    pub command: str
+    pub analysis: Analysis
+    pub cases: Vec<Case>
+    pub range: Option<(str, str)>
+    pub cursors: Option<(str, str)>
+    pub measured: Option<Recording>
+    pub design: Option<str>
+}
+
+pub struct Session {
+    pub title: str
+    pub experiments: Vec<Experiment>
+}
+
+struct Entry {
+    key: str
+    title: str
+    line: u64
+    circuit: Option<str> = .None
+    note: Option<str> = .None
+    base: Option<str> = .None
+    command: Option<str> = .None
+    cases: Vec<Case> = []
+    range: Option<(str, str)> = .None
+    cursors: Option<(str, str)> = .None
+    measured: Option<Recording> = .None
+    design: Option<str> = .None
+}
+
+pub fn read_session(text: str) -> Session fails { Fault } {
+    if text.len() > LONGEST_LIST { fail refused("the session is longer than 64 KiB") }
+    let title: Option<str> = .None
+    let entries: Vec<Entry> = []
+    let number: u64 = 0
+    for raw in text.lines() {
+        number += 1
+        let line = raw.trim()
+        if line == "" || line.starts_with("*") { continue }
+        read_line(mut title, mut entries, line, number) catch { fault => fail fault.at(.Line(number)) }
+    }
+    if entries.is_empty() { fail refused("a session needs at least one study") }
+    let experiments = [
+        entry.finish() catch { fault => fail fault.at(.Study(entry.key.clone())).at(.Line(entry.line)) } for entry in entries
+    ]
+    Session { title: title ?? "", experiments }
+}
+
+priv fn read_line(mut title: Option<str>, mut entries: Vec<Entry>, line: str, number: u64) fails { Fault } {
+    let head = line.split_whitespace()[0].clone()
+    let body = line[head.len()..].trim()
+    if title is .None {
+        if head != "title" { fail expected("title NAME on the first line") }
+        title = .Some(caption(body, 120)?)
+        return
+    }
+    if head == "study" {
+        if entries.len() == MOST_STUDIES { fail too_many("studies", MOST_STUDIES) }
+        let words = body.split_once(" ") catch { _ => fail expected("study KEY TITLE") }
+        let key = read_name(words.before)?
+        if (entries.any { entry => entry.key == key }) { fail repeated("study", key) }
+        entries.push(Entry { title: caption(words.after.trim(), 120)?, key, line: number })
+        return
+    }
+    if entries.is_empty() { fail expected("study KEY TITLE before '$head'") }
+    let last = entries.len() - 1
+    entries[last].read(head, body, line)?
+}
+
+priv fn caption(text: str, limit: u64) -> str fails { Fault } {
+    if text == "" || text.len() > limit { fail expected("a text of 1 to $limit bytes") }
+    text.clone()
+}
+
+priv fn Entry.read(mut entry: Entry, head: str, body: str, line: str) fails { Fault } {
+    match head {
+        "circuit" if entry.circuit is .None => { entry.circuit = .Some(session_path(body, ".cir")?) },
+        "note" if entry.note is .None => { entry.note = .Some(caption(body, 500)?) },
+        "base" if entry.base is .None => { entry.base = .Some(caption(body, 60)?) },
+        "range" if entry.range is .None => { entry.range = .Some(two_words(body)?) },
+        "cursors" if entry.cursors is .None => { entry.cursors = .Some(two_words(body)?) },
+        "design" if entry.design is .None => { entry.design = .Some(session_path(body, ".design")?) },
+        "measured" if entry.measured is .None => {
+            let pair = body.split_once("|") catch { _ => fail expected("measured LABEL | FILE.csv") }
+            entry.measured = .Some(Recording {
+                label: caption(pair.before.trim(), 60)?, file: session_path(pair.after.trim(), ".csv")?,
+            })
+        },
+        "compare" => {
+            if entry.cases.len() == MOST_CASES { fail too_many("comparisons in one study", MOST_CASES) }
+            entry.cases.push(read_case(body)?)
+        },
+        "dc" | "vary" | "ac" | "tran" | "spectrum" | "impedance" | "noise" if entry.command is .None => {
+            entry.command = .Some(line.clone())
+        },
+        _ => fail refused("unexpected or repeated line '$head'"),
+    }
+}
+
+priv fn two_words(text: str) -> (str, str) fails { Fault } {
+    let words = text.split_whitespace()
+    if words.len() != 2 { fail expected("two positions, got '$text'") }
+    (words[0].clone(), words[1].clone())
+}
+
+pub fn read_case(text: str) -> Case fails { Fault } {
+    let pair = text.split_once("|") catch { _ => fail expected("LABEL | PART=VALUE ...") }
+    Case { label: caption(pair.before.trim(), 60)?, changes: read_changes(pair.after)? }
+}
+
+pub fn read_changes(text: str) -> Vec<Setting> fails { Fault } {
+    let changes: Vec<Setting> = []
+    for word in text.split_whitespace() {
+        let pair = word.split_once("=") catch { _ => fail expected("PART=VALUE, got '$word'") }
+        if pair.before == "" || pair.after == "" || pair.after.contains("=") { fail expected("PART=VALUE, got '$word'") }
+        let key = std.text.lower(pair.before)
+        if (changes.any { change => change.key == key }) { fail repeated("change", key) }
+        if changes.len() == MOST_CHANGES { fail too_many("changes in one comparison", MOST_CHANGES) }
+        changes.push(Setting { key, raw: pair.after.clone() })
+    }
+    if changes.is_empty() { fail expected("at least one PART=VALUE") }
+    changes
+}
+
+pub fn session_path(text: str, extension: str) -> str fails { Fault } {
+    let inside = !text.split("/").any { part => part == "" || part == "." || part == ".." }
+    if !inside || !std.text.lower(text).ends_with(extension) || text.contains("\\") || text.contains(":") {
+        fail expected("a $extension file below the folder of the session, got '$text'")
+    }
+    text.clone()
+}
+
+priv fn Entry.finish(entry: Entry) -> Experiment fails { Fault } {
+    let circuit = entry.circuit.clone() ?? fail refused("the study has no circuit line")
+    let command = entry.command.clone() ?? fail refused("the study has no analysis line")
+    let analysis = read_analysis(command)?
+    let cases: Vec<Case> = [Case { label: entry.base.clone() ?? "Nominal" }]
+    cases.append_cloned(entry.cases)
+    if entry.measured is .Some(_) && !(analysis is .Dc { .. } | .Ac { .. }) {
+        fail refused("only a dc or an ac study can show measured readings")
+    }
+    let labels = [case.label.clone() for case in cases]
+    if entry.measured is .Some(recording) { labels.push(recording.label.clone()) }
+    expect_distinct(labels)?
+    Experiment {
+        key: entry.key.clone(), title: entry.title.clone(), line: entry.line, circuit, note: entry.note.clone() ?? "",
+        command, analysis, cases, range: entry.range.clone(), cursors: entry.cursors.clone(),
+        measured: entry.measured.clone(), design: entry.design.clone(),
+    }
+}
+
+fn expect_distinct(labels: Vec<str>) fails { Fault } {
+    for k in 1..labels.len() {
+        for other in labels[..k] { if other == labels[k] { fail repeated("label", other) } }
+    }
+}
+
+pub fn Session.files(session: Session) -> Vec<str> {
+    let files: Vec<str> = []
+    for experiment in session.experiments {
+        files.push(experiment.circuit.clone())
+        if experiment.measured is .Some(recording) { files.push(recording.file.clone()) }
+        if experiment.design is .Some(file) { files.push(file.clone()) }
+    }
+    files.sort()
+    files.dedup()
+    files
+}

@@ -1,0 +1,85 @@
+namespace farad
+
+@derive(cli.Command)
+pub struct Sweep {
+    @cli.Command(positional: true, help: "What to change: a part such as Rload, or a device field such as Q1[bf]")
+    pub part: str
+    @cli.Command(positional: true, allow_non_letter_hyphens: true, help: "First value") pub first: str
+    @cli.Command(positional: true, allow_non_letter_hyphens: true, help: "Last value") pub last: str
+    @cli.Command(positional: true, help: "Number of values, both ends included") pub points: u64
+    @cli.Command(positional: true, help: "Signals such as 'v(out)', 'v(p,n)', 'i(part)' or 'p(part)'")
+    pub signals: Vec<str>
+    @cli.Command(help: "Space the values by a constant ratio") pub log: bool
+}
+
+@derive(cli.Command)
+pub struct Variation {
+    pub sweep: Sweep
+    @cli.Command(help: "Frequency of the measurement") pub at: Frequency
+    @cli.Command(long: "ref", help: "Divide every signal by this one") pub reference: Option<str>
+}
+
+pub fn Sweep.run(sweep: Sweep, circuit: Circuit) -> Curves fails { Fault } {
+    let target = circuit.find_parameter(sweep.part)?
+    target.needs_dc_effect()?
+    let probes = circuit.probes(sweep.signals)?
+    circuit.sweep(target, sweep.values(target)?, sweep.log, probes)?
+}
+
+priv fn Sweep.values(sweep: Sweep, target: Parameter) -> Vec<f64> fails { Fault } {
+    spread(target.read(sweep.first)?, target.read(sweep.last)?, sweep.points, sweep.log)?
+}
+
+pub fn Circuit.sweep(
+    circuit: Circuit,
+    target: Parameter,
+    values: [f64],
+    log: bool,
+    probes: [Probe],
+) -> Curves fails { Fault } {
+    let curves = Curves {
+        title: circuit.title.clone(), axis: target.signal.clone(), log,
+        channels: [Channel.new(probe.signal, .Value, probe.signal.unit) for probe in probes],
+    }
+    let work = circuit.clone()
+    let fixed: Option<Factor<f64>> = .None
+    if target.field.is_bias() && circuit.is_linear() {
+        fixed = .Some(circuit.assemble().matrix.factor() catch { why => fail circuit.explain(why) })
+    }
+    for value in values {
+        work.set(target, value)?
+        let row = sweep_point(work, fixed, probes) catch {
+            fault => fail fault.at(.Setting { name: target.signal.name.clone(), value }),
+        }
+        curves.push_row(value, row)
+    }
+    curves
+}
+
+priv fn sweep_point(circuit: Circuit, fixed: Option<Factor<f64>>, probes: [Probe]) -> Vec<f64> fails { Fault } {
+    let x = if fixed is .Some(factor) {
+        let solution = factor.solve(circuit.assemble().rhs) catch { why => fail circuit.explain(why) }
+        solution.x
+    } else { circuit.bias()?.x }
+    [circuit.read(probe, x)? for probe in probes]
+}
+
+pub fn Variation.run(variation: Variation, circuit: Circuit) -> Curves fails { Fault } {
+    let target = circuit.find_parameter(variation.sweep.part)?
+    let hz = variation.at.hertz
+    let spot = circuit.spot(hz, variation.reference)?
+    let items = [Measurement.magnitude(probe, spot)? for probe in circuit.probes(variation.sweep.signals)?]
+    let curves = Curves {
+        title: "${circuit.title} at ${show(hz, .Hertz)}", axis: target.signal.clone(), log: variation.sweep.log,
+        channels: [Channel.new(ratio_signal(item.probe, spot.reference), .Magnitude, item.signal().unit) for item in items],
+    }
+    let work = circuit.clone()
+    for value in variation.sweep.values(target)? {
+        work.set(target, value)?
+        let row = work.measure(items) catch {
+            fault => fail fault.at(.Setting { name: target.signal.name.clone(), value }),
+        }
+        curves.push_row(value, row)
+    }
+    curves
+}

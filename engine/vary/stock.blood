@@ -1,0 +1,68 @@
+namespace farad
+
+priv const MAX_VALUES: u64 = 96
+priv const E24: [f64; 24] = [
+    10.0, 11.0, 12.0, 13.0, 15.0, 16.0, 18.0, 20.0, 22.0, 24.0, 27.0, 30.0,
+    33.0, 36.0, 39.0, 43.0, 47.0, 51.0, 56.0, 62.0, 68.0, 75.0, 82.0, 91.0,
+]
+
+pub struct Stock {
+    pub parameter: Parameter
+    pub fraction: f64
+    pub values: Vec<f64> = []
+}
+
+pub fn Circuit.read_stock(circuit: Circuit, words: [str]) -> Stock fails { Fault } {
+    if words.len() < 4 { fail expected("stock PART TOLERANCE E6|E12|E24 MIN MAX or stock PART TOLERANCE list VALUE...") }
+    let parameter = circuit.find_parameter(words[0])?
+    if !parameter.field.is_passive() { fail refused("only resistors, capacitors and inductors come from stock") }
+    let fraction = read_fraction(words[1])?
+    if fraction >= 1.0 { fail refused("a stock tolerance must stay below 100%") }
+    let stock = Stock { parameter, fraction }
+    let step: u64 = match std.text.lower(words[2]) {
+        "e6" => 4,
+        "e12" => 2,
+        "e24" => 1,
+        "list" => {
+            for word in words[3..] { stock.add(stock.parameter.read(word)?)? }
+            stock.values.sort()
+            return stock
+        },
+        _ => fail expected("E6, E12, E24 or list, got '${words[2]}'"),
+    }
+    if words.len() != 5 { fail expected("a lowest and a highest value after ${words[2]}") }
+    stock.add_series(step, stock.parameter.read(words[3])?, stock.parameter.read(words[4])?)?
+    stock
+}
+
+priv fn Stock.add(mut stock: Stock, value: f64) fails { Fault } {
+    if stock.values.len() == MAX_VALUES { fail too_many("values for one part", MAX_VALUES) }
+    let unit = stock.parameter.signal.unit
+    if (stock.values.any { other => same_part(value, other) }) { fail repeated("stock value", show(value, unit)) }
+    let radius = value * stock.fraction
+    if stock.fraction > 0.0 && (value - radius == value || value + radius == value) {
+        fail refused("the stock tolerance is too small to change the value")
+    }
+    stock.parameter.field.check(value - radius)?
+    stock.parameter.field.check(value + radius)?
+    stock.values.push(value)
+}
+
+priv fn Stock.add_series(mut stock: Stock, step: u64, low: f64, high: f64) fails { Fault } {
+    if low > high { fail refused("the lowest stock value is above the highest") }
+    if low < 1e-300 || high > 1e300 { fail refused("preferred values must lie between 1e-300 and 1e300") }
+    let decade = low.log10().floor() - 1.0
+    while decade <= high.log10().floor() + 1.0 {
+        let scale = 10.0f64.pow(decade - 1.0)
+        for k in 0..E24.len() / step {
+            let value = E24[k * step] * scale
+            if same_part(value, low) { value = low }
+            if same_part(value, high) { value = high }
+            if value >= low && value <= high { stock.add(value)? }
+        }
+        decade += 1.0
+    }
+    if stock.values.is_empty() { fail refused("the series has no value in this range, widen it or use list") }
+}
+
+priv fn same_part(a: f64, b: f64) -> bool { (a - b).abs() <= 1e-14 * a.max(b) }

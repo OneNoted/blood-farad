@@ -1,0 +1,73 @@
+namespace farad
+
+test "a current-driven junction agrees with the inverse exponential law" {
+    let point = operate("I1 0 x 2m\nD1 x 0 sense\n.model sense D(IS=1p N=1.5)")?
+    assert near(point.nodes[1].volts, 1.5 * THERMAL_VOLTAGE * (1.0f64 + 0.002 / 1e-12).ln(), 1e-12)
+    assert near(point.parts[1].amps, 0.002, 1e-14)
+    assert point.max_kcl_amps < 1e-14 && point.newton_steps > 1 && point.newton_steps < 25
+}
+
+test "a simplified indicator agrees with the external resistor load line" {
+    let point = operate(INDICATOR)?
+    let diode = point.parts[2]
+    assert near(diode.amps, (3.3 - diode.volts) / 330.0, 1e-14)
+    assert near(diode.volts, 1.8 * THERMAL_VOLTAGE * (1.0 + diode.amps / 2e-20).ln(), 1e-13)
+    assert diode.watts > 0.008 && point.balance_watts.abs() < 1e-14
+}
+
+test "opposed junctions mirror one another over a bipolar sweep" {
+    let c = read_circuit(CLAMP)?
+    let probes = c.probes(["v(out)", "i(dpos)", "i(dneg)", "p(dpos)"])?
+    let curves = c.sweep(c.find_parameter("vdrive")?, [-5.0, -0.5, 0.0, 0.5, 5.0], false, probes)?
+    for i in 0..5 {
+        assert near(cell(curves, i, 1), -cell(curves, 4 - i, 1), 1e-12)
+        assert near(cell(curves, i, 2), cell(curves, 4 - i, 3), 1e-13) && cell(curves, i, 4) >= 0.0
+    }
+    assert cell(curves, 4, 1) > 0.5 && cell(curves, 4, 1) < 0.7
+}
+
+test "a reverse current beyond saturation cannot produce a spurious operating point" {
+    let why = solve_error("I1 a 0 1m\nD1 a 0 part\n.model part D(IS=1p)")
+    assert why.contains("Newton") && why.contains("d1")
+    assert solve_error("I1 a 0 1m\nD1 b c part\n.model part D").contains("no DC path")
+}
+
+test "compensated current sums preserve a weak branch between large opposing currents" {
+    let m = Matrix.new<f64>(3)
+    m.add(1, 1, 1e12)
+    m.add(1, 2, 1e-7)
+    m.add(2, 2, 1.0)
+    let rest = imbalance(System { matrix: m, rhs: [0.0, 1e12, 1.0] }, [0.0, 1.0, 1.0])
+    assert rest[1] == -1e-7 && rest[2] == 0.0
+}
+
+test "common-emitter bias conserves base, collector and emitter current and total power" {
+    let point = operate(PREAMP)?
+    let q = point.transistors[0]
+    assert q.mode is .Forward && q.vbe > 0.6 && q.vbc < 0.0
+    assert near(q.collector_amps, point.parts[5].amps, 1e-14)
+    assert near(q.base_amps, point.parts[3].amps - point.parts[4].amps, 1e-14)
+    assert near(q.emitter_amps, -point.parts[6].amps, 1e-14) && near(q.collector_amps / q.base_amps, 150.0, 1e-5)
+    let device = point.parts[7]
+    assert near(device.watts, device.volts * q.collector_amps + q.vbe * q.base_amps, 1e-14)
+    assert point.balance_watts.abs() < 1e-13 && point.max_kcl_amps < 1e-13
+}
+
+test "a high-side PNP mirror draws the load and both base currents from the set resistor" {
+    let point = operate(MIRROR)?
+    let (first, copy) = (point.transistors[0].clone(), point.transistors[1].clone())
+    assert copy.collector_amps < 0.0 && copy.base_amps < 0.0 && copy.emitter_amps > 0.0
+    assert near(first.collector_amps, copy.collector_amps, 1e-14)
+    assert near(point.parts[1].amps, -first.collector_amps - first.base_amps - copy.base_amps, 1e-14)
+    assert near(point.parts[4].amps, -copy.collector_amps, 1e-14)
+    assert near(point.parts[4].amps / point.parts[1].amps, 120.0 / 122.0, 1e-9)
+}
+
+test "saturation and cutoff are distinguished by both junction biases" {
+    let on = operate(SWITCH)?
+    assert on.transistors[0].mode is .Saturation && on.parts[4].volts < 0.1
+    let off = operate("Va supply 0 5\nVb base 0 -0.1\nRc supply c 1k\nQ1 c base 0 np\n.model np NPN")?
+    assert off.transistors[0].mode is .Cutoff && off.parts[3].amps.abs() < 1e-14
+    let reversed = operate("Vb base 0 0.5\nVe e 0 1\nQ1 0 base e np\n.model np NPN")?
+    assert reversed.transistors[0].mode is .Reverse
+}

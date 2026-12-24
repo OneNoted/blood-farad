@@ -1,0 +1,122 @@
+namespace farad
+
+@derive(Copy, std.Json)
+pub struct Edge {
+    pub rising: bool
+    pub start_s: f64
+    pub midpoint_s: f64
+    pub end_s: f64
+    pub duration_s: f64
+}
+
+@derive(Copy, std.Json)
+pub struct Cycle {
+    pub start_s: f64
+    pub period_s: f64
+    pub high_s: f64
+    pub low_s: f64
+    pub duty: f64
+}
+
+@derive(std.Json)
+pub struct Timing {
+    pub signal: Signal
+    pub low: f64
+    pub high: f64
+    pub edges: Vec<Edge>
+    pub cycles: Vec<Cycle>
+    pub mean_rise_s: Option<f64>
+    pub mean_fall_s: Option<f64>
+    pub period_s: Option<f64> = .None
+    pub frequency_hz: Option<f64> = .None
+    pub duty: Option<f64> = .None
+}
+
+pub fn Timing.of(signal: Signal, times: [f64], values: [f64], low: f64, high: f64) -> Timing fails { Fault } {
+    let edges = find_edges(times, values, low, high)?
+    let cycles: Vec<Cycle> = []
+    let k: u64 = 0
+    while k + 2 < edges.len() {
+        let (start, middle, end) = (edges[k].midpoint_s, edges[k + 1].midpoint_s, edges[k + 2].midpoint_s)
+        let period_s = end - start
+        let high_s = if edges[k].rising { middle - start } else { end - middle }
+        if high_s <= 0.0 || high_s >= period_s { fail refused("a cycle is too short to measure") }
+        cycles.push(Cycle { start_s: start, period_s, high_s, low_s: period_s - high_s, duty: high_s / period_s })
+        k += 2
+    }
+    let timing = Timing {
+        signal: signal.clone(), low, high,
+        mean_rise_s: mean([edge.duration_s for edge in edges if edge.rising]),
+        mean_fall_s: mean([edge.duration_s for edge in edges if !edge.rising]),
+        edges, cycles,
+    }
+    if mean([cycle.period_s for cycle in timing.cycles]) is .Some(period) {
+        timing.period_s = .Some(period)
+        timing.frequency_hz = .Some(finite(1.0 / period, "the frequency")?)
+        let active = total([cycle.high_s for cycle in timing.cycles])
+        timing.duty = .Some(active / total([cycle.period_s for cycle in timing.cycles]))
+    }
+    timing
+}
+
+priv fn total(values: Vec<f64>) -> f64 { values.fold(0.0) { sum, value => sum + value } }
+
+priv fn mean(values: Vec<f64>) -> Option<f64> {
+    if values.is_empty() { .None } else { .Some(total(values) / values.len().to_f64()) }
+}
+
+pub fn find_edges(times: [f64], values: [f64], low: f64, high: f64) -> Vec<Edge> fails { Fault } {
+    let span = high - low
+    let (lower, center, upper) = (low + 0.1 * span, low + 0.5 * span, low + 0.9 * span)
+    if !span.is_finite() || lower >= center || upper <= center { fail refused("the high level must lie above the low level") }
+    let edges: Vec<Edge> = []
+    let start: Option<f64> = .None
+    let middle: Option<f64> = .None
+    let rising = true
+    for i in 1..times.len() {
+        let step = Step { from: times[i - 1], to: times[i], a: values[i - 1], b: values[i] }
+        if step.a <= lower || step.a >= upper {
+            rising = step.a <= lower
+            start = .None
+            middle = .None
+        }
+        let (enter, leave) = if rising { (lower, upper) } else { (upper, lower) }
+        if step.leaves(enter, rising) { start = .Some(step.crossing(enter)) }
+        let .Some(start_s) = start else { continue }
+        if step.reaches(center, rising) { middle = .Some(step.crossing(center)) }
+        if !step.has_reached(leave, rising) { continue }
+        let end_s = step.crossing(leave)
+        if end_s <= start_s { fail refused("an edge is too short to measure") }
+        edges.push(Edge { rising, start_s, midpoint_s: middle ?? start_s, end_s, duration_s: end_s - start_s })
+        start = .None
+    }
+    edges
+}
+
+@derive(Copy)
+struct Step {
+    from: f64
+    to: f64
+    a: f64
+    b: f64
+}
+
+fn Step.leaves(step: Step, level: f64, rising: bool) -> bool {
+    if rising { step.a <= level && step.b > level } else { step.a >= level && step.b < level }
+}
+
+fn Step.reaches(step: Step, level: f64, rising: bool) -> bool {
+    step.has_reached(level, rising) && if rising { step.a < level } else { step.a > level }
+}
+
+fn Step.has_reached(step: Step, level: f64, rising: bool) -> bool {
+    if rising { step.b >= level } else { step.b <= level }
+}
+
+fn Step.crossing(step: Step, level: f64) -> f64 {
+    if step.a == level { return step.from }
+    if step.b == level { return step.to }
+    let scale = step.a.abs().max(step.b.abs())
+    let t = (level / scale - step.a / scale) / (step.b / scale - step.a / scale)
+    std.f64.fma(t, step.to - step.from, step.from)
+}

@@ -1,0 +1,120 @@
+namespace farad
+
+pub const NEWTON_LIMIT: u64 = 100
+
+pub struct Bias {
+    pub x: Vec<f64>
+    pub residual: f64
+    pub steps: u64 = 0
+}
+
+pub struct SmallSignal {
+    pub circuit: Circuit
+    pub bias: Vec<f64>
+    pub factor: Factor<f64>
+}
+
+pub fn Circuit.bias(circuit: Circuit) -> Bias fails { Fault } {
+    circuit.settle(circuit.assemble(), Vec.filled(circuit.size, 0.0f64))?
+}
+
+pub fn Circuit.small_signal(circuit: Circuit) -> SmallSignal fails { Fault } {
+    let bias = circuit.bias()?.x
+    let flat = circuit.linearized(bias)
+    let factor = flat.assemble().matrix.factor() catch { why => fail circuit.explain(why) }
+    SmallSignal { circuit: flat, bias, factor }
+}
+
+pub fn Circuit.settle(circuit: Circuit, move system: System, start: [f64]) -> Bias fails { Fault } {
+    let paths = circuit.paths()
+    paths.retain { path => path.junction is .Exponential { .. } }
+    if paths.is_empty() {
+        let solved = solve_once(system) catch { why => fail circuit.explain(why) }
+        return Bias { x: solved.x, residual: solved.residual }
+    }
+    newton(circuit, system, paths, start)?
+}
+
+priv fn solve_once(system: System) -> Solution<f64> fails { Unsolvable } {
+    system.matrix.clone().factor()?.solve(system.rhs)?
+}
+
+priv fn newton(circuit: Circuit, system: System, paths: [Path], start: [f64]) -> Bias fails { Fault } {
+    let x = start.to_vec()
+    let guesses = [path.gate.drop(x) for path in paths]
+    let (slowest, change) = (paths[0].part, 0.0f64)
+    for step in 1..=NEWTON_LIMIT {
+        let tangent = tangent_system(system, paths, guesses, x)
+        let factor = tangent.matrix.factor() catch {
+            _ => fail circuit.explain_topology() ?? diverged(circuit, slowest, step, change),
+        }
+        let correction = factor.solve(tangent.rhs) catch { _ => fail diverged(circuit, slowest, step, change) }
+        for k in 1..x.len() { x[k] += correction.x[k] }
+        let settled = true
+        change = 0.0
+        for k in 0..paths.len() {
+            let guess = guesses[k]
+            let path = paths[k]
+            let next = path.gate.drop(x)
+            if !next.is_finite() { fail diverged(circuit, slowest, step, change) }
+            if !path.junction.has_settled(guess, next) {
+                settled = false
+                if (guess - next).abs() >= change {
+                    slowest = path.part
+                    change = (guess - next).abs()
+                }
+            }
+            guesses[k] = path.junction.limited(guess, next)
+        }
+        if settled {
+            let residual = device_residual(system, paths, factor, x)
+            if residual <= 1e-9 { return Bias { x, residual, steps: step } }
+        }
+    }
+    fail diverged(circuit, slowest, NEWTON_LIMIT, change)
+}
+
+priv fn diverged(circuit: Circuit, part: u64, steps: u64, change: f64) -> Fault {
+    Problem.Diverged { near: circuit.parts[part].name.clone(), steps, change }.fault()
+}
+
+priv fn tangent_system(system: System, paths: [Path], guesses: [f64], x: [f64]) -> System {
+    let tangent = System { matrix: system.matrix.clone(), rhs: imbalance(system, x) }
+    for k in 0..paths.len() {
+        let line = paths[k].junction.tangent(guesses[k])
+        paths[k].conduct(mut tangent.matrix, line.siemens)
+        let offset = paths[k].gate.drop(x) - guesses[k]
+        paths[k].inject(mut tangent.rhs, std.f64.fma(line.siemens, offset, line.amps))
+    }
+    tangent
+}
+
+priv fn imbalance(system: System, x: [f64]) -> Vec<f64> {
+    let rest = system.rhs.clone()
+    for i in 1..rest.len() {
+        let sum = Sum { total: rest[i] }
+        for j in 1..rest.len() {
+            let cell = -system.matrix.at(i, j)
+            if cell == 0.0 { continue }
+            let product = cell * x[j]
+            sum.add(product)
+            sum.lost += std.f64.fma(cell, x[j], -product)
+        }
+        rest[i] = sum.value()
+    }
+    rest
+}
+
+priv fn device_residual(system: System, paths: [Path], factor: Factor<f64>, x: [f64]) -> f64 {
+    let rest = imbalance(system, x)
+    for path in paths { path.inject(mut rest, path.junction.current(path.gate.drop(x))) }
+    let peak: f64 = 0.0
+    for k in 1..x.len() { peak = peak.max(x[k].abs() * factor.columns[k]) }
+    let worst: f64 = 0.0
+    for k in 1..x.len() {
+        let error = rest[k].abs() / factor.rows[k]
+        let scale = peak.max(system.rhs[k].abs() / factor.rows[k]).max(error)
+        if error > 0.0 { worst = worst.maximum(error / scale) }
+    }
+    worst
+}

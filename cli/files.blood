@@ -1,0 +1,57 @@
+namespace farad.cli
+
+priv const LONGEST_FILE: u64 = 4_194_304
+
+pub fn read_file(path: str) -> str needs { std.sys.Fs } fails { farad.Fault } {
+    let bytes = std.sys.Fs.read_regular_bounded(path, LONGEST_FILE) catch {
+        std.sys.IoError { kind: .NotFound, .. } => fail farad.refused("there is no such file").at(.File(path.clone())),
+        std.sys.IoError { kind, .. } => fail farad.refused("the file cannot be read ($kind)").at(.File(path.clone())),
+    }
+    bytes.to_str() catch { _ => fail farad.refused("the file is not UTF-8 text").at(.File(path.clone())) }
+}
+
+pub fn read_circuit(path: str) -> farad.Circuit needs { std.sys.Fs } fails { farad.Fault } {
+    let text = read_file(path)?
+    farad.read_circuit(text) catch { fault => fail fault.at(.File(path.clone())) }
+}
+
+pub fn read_readings(circuit: farad.Circuit, path: str) -> farad.Readings needs { std.sys.Fs } fails { farad.Fault } {
+    let text = read_file(path)?
+    circuit.read_readings(text) catch { fault => fail fault.at(.File(path.clone())) }
+}
+
+pub fn read_tolerances(
+    circuit: farad.Circuit,
+    path: str,
+    regime: farad.Regime,
+) -> farad.Tolerances needs { std.sys.Fs } fails { farad.Fault } {
+    let text = read_file(path)?
+    circuit.read_tolerances(text, regime) catch { fault => fail fault.at(.File(path.clone())) }
+}
+
+pub fn run_session(path: str) -> farad.Lab needs { std.sys.Fs } fails { farad.Fault } {
+    let text = read_file(path)?
+    let session = farad.read_session(text) catch { fault => fail fault.at(.File(path.clone())) }
+    let folder = std.path.parent(path) ?? ""
+    let files = [farad.File { text: read_file(std.path.join(folder, name))?, name: name.clone() } for name in session.files()]
+    session.run(files) catch { fault => fail fault.at(.File(path.clone())) }
+}
+
+pub fn save_page(session: str, path: str, replace: bool) -> str needs { std.sys.Fs } fails { farad.Fault } {
+    if !std.text.lower(path).ends_with(".html") { fail farad.expected("a page that ends in .html, got '$path'") }
+    let taken = std.sys.Fs.exists(path) ?? false
+    if taken && !replace { fail farad.refused("the page exists already, use --replace to overwrite it").at(.File(path.clone())) }
+    let lab = run_session(session)?
+    let page = page_of(lab)
+    try {
+        let folder = std.path.parent(path) ?? ""
+        if folder != "" { std.sys.Fs.make_dir_all(folder)? }
+        std.sys.Fs.write_atomic(path, page)?
+    } catch { std.sys.IoError { kind, .. } => fail farad.refused("the page cannot be written ($kind)").at(.File(path.clone())) }
+    "Saved $path  ${lab.studies.len()} studies, ${lab.runs} runs, ${page.len()} bytes"
+}
+
+pub fn page_of(lab: farad.Lab) -> str {
+    let data = std.json.encode(lab).replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e")
+    PAGE.replace("{{SCOPE_DATA}}", data)
+}

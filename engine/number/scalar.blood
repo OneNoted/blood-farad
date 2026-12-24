@@ -1,0 +1,85 @@
+namespace farad
+
+pub trait Scalar {
+    fn real(x: f64) -> Self;
+    fn plus(a: Self, b: Self) -> Self;
+    fn minus(a: Self, b: Self) -> Self;
+    fn times(a: Self, b: Self) -> Self;
+    fn over(a: Self, b: Self) -> Self;
+    fn scaled(a: Self, k: f64) -> Self;
+    fn divided(a: Self, k: f64) -> Self;
+    fn size(a: Self) -> f64;
+}
+
+impl Scalar for f64 {
+    fn real(x: f64) -> f64 { x }
+    fn plus(a: f64, b: f64) -> f64 { a + b }
+    fn minus(a: f64, b: f64) -> f64 { a - b }
+    fn times(a: f64, b: f64) -> f64 { a * b }
+    fn over(a: f64, b: f64) -> f64 { a / b }
+    fn scaled(a: f64, k: f64) -> f64 { a * k }
+    fn divided(a: f64, k: f64) -> f64 { a / k }
+    fn size(a: f64) -> f64 { a.abs() }
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct Phasor {
+    pub re: f64 = 0.0
+    pub im: f64 = 0.0
+}
+
+impl Scalar for Phasor {
+    fn real(x: f64) -> Phasor { Phasor { re: x } }
+    fn plus(a: Phasor, b: Phasor) -> Phasor { Phasor { re: a.re + b.re, im: a.im + b.im } }
+    fn minus(a: Phasor, b: Phasor) -> Phasor { Phasor { re: a.re - b.re, im: a.im - b.im } }
+
+    fn times(a: Phasor, b: Phasor) -> Phasor {
+        Phasor { re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re }
+    }
+
+    fn over(a: Phasor, b: Phasor) -> Phasor {
+        let peak = b.size()
+        let (c, d) = (b.re / peak, b.im / peak)
+        let (x, y) = (a.re / peak, a.im / peak)
+        let square = c * c + d * d
+        Phasor { re: (x * c + y * d) / square, im: (y * c - x * d) / square }
+    }
+
+    fn scaled(a: Phasor, k: f64) -> Phasor { Phasor { re: a.re * k, im: a.im * k } }
+    fn divided(a: Phasor, k: f64) -> Phasor { Phasor { re: a.re / k, im: a.im / k } }
+    fn size(a: Phasor) -> f64 { a.re.abs().maximum(a.im.abs()) }
+}
+
+pub fn Phasor.polar(amplitude: f64, degrees: f64) -> Phasor {
+    let angle = degrees - 360.0 * (degrees / 360.0).round()
+    if angle == 0.0 { return Phasor { re: amplitude } }
+    if angle.abs() == 180.0 { return Phasor { re: -amplitude } }
+    if angle.abs() == 90.0 { return Phasor { im: amplitude.copysign(angle) } }
+    let radians = angle * std.f64.TAU / 360.0
+    Phasor { re: amplitude * radians.cos(), im: amplitude * radians.sin() }
+}
+
+pub fn Phasor.magnitude(z: Phasor) -> f64 { z.re.hypot(z.im) }
+
+pub fn Phasor.degrees(z: Phasor) -> f64 {
+    if z.im == 0.0 { return if z.re < 0.0 { 180.0 } else { 0.0 } }
+    z.im.atan2(z.re) * 360.0 / std.f64.TAU
+}
+
+pub fn Phasor.is_zero(z: Phasor) -> bool { z.re == 0.0 && z.im == 0.0 }
+
+pub fn Phasor.turned(z: Phasor, omega: f64) -> Phasor { Phasor { re: -omega * z.im, im: omega * z.re } }
+
+@derive(Copy)
+pub struct Sum {
+    total: f64 = 0.0
+    lost: f64 = 0.0
+}
+
+pub fn Sum.add(mut sum: Sum, term: f64) {
+    let next = sum.total + term
+    sum.lost += if sum.total.abs() >= term.abs() { (sum.total - next) + term } else { (term - next) + sum.total }
+    sum.total = next
+}
+
+pub fn Sum.value(sum: Sum) -> f64 { sum.total + sum.lost }

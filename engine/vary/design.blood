@@ -1,0 +1,267 @@
+namespace farad
+
+priv const MAX_STOCK: u64 = 3
+priv const MAX_GOALS: u64 = 8
+priv const MAX_CHOICES: u64 = 4096
+priv const MAX_PLANNED: u64 = 100_000
+
+pub struct Goal {
+    pub item: Measurement
+    pub low: f64
+    pub high: f64
+}
+
+pub struct Brief {
+    pub stock: Vec<Stock> = []
+    pub fixed: Tolerances = Tolerances {}
+    pub goals: Vec<Goal> = []
+}
+
+@derive(std.Json)
+pub struct Target {
+    pub signal: Signal
+    pub hz: Option<f64>
+    pub low: f64
+    pub high: f64
+}
+
+@derive(std.Json)
+pub struct Corner {
+    pub goal: u64 = 0
+    pub corner: u64 = 0
+    pub reading: f64 = 0.0
+    pub settings: Vec<f64> = []
+}
+
+@derive(std.Json)
+pub struct Candidate {
+    pub values: Vec<f64>
+    pub nominal: Vec<f64> = []
+    pub minimum: Vec<f64> = []
+    pub maximum: Vec<f64> = []
+    pub nominal_score: f64 = 0.0
+    pub score: f64 = 0.0
+    pub passed: bool = true
+    pub limiting: Corner = Corner {}
+}
+
+@derive(std.Json)
+pub struct Shortlist {
+    pub title: str
+    pub combinations: u64
+    pub corners_per_combination: u64
+    pub passed: u64 = 0
+    pub stock: Vec<Signal>
+    pub fractions: Vec<f64>
+    pub varied: Vec<Signal>
+    pub goals: Vec<Target>
+    pub results: Vec<Candidate> = []
+}
+
+pub fn Circuit.read_brief(circuit: Circuit, text: str) -> Brief fails { Fault } {
+    if text.len() > LONGEST_LIST { fail refused("the design brief is longer than 64 KiB") }
+    let brief = Brief {}
+    let number: u64 = 0
+    for raw in text.lines() {
+        number += 1
+        let words = statement(raw).split_whitespace()
+        if !words.is_empty() { brief.read_line(circuit, words) catch { fault => fail fault.at(.Line(number)) } }
+    }
+    brief.check(circuit)?
+    brief
+}
+
+priv fn Brief.read_line(mut brief: Brief, circuit: Circuit, words: [str]) fails { Fault } {
+    match words[0].clone() {
+        "stock" => {
+            if brief.stock.len() == MAX_STOCK { fail too_many("stock parts", MAX_STOCK) }
+            let stock = circuit.read_stock(words[1..])?
+            brief.check_name(stock.parameter.signal.name)?
+            brief.stock.push(move stock)
+            if brief.combinations() > MAX_CHOICES { fail too_many("combinations of parts", MAX_CHOICES) }
+        },
+        "vary" => {
+            let known = brief.fixed.spreads.len()
+            brief.fixed.read_line(circuit, words[1..], .Swinging)?
+            let name = brief.fixed.spreads[known].parameter.signal.name
+            if (brief.stock.any { stock => stock.parameter.signal.name == name }) {
+                fail refused("write the tolerance of '$name' on its stock line")
+            }
+        },
+        "dc" | "ac" => {
+            if brief.goals.len() == MAX_GOALS { fail too_many("goals", MAX_GOALS) }
+            let goal = circuit.read_goal(words)?
+            for other in brief.goals {
+                if other.item.signal() == goal.item.signal() && other.item.hz() == goal.item.hz() {
+                    fail repeated("goal", goal.item.signal().name)
+                }
+            }
+            brief.goals.push(move goal)
+        },
+        _ => fail expected("a line that starts with stock, vary, dc or ac"),
+    }
+}
+
+priv fn Brief.check_name(brief: Brief, name: str) fails { Fault } {
+    let stocked = brief.stock.any { stock => stock.parameter.signal.name == name }
+    let fixed = brief.fixed.spreads.any { spread => spread.parameter.signal.name == name }
+    if stocked || fixed { fail repeated("parameter", name) }
+}
+
+priv fn Circuit.read_goal(circuit: Circuit, words: [str]) -> Goal fails { Fault } {
+    let swinging = words[0] == "ac"
+    let at: u64 = if swinging { 2 } else { 1 }
+    let referred = swinging && words.len() == 7 && words[5] == "--ref"
+    if words.len() != at + 3 && !referred {
+        fail expected(if swinging { "ac HZ SIGNAL LOW HIGH [--ref SIGNAL]" } else { "dc SIGNAL LOW HIGH" })
+    }
+    let probe = circuit.probe(words[at])?
+    let item = if swinging {
+        let reference: Option<str> = if referred { .Some(words[6].clone()) } else { .None }
+        Measurement.magnitude(probe, circuit.spot(read_positive(words[1], .Hertz)?, reference)?)?
+    } else { Measurement { probe } }
+    let unit = item.signal().unit
+    let (low, high) = (read_quantity(words[at + 1], unit)?, read_quantity(words[at + 2], unit)?)
+    if swinging && low < 0.0 { fail refused("an AC magnitude is never negative") }
+    let goal = Goal { item, low, high }
+    if !(goal.center() > low && goal.center() < high) { fail refused("the high limit must lie above the low limit") }
+    goal
+}
+
+priv fn Goal.center(goal: Goal) -> f64 { goal.low / 2.0 + goal.high / 2.0 }
+
+fn Goal.distance(goal: Goal, value: f64) -> f64 {
+    let radius = goal.high / 2.0 - goal.low / 2.0
+    let distance = (value / radius - goal.center() / radius).abs()
+    if value == goal.low || value == goal.high { 1.0 }
+    else if goal.admits(value) { distance.min(1.0) }
+    else { distance.maximum(1.0) }
+}
+
+fn Goal.admits(goal: Goal, value: f64) -> bool { value >= goal.low && value <= goal.high }
+
+pub fn Brief.combinations(brief: Brief) -> u64 { brief.stock.fold(1u64) { product, stock => product * stock.values.len() } }
+
+pub fn Brief.corners(brief: Brief) -> u64 {
+    let groups = brief.fixed.groups.len() + (brief.stock.count { stock => stock.fraction > 0.0 })
+    if groups == 0 { 0 } else { 1u64 << groups }
+}
+
+priv fn Brief.check(brief: Brief, circuit: Circuit) fails { Fault } {
+    if brief.stock.is_empty() { fail refused("the brief has no stock line") }
+    if brief.goals.is_empty() { fail refused("the brief has no dc or ac goal") }
+    let steady = brief.goals.any { goal => goal.item.spot is .None }
+    let swinging = brief.goals.any { goal => goal.item.spot is .Some(_) }
+    if !swinging {
+        for stock in brief.stock { stock.parameter.needs_dc_effect()? }
+        for spread in brief.fixed.spreads { spread.parameter.needs_dc_effect()? }
+    }
+    let idle = brief.fixed.spreads.any { spread => spread.parameter.field.is_bias() }
+    if !steady && idle && circuit.is_linear() { fail refused("the DC value of a source has no effect on a linear AC response") }
+    let groups = brief.fixed.groups.len() + (brief.stock.count { stock => stock.fraction > 0.0 })
+    if groups > MAX_CORNER_GROUPS { fail too_many("independent tolerances", MAX_CORNER_GROUPS) }
+    if (1 + brief.corners()) * brief.combinations() * brief.goals.len() > MAX_PLANNED {
+        fail too_many("planned readings, use fewer parts or tolerances", MAX_PLANNED)
+    }
+}
+
+pub fn Brief.choice(brief: Brief, number: u64) -> Vec<f64> {
+    let values = Vec.filled(brief.stock.len(), 0.0f64)
+    let (rest, k) = (number, brief.stock.len())
+    while k > 0 {
+        k -= 1
+        let shelf = brief.stock[k].values
+        values[k] = shelf[rest % shelf.len()]
+        rest /= shelf.len()
+    }
+    values
+}
+
+pub fn Brief.tolerances(brief: Brief, values: [f64]) -> Tolerances {
+    let tolerances = brief.fixed.clone()
+    for k in 0..values.len() {
+        let stock = brief.stock[k]
+        if stock.fraction == 0.0 { continue }
+        let parameter = Parameter { nominal: values[k], ..stock.parameter.clone() }
+        tolerances.add(parameter, values[k] * stock.fraction, "@${stock.parameter.signal.name}")
+    }
+    tolerances
+}
+
+pub fn Brief.evaluate(brief: Brief, circuit: Circuit, number: u64) -> Candidate fails { Fault } {
+    let values = brief.choice(number)
+    let work = circuit.clone()
+    for k in 0..values.len() { work.set(brief.stock[k].parameter, values[k])? }
+    let tolerances = brief.tolerances(values)
+    let items = [goal.item.clone() for goal in brief.goals]
+    let candidate = Candidate { values }
+    let center = tolerances.settings(Vec.filled(tolerances.groups.len(), 0.0f64))
+    let readings = work.measure(items) catch { fault => fail brief.blame(fault, candidate.values) }
+    candidate.judge(brief, readings, 0, center)?
+    if brief.corners() == 0 { return candidate }
+    let draws = Sampling.Corners.draws(tolerances.groups.len())?
+    for corner in 1..=draws.count {
+        let settings = tolerances.settings(draws.next())
+        work.apply(tolerances, settings)?
+        let shifted = work.measure(items) catch { fault => fail brief.blame(tolerances.blame(fault, settings), candidate.values) }
+        candidate.judge(brief, shifted, corner, settings)?
+    }
+    candidate
+}
+
+priv fn Brief.blame(brief: Brief, move fault: Fault, values: [f64]) -> Fault {
+    let label = "with"
+    for k in 0..values.len() { label.push(" ${brief.stock[k].parameter.signal.name}=${plain(values[k])}") }
+    fault.at(.Case(label))
+}
+
+priv fn Candidate.judge(
+    mut candidate: Candidate,
+    brief: Brief,
+    readings: [f64],
+    corner: u64,
+    settings: [f64],
+) fails { Fault } {
+    if corner == 0 {
+        candidate.nominal = readings.to_vec()
+        candidate.minimum = readings.to_vec()
+        candidate.maximum = readings.to_vec()
+    }
+    for k in 0..readings.len() {
+        let (goal, value) = (brief.goals[k].clone(), readings[k])
+        let distance = finite(goal.distance(value), "the distance of ${goal.item.signal().name} from its goal")?
+        candidate.passed = candidate.passed && goal.admits(value)
+        candidate.minimum[k] = candidate.minimum[k].min(value)
+        candidate.maximum[k] = candidate.maximum[k].max(value)
+        if distance > candidate.score || (corner == 0 && k == 0) {
+            candidate.score = distance
+            candidate.limiting = Corner { goal: k, corner, reading: value, settings: settings.to_vec() }
+        }
+    }
+    if corner == 0 { candidate.nominal_score = candidate.score }
+}
+
+pub fn Candidate.beats(a: Candidate, b: Candidate) -> bool {
+    if a.passed != b.passed { return a.passed }
+    if a.score != b.score { return a.score < b.score }
+    a.nominal_score < b.nominal_score
+}
+
+pub fn Brief.search(brief: Brief, circuit: Circuit, count: u64) -> Shortlist fails { Fault } {
+    if count < 1 || count > 100 { fail refused("choose a list of 1 to 100 designs") }
+    let shortlist = Shortlist {
+        title: circuit.title.clone(), combinations: brief.combinations(), corners_per_combination: brief.corners(),
+        stock: [stock.parameter.signal.clone() for stock in brief.stock],
+        fractions: [stock.fraction for stock in brief.stock],
+        varied: [spread.parameter.signal.clone() for spread in brief.tolerances(brief.choice(0)).spreads],
+        goals: [
+            Target { signal: goal.item.signal(), hz: goal.item.hz(), low: goal.low, high: goal.high } for goal in brief.goals
+        ],
+    }
+    for number in 0..shortlist.combinations {
+        let candidate = brief.evaluate(circuit, number)?
+        if candidate.passed { shortlist.passed += 1 }
+        shortlist.results.insert_top_k(candidate, count, Candidate.beats)
+    }
+    shortlist
+}

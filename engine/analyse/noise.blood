@@ -1,0 +1,242 @@
+namespace farad
+
+pub const ELECTRON_CHARGE: f64 = 1.602176634e-19
+
+@derive(cli.Command)
+pub struct Impedance {
+    pub span: Span
+    @cli.Command(positional: true, help: "Voltage to measure, such as 'v(out)' or 'v(p,n)'") pub port: str
+    @cli.Command(help: "Drive the test current through another port, such as 'v(in)'") pub inject: Option<str>
+}
+
+@derive(cli.Command)
+pub struct Noise {
+    pub span: Span
+    @cli.Command(positional: true, help: "Voltage to measure, such as 'v(out)' or 'v(p,n)'") pub port: str
+    @cli.Command(help: "Refer the noise to this independent source") pub input: Option<str>
+}
+
+@derive(Copy, Eq, std.Name, std.Json)
+pub enum Mechanism {
+    @std.Name(text: "thermal") @std.Json(rename: "thermal") Thermal
+    @std.Name(text: "junction") @std.Json(rename: "junction") Junction
+    @std.Name(text: "collector") @std.Json(rename: "collector") Collector
+    @std.Name(text: "base") @std.Json(rename: "base") Base
+}
+
+pub struct NoiseSource {
+    pub name: str
+    pub mechanism: Mechanism
+    pub port: Port
+    pub amps_per_root_hz: f64
+}
+
+@derive(std.Json)
+pub struct NoiseShare {
+    pub name: str
+    pub mechanism: Mechanism
+    pub amps_per_root_hz: f64
+    pub output_rms: f64
+    pub variance_share: f64
+}
+
+pub struct NoiseBudget {
+    pub output: Signal
+    pub input: Option<Signal>
+    pub output_rms: f64
+    pub input_rms: Option<f64>
+    pub sources: Vec<NoiseShare>
+    pub curves: Curves
+}
+
+pub struct NoiseSample {
+    pub hz: f64
+    pub parts: Vec<f64>
+    pub output: f64
+    pub gain: Option<f64> = .None
+    pub input: Option<f64> = .None
+}
+
+pub fn Harmonic.gain_from(weights: Harmonic, source: Part) -> Phasor {
+    if source.element.branch() is .Some(row) { return Phasor { re: weights.re[row], im: weights.im[row] } }
+    weights.drop(source.port).scaled(-1.0)
+}
+
+priv fn Circuit.voltage_port(circuit: Circuit, expression: str) -> (Signal, Port) fails { Fault } {
+    let probe = circuit.probe(expression)?
+    if probe.what is .Voltage(port) && port.p != port.n { return (probe.signal, port) }
+    fail refused("choose a voltage between two nodes, such as v(out) or v(p,n)")
+}
+
+pub fn Impedance.run(impedance: Impedance, circuit: Circuit) -> Curves fails { Fault } {
+    let (output, port) = circuit.voltage_port(impedance.port)?
+    let (source, drive) = circuit.voltage_port(impedance.inject ?? impedance.port)?
+    let name = if source.name == output.name { "Z(${output.name})" } else { "Z(${output.name},${source.name})" }
+    let signal = Signal { name, unit: .Ohm }
+    let hz = impedance.span.values()?
+    let network = circuit.network()?
+    let curves = Curves {
+        title: circuit.title.clone(), axis: frequency_axis(), log: !impedance.span.linear,
+        channels: [
+            Channel.new(signal, .Resistance, .Ohm), Channel.new(signal, .Reactance, .Ohm),
+            Channel.new(signal, .Impedance, .Ohm), Channel.new(signal, .Phase, .Degree),
+        ],
+    }
+    for frequency in hz {
+        let z = network.weigh(port, frequency)?.drop(drive)
+        let size = finite(z.magnitude(), signal.name) catch { fault => fail fault.at(.Frequency(frequency)) }
+        curves.push_row(frequency, [z.re, z.im, size])
+        curves.channels[3].values.push(if size == 0.0 { .None } else { .Some(z.degrees()) })
+    }
+    curves
+}
+
+pub fn Circuit.noise_sources(circuit: Circuit, bias: [f64]) -> Vec<NoiseSource> {
+    let thermal = (4.0 * ELECTRON_CHARGE * THERMAL_VOLTAGE).sqrt()
+    let sources: Vec<NoiseSource> = []
+    for part in circuit.parts {
+        match part.element {
+            .Resistor { ohms } => sources.push(NoiseSource {
+                name: part.name.clone(), mechanism: .Thermal, port: part.port, amps_per_root_hz: thermal / ohms.sqrt(),
+            }),
+            .Diode { .. } => sources.push(shot(part, .Junction, part.port, part.current(bias))),
+            .Bipolar { transistor } => {
+                let pins = transistor.pins(part.port, bias)
+                sources.push(shot(part, .Collector, part.port, pins.collector))
+                sources.push(shot(part, .Base, Port { p: transistor.base, n: part.port.n }, pins.base))
+            },
+            _ => {},
+        }
+    }
+    sources
+}
+
+priv fn shot(part: Part, mechanism: Mechanism, port: Port, amps: f64) -> NoiseSource {
+    let density = (2.0 * ELECTRON_CHARGE).sqrt() * amps.abs().sqrt()
+    NoiseSource { name: part.name.clone(), mechanism, port, amps_per_root_hz: density }
+}
+
+pub fn Noise.run(noise: Noise, circuit: Circuit) -> NoiseBudget fails { Fault } {
+    let (output, port) = circuit.voltage_port(noise.port)?
+    let input: Option<u64> = if noise.input is .Some(name) { .Some(circuit.find_part(name)?) } else { .None }
+    let hz = noise.span.values()?
+    circuit.noise(output, port, input, hz, !noise.span.linear)?
+}
+
+pub fn Circuit.noise(
+    circuit: Circuit,
+    output: Signal,
+    port: Port,
+    input: Option<u64>,
+    hz: [f64],
+    log: bool,
+) -> NoiseBudget fails { Fault } {
+    if hz[0] >= hz[hz.len() - 1] { fail refused("a noise band needs increasing frequencies") }
+    let network = circuit.network()?
+    let sources = circuit.noise_sources(network.bias)
+    let curves = Curves {
+        title: circuit.title.clone(), axis: frequency_axis(), log,
+        channels: [Channel.new(output, .OutputDensity, .VoltPerRootHertz), Channel.new(output, .OutputRms, .Volt)],
+    }
+    let referred: Option<Signal> = .None
+    if input is .Some(k) {
+        let signal = circuit.drive_signal(k)?
+        let ratio = Signal { name: "${output.name}/${signal.name}", unit: Unit.Volt.per(signal.unit) }
+        curves.channels.push(Channel.new(ratio, .Gain, ratio.unit))
+        curves.channels.push(Channel.new(signal, .InputDensity, signal.unit.density()))
+        curves.channels.push(Channel.new(signal, .InputRms, signal.unit))
+        referred = .Some(move signal)
+    }
+    let shares = Vec.filled(sources.len(), 0.0f64)
+    let (output_rms, input_rms): (f64, Option<f64>) = (0.0, if input is .Some(_) { .Some(0.0) } else { .None })
+    let previous: Option<NoiseSample> = .None
+    for frequency in hz {
+        let sample = network.sample_noise(sources, port, input, frequency)?
+        if previous is .Some(before) {
+            input_rms = integrate_input(before, sample, input_rms)
+            output_rms = 0.0
+            for k in 0..shares.len() {
+                shares[k] = shares[k].hypot(band_noise(before.hz, sample.hz, before.parts[k], sample.parts[k]))
+                output_rms = output_rms.hypot(shares[k])
+            }
+            let _ = finite(output_rms + (input_rms ?? 0.0), "the integrated noise")?
+        } else if sample.input is .None { input_rms = .None }
+        curves.push_row(frequency, [sample.output, output_rms])
+        if input is .Some(_) {
+            curves.channels[2].values.push(sample.gain)
+            curves.channels[3].values.push(sample.input)
+            curves.channels[4].values.push(input_rms)
+        }
+        previous = .Some(move sample)
+    }
+    NoiseBudget { output: output.clone(), input: referred, output_rms, input_rms, sources: rank(sources, shares, output_rms), curves }
+}
+
+priv fn Circuit.drive_signal(circuit: Circuit, k: u64) -> Signal fails { Fault } {
+    let unit: Unit = match circuit.parts[k].element {
+        .VoltageSource { .. } => .Volt,
+        .CurrentSource { .. } => .Ampere,
+        _ => fail refused("'${circuit.parts[k].name}' is not an independent voltage or current source"),
+    }
+    Signal { name: circuit.parts[k].name.clone(), unit }
+}
+
+pub fn Network.sample_noise(
+    network: Network,
+    sources: [NoiseSource],
+    output: Port,
+    input: Option<u64>,
+    hz: f64,
+) -> NoiseSample fails { Fault } {
+    let weights = network.weigh(output, hz)?
+    let sample = NoiseSample { hz, parts: [], output: 0.0 }
+    for source in sources {
+        let density = weights.drop(source.port).magnitude() * source.amps_per_root_hz
+        sample.parts.push(density)
+        sample.output = sample.output.hypot(density)
+    }
+    let _ = finite(sample.output, "the noise") catch { fault => fail fault.at(.Frequency(hz)) }
+    if input is .Some(k) {
+        let gain = weights.gain_from(network.circuit.parts[k]).magnitude()
+        sample.gain = .Some(gain)
+        if gain != 0.0 { sample.input = .Some(finite(sample.output / gain, "the input noise")?) }
+    }
+    sample
+}
+
+priv fn integrate_input(before: NoiseSample, sample: NoiseSample, sum: Option<f64>) -> Option<f64> {
+    let .Some(total) = sum else { return .None }
+    let (first, last) = (before.gain ?? 0.0, sample.gain ?? 0.0)
+    if first == 0.0 || last == 0.0 { return .None }
+    for k in 0..sample.parts.len() {
+        total = total.hypot(band_noise(before.hz, sample.hz, before.parts[k] / first, sample.parts[k] / last))
+    }
+    .Some(total)
+}
+
+pub fn band_noise(low: f64, high: f64, left: f64, right: f64) -> f64 {
+    if left == right { return left * (high - low).sqrt() }
+    if left == 0.0 || right == 0.0 { return left.max(right) * (high - low).sqrt() / 2.0f64.sqrt() }
+    let width = log_ratio(low, high)
+    let tilt = width + 2.0 * log_ratio(left, right)
+    let shape = if tilt == 0.0 { 1.0 } else { -(-tilt.abs()).expm1() / tilt.abs() }
+    let scale = (width * shape).sqrt()
+    if tilt > 0.0 { right * (high.sqrt() * scale) } else { left * (low.sqrt() * scale) }
+}
+
+priv fn log_ratio(a: f64, b: f64) -> f64 {
+    let change = (b - a) / a
+    if change.abs() < 0.5 { change.log1p() } else { b.ln() - a.ln() }
+}
+
+priv fn rank(sources: [NoiseSource], shares: [f64], total: f64) -> Vec<NoiseShare> {
+    let ranked = [
+        NoiseShare {
+            name: sources[k].name.clone(), mechanism: sources[k].mechanism,
+            amps_per_root_hz: sources[k].amps_per_root_hz, output_rms: shares[k],
+            variance_share: if total == 0.0 { 0.0 } else { (shares[k] / total) * (shares[k] / total) },
+        } for k in 0..sources.len()
+    ]
+    ranked.sort_by { a, b => b.output_rms.cmp(a.output_rms) }
+    ranked
+}

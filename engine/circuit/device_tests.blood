@@ -1,0 +1,58 @@
+namespace farad
+
+test "Shockley current preserves the small-signal limit and reverse saturation" {
+    let junction = Junction.Exponential { saturation: 2e-12, ideality: 2.0 }
+    let vt = THERMAL_VOLTAGE * 2.0
+    assert junction.current(0.0) == 0.0 && near(junction.current(vt * 1e-18), 2e-30, 1e-44)
+    assert near(junction.current(vt * 3.0f64.ln()), 4e-12, 1e-25) && near(junction.current(-2.0), -2e-12, 1e-25)
+}
+
+test "diode tangent reproduces its bias and numerical derivative" {
+    let junction = Junction.Exponential { saturation: 1e-12, ideality: 1.4 }
+    for volts in [-0.1f64, 0.0, 0.2, 0.65, 0.9] {
+        let line = junction.tangent(volts)
+        let slope = (junction.current(volts + 1e-7) - junction.current(volts - 1e-7)) / 2e-7
+        assert line.amps == junction.current(volts) && near(line.siemens, slope, line.siemens * 1e-7)
+    }
+    let limited = junction.limited(0.0, 1e10)
+    assert limited > 0.0 && limited < 1.0 && junction.limited(limited, -2.0) == -2.0
+}
+
+priv fn transistor(polarity: Polarity, forward_gain: f64, reverse_gain: f64) -> Transistor {
+    let junction = Junction.Exponential { saturation: 1e-16, ideality: 1.0 }
+    Transistor { base: 2, polarity, forward: junction, reverse: junction, forward_gain, reverse_gain }
+}
+
+test "transport gain and base current reverse together on complementary devices" {
+    let port = Port { p: 1, n: 3 }
+    let a = transistor(.Npn, 180.0, 1.0).pins(port, [0.0, 3.0, 0.77, 0.0])
+    let b = transistor(.Pnp, 180.0, 1.0).pins(port, [0.0, -3.0, -0.77, 0.0])
+    assert a.collector > 0.0 && a.base > 0.0 && a.emitter < 0.0
+    assert a.collector == -b.collector && a.base == -b.base && a.emitter == -b.emitter
+    assert near(a.collector / a.base, 180.0, 1e-7)
+}
+
+test "forward and reverse transport both contribute when both junctions conduct" {
+    let q = transistor(.Npn, 50.0, 2.0)
+    let pins = q.pins(Port { p: 1, n: 3 }, [0.0, 0.0, 0.73, 0.0])
+    let amps = q.forward.current(0.73)
+    assert near(pins.collector, -amps / 2.0, 1e-16)
+    assert near(pins.base, amps * 0.52, 1e-16) && near(pins.emitter, -amps / 50.0, 1e-16)
+}
+
+test "terminal measurements agree with nonlinear injections and tangent stamps" {
+    let (q, port) = (transistor(.Pnp, 220.0, 1.5), Port { p: 1, n: 3 })
+    let x: Vec<f64> = [0.0, 1.0, 2.58, 3.3]
+    let (rhs, m) = (Vec.filled(4, 0.0f64), Matrix.new<f64>(4))
+    for path in q.paths(0, port) {
+        path.inject(mut rhs, path.junction.current(path.gate.drop(x)))
+        path.conduct(mut m, path.junction.tangent(path.gate.drop(x)).siemens)
+    }
+    let pins = q.pins(port, x)
+    assert near(rhs[1], -pins.collector, 1e-18) && near(rhs[2], -pins.base, 1e-18) && near(rhs[3], -pins.emitter, 1e-18)
+    let flat = Circuit { nodes: ["0", "c", "b", "e"], size: 4, parts: [Part { name: "q", line: 1, port, element: .Bipolar { transistor: q } }] }
+    let small = flat.linearized(x).parts[0]
+    let step: Vec<f64> = [0.0, 0.0, 1.0, 0.0]
+    assert near(m.at(1, 2), small.pin_current(.Main, step), 1e-15) && near(m.at(2, 2), small.pin_current(.Base, step), 1e-15)
+    assert near(m.at(3, 2), small.pin_current(.Emitter, step), 1e-15)
+}

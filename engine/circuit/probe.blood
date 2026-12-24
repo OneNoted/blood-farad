@@ -1,0 +1,104 @@
+namespace farad
+
+priv const MAX_PROBES: u64 = 16
+
+@derive(Eq, std.Json)
+pub struct Signal {
+    pub name: str
+    pub unit: Unit
+}
+
+@derive(Copy, Eq)
+pub enum Pin { Main, Base, Emitter }
+
+@derive(Copy, Eq)
+pub enum Quantity {
+    Voltage(Port)
+    Current { part: u64, pin: Pin }
+    Power(u64)
+}
+
+pub struct Probe {
+    pub signal: Signal
+    pub what: Quantity
+}
+
+pub fn Signal.label(signal: Signal) -> str {
+    if signal.unit is .One { signal.name.clone() } else { "${signal.name} [${signal.unit.symbol()}]" }
+}
+
+pub fn Circuit.probe(circuit: Circuit, expression: str) -> Probe fails { Fault } {
+    let usage = "v(node), v(p,n), i(part), p(part), ic(q), ib(q) or ie(q), got '$expression'"
+    let name = std.text.lower(expression)
+    let open = name.find("(") ?? fail expected(usage)
+    if !name.ends_with(")") { fail expected(usage) }
+    let target = name[open + 1..name.len() - 1].clone()
+    match name[..open].clone() {
+        "v" => circuit.voltage_probe(target)?,
+        "i" => circuit.current_probe(target, .Main)?,
+        "ic" => circuit.pin_probe(target, .Main)?,
+        "ib" => circuit.pin_probe(target, .Base)?,
+        "ie" => circuit.pin_probe(target, .Emitter)?,
+        "p" => Probe { what: .Power(circuit.find_part(target)?), signal: Signal { name, unit: .Watt } },
+        _ => fail expected(usage),
+    }
+}
+
+priv fn Circuit.voltage_probe(circuit: Circuit, target: str) -> Probe fails { Fault } {
+    let nodes = target.split(",")
+    if nodes.len() > 2 { fail expected("v(node) or v(p,n)") }
+    let port = if nodes.len() == 2 { circuit.find_port(nodes[0], nodes[1])? }
+               else { Port { p: circuit.find_node(nodes[0])?, n: 0 } }
+    let name = if port.n == 0 { "v(${circuit.nodes[port.p]})" }
+               else { "v(${circuit.nodes[port.p]},${circuit.nodes[port.n]})" }
+    Probe { what: .Voltage(port), signal: Signal { name, unit: .Volt } }
+}
+
+priv fn Circuit.pin_probe(circuit: Circuit, target: str, pin: Pin) -> Probe fails { Fault } {
+    let part = circuit.find_part(target)?
+    if !(circuit.parts[part].element is .Bipolar { .. }) { fail refused("'$target' is not a transistor") }
+    circuit.current_probe(target, pin)?
+}
+
+priv fn Circuit.current_probe(circuit: Circuit, target: str, pin: Pin) -> Probe fails { Fault } {
+    let part = circuit.find_part(target)?
+    let prefix = match pin {
+        .Base => "ib",
+        .Emitter => "ie",
+        .Main => if circuit.parts[part].element is .Bipolar { .. } { "ic" } else { "i" },
+    }
+    Probe { what: .Current { part, pin }, signal: Signal { name: "$prefix($target)", unit: .Ampere } }
+}
+
+pub fn Circuit.probes(circuit: Circuit, expressions: [str]) -> Vec<Probe> fails { Fault } {
+    if expressions.is_empty() { fail expected("at least one signal such as 'v(out)'") }
+    if expressions.len() > MAX_PROBES { fail too_many("signals", MAX_PROBES) }
+    let probes: Vec<Probe> = []
+    for expression in expressions {
+        let probe = circuit.probe(expression)?
+        if (probes.any { other => other.signal.name == probe.signal.name }) { fail repeated("signal", probe.signal.name) }
+        probes.push(move probe)
+    }
+    probes
+}
+
+pub fn Circuit.read(circuit: Circuit, probe: Probe, x: [f64]) -> f64 fails { Fault } {
+    let value = match probe.what {
+        .Voltage(port) => port.drop(x),
+        .Current { part, pin } => circuit.parts[part].pin_current(pin, x),
+        .Power(part) => circuit.parts[part].power(x, circuit.parts[part].current(x)),
+    }
+    finite(value, probe.signal.name)?
+}
+
+pub fn Part.pin_current(part: Part, pin: Pin, x: [f64]) -> f64 {
+    if part.element is .Bipolar { transistor } { transistor.pins(part.port, x).at(pin) } else { part.current(x) }
+}
+
+pub fn Pins.at(pins: Pins, pin: Pin) -> f64 {
+    match pin {
+        .Main => pins.collector,
+        .Base => pins.base,
+        .Emitter => pins.emitter,
+    }
+}

@@ -1,0 +1,123 @@
+namespace farad
+
+@derive(std.Json)
+pub struct Equivalent {
+    pub positive: str
+    pub negative: str
+    pub open_volts: f64
+    pub source_ohms: f64
+    pub incremental: bool
+    pub load: Option<Load> = .None
+}
+
+@derive(Copy, std.Json)
+pub struct Load {
+    pub ohms: f64
+    pub volts: f64
+    pub amps: f64
+    pub watts: f64
+}
+
+@derive(std.Json)
+pub struct Transfer {
+    pub input: str
+    pub output: str
+    pub bias: f64
+    pub gain: f64
+    pub unit: str
+    pub input_ohms: Option<f64>
+    pub output_ohms: Option<f64>
+}
+
+pub fn Circuit.equivalent(circuit: Circuit, port: Port, load: Option<f64>) -> Equivalent fails { Fault } {
+    let small = circuit.small_signal()?
+    let open_volts = finite(port.drop(small.bias), "the open-circuit voltage")?
+    let source_ohms = small.resistance(port)?
+    let result = Equivalent {
+        positive: circuit.nodes[port.p].clone(), negative: circuit.nodes[port.n].clone(),
+        open_volts, source_ohms, incremental: !circuit.is_linear(),
+    }
+    let .Some(ohms) = load else { return result }
+    let volts = if result.incremental {
+        let system = circuit.assemble()
+        system.matrix.conduct(port, port, 1.0 / ohms)
+        port.drop(circuit.settle(system, small.bias)?.x)
+    } else {
+        if source_ohms == -ohms { fail refused("the load cancels the source resistance") }
+        tap(open_volts, source_ohms, ohms)
+    }
+    let amps = volts / ohms
+    result.load = .Some(Load { ohms, volts, amps, watts: finite(volts * amps, "the power of the load")? })
+    result
+}
+
+pub fn SmallSignal.resistance(small: SmallSignal, port: Port) -> f64 fails { Fault } {
+    let rhs = Vec.filled(small.circuit.size, 0.0f64)
+    port.inject(mut rhs, -1.0)
+    finite(port.drop(small.solve(rhs)?), "the resistance")?
+}
+
+pub fn SmallSignal.solve(small: SmallSignal, rhs: [f64]) -> Vec<f64> fails { Fault } {
+    let solution = small.factor.solve(rhs) catch { why => fail small.circuit.explain(why) }
+    solution.x
+}
+
+pub fn Circuit.transfer(circuit: Circuit, input: u64, output: Probe) -> Transfer fails { Fault } {
+    let source = circuit.parts[input]
+    if source.element.source() is .None { fail refused("choose an independent voltage or current source as input") }
+    if output.what is .Power(_) { fail refused("a transfer needs a voltage or a current as output") }
+    let small = circuit.small_signal()?
+    let rhs = Vec.filled(circuit.size, 0.0f64)
+    let branch = source.element.branch()
+    if branch is .Some(row) { rhs[row] = 1.0 } else { source.port.inject(mut rhs, 1.0) }
+    let change = small.solve(rhs)?
+    let gain = small.circuit.read(output, change)?
+    if output.what is .Current { part, .. } && part == input && branch is .None { gain = 1.0 }
+    let input_ohms: Option<f64> = if branch is .Some(row) {
+        if change[row] == 0.0 { .None } else { .Some(finite(-1.0 / change[row], "the input resistance")?) }
+    } else { .Some(-source.port.drop(change)) }
+    Transfer {
+        input: source.name.clone(), output: output.signal.name.clone(), bias: circuit.read(output, small.bias)?, gain,
+        unit: "${output.signal.unit.symbol()}/${if branch is .Some(_) { "V" } else { "A" }}", input_ohms,
+        output_ohms: if output.what is .Voltage(port) { .Some(small.resistance(port)?) } else { .None },
+    }
+}
+
+@derive(std.Json)
+pub struct Divider {
+    pub open_volts: f64
+    pub source_ohms: f64
+    pub output_volts: f64
+    pub input_amps: f64
+    pub lower_amps: f64
+    pub load_amps: f64
+    pub upper_watts: f64
+    pub lower_watts: f64
+    pub load_watts: f64
+}
+
+pub fn Divider.new(supply: f64, upper: f64, lower: f64, load: Option<f64>) -> Divider fails { Fault } {
+    let sink = if load is .Some(ohms) { parallel(lower, ohms) } else { lower }
+    let output = tap(supply, upper, sink)
+    let lower_amps = output / lower
+    let load_amps = if load is .Some(ohms) { output / ohms } else { 0.0 }
+    let input = lower_amps + load_amps
+    let total = finite(supply * input, "the power of the divider")?
+    if supply != 0.0 && total == 0.0 { fail refused("the power of the divider is too small to compute") }
+    Divider {
+        open_volts: tap(supply, upper, lower), source_ohms: parallel(upper, lower), output_volts: output,
+        input_amps: input, lower_amps, load_amps,
+        upper_watts: upper * input * input, lower_watts: output * lower_amps, load_watts: output * load_amps,
+    }
+}
+
+pub fn parallel(a: f64, b: f64) -> f64 {
+    let small = a.min(b)
+    small / (1.0 + small / a.max(b))
+}
+
+pub fn tap(supply: f64, upper: f64, lower: f64) -> f64 {
+    if upper <= lower { return supply / (1.0 + upper / lower) }
+    let ratio = lower / upper
+    supply * ratio / (1.0 + ratio)
+}

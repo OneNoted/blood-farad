@@ -1,0 +1,122 @@
+namespace farad
+
+priv struct Prefix { text: str, scale: f64 }
+
+priv const READ: [Prefix; 12] = [
+    Prefix { text: "meg", scale: 1e6 }, Prefix { text: "t", scale: 1e12 }, Prefix { text: "g", scale: 1e9 },
+    Prefix { text: "k", scale: 1e3 }, Prefix { text: "m", scale: 1e-3 }, Prefix { text: "u", scale: 1e-6 },
+    Prefix { text: "\u{b5}", scale: 1e-6 }, Prefix { text: "\u{3bc}", scale: 1e-6 }, Prefix { text: "n", scale: 1e-9 },
+    Prefix { text: "p", scale: 1e-12 }, Prefix { text: "f", scale: 1e-15 }, Prefix { text: "", scale: 1.0 },
+]
+
+priv const SHOWN: [str; 10] = ["f", "p", "n", "u", "m", "", "k", "Meg", "G", "T"]
+priv const UNSCALED: u64 = 5
+
+pub fn read_quantity(text: str, unit: Unit) -> f64 fails { Fault } {
+    let end: u64 = 0
+    let nonzero = false
+    let exponent = false
+    while end < text.len() {
+        let c = text.byte(end)
+        if c == 'e' || c == 'E' { exponent = true }
+        else if std.text.is_ascii_digit(c) { nonzero = nonzero || (!exponent && c != '0') }
+        else if c != '+' && c != '-' && c != '.' { break }
+        end += 1
+    }
+    let number = std.num.parse_f64(text[..end]) ?? fail Problem.NotANumber(text.clone()).fault()
+    let value = number * read_scale(text, text[end..], unit)?
+    if !value.is_finite() || (nonzero && value == 0.0) { fail Problem.OutOfRange(text.clone()).fault() }
+    value
+}
+
+priv fn read_scale(text: str, suffix: str, unit: Unit) -> f64 fails { Fault } {
+    let name = unit.symbol()
+    if suffix == "" || suffix == name { return 1.0 }
+    let tail = std.text.lower(suffix)
+    for prefix in READ {
+        if !tail.starts_with(prefix.text) { continue }
+        let rest = tail[prefix.text.len()..]
+        if rest == "" || rest == std.text.lower(name) { return prefix.scale }
+        if unit is .Ohm && (rest == "ohms" || rest == "\u{3c9}") { return prefix.scale }
+    }
+    fail Problem.WrongUnit { text: text.clone(), unit }.fault()
+}
+
+pub fn read_positive(text: str, unit: Unit) -> f64 fails { Fault } {
+    let value = read_quantity(text, unit)?
+    if value <= 0.0 { fail Problem.NotPositive { text: text.clone(), unit }.fault() }
+    value
+}
+
+pub fn read_nonnegative(text: str, unit: Unit) -> f64 fails { Fault } {
+    let value = read_quantity(text, unit)?
+    if value < 0.0 { fail Problem.Negative(text.clone()).fault() }
+    value
+}
+
+pub fn read_resistance(text: str) -> f64 fails { Fault } {
+    let ohms = read_positive(text, .Ohm)?
+    if !(1.0 / ohms).is_finite() { fail Problem.OutOfRange(text.clone()).fault() }
+    ohms
+}
+
+pub fn read_fraction(text: str) -> f64 fails { Fault } {
+    if !text.ends_with("%") { fail expected("a percentage such as 2%, got '$text'") }
+    read_nonnegative(text[..text.len() - 1], .One)? / 100.0
+}
+
+pub fn plain(value: f64) -> str {
+    let text = "$value"
+    if text.ends_with(".0") { text[..text.len() - 2].clone() } else { text }
+}
+
+pub fn show(value: f64, unit: Unit) -> str {
+    if !value.is_finite() { return "undefined" }
+    let extreme = value != 0.0 && (value.abs() < 1e-5 || value.abs() > 1e6)
+    match unit {
+        .One if extreme => plain(value),
+        .One => plain((value * 1e8).round() / 1e8),
+        .Degree | .Decibel | .DecibelCarrier | .DecibelVolt | .DecibelAmpere | .DecibelOhm | .DecibelSiemens =>
+            "${plain(millionths(value))} ${unit.symbol()}",
+        _ => show_scaled(value, unit),
+    }
+}
+
+pub fn show_percent(fraction: f64) -> str { "${show(fraction * 100.0, .One)}%" }
+
+priv fn millionths(value: f64) -> f64 { (value * 1e6).round() / 1e6 }
+
+priv fn show_scaled(value: f64, unit: Unit) -> str {
+    if value == 0.0 { return "0 ${unit.symbol()}" }
+    let (scaled, step) = (value, UNSCALED)
+    while scaled.abs() < 1.0 && step > 0 {
+        scaled *= 1000.0
+        step -= 1
+    }
+    while scaled.abs() >= 1000.0 && step + 1 < SHOWN.len() {
+        scaled /= 1000.0
+        step += 1
+    }
+    if scaled.abs() < 0.001 || scaled.abs() > 1e9 { return show_exponent(value, unit) }
+    scaled = millionths(scaled)
+    if scaled.abs() == 1000.0 && step + 1 < SHOWN.len() {
+        scaled /= 1000.0
+        step += 1
+    }
+    "${plain(scaled)} ${SHOWN[step]}${unit.symbol()}"
+}
+
+priv fn show_exponent(value: f64, unit: Unit) -> str {
+    let (digits, exponent) = (value, 0i64)
+    while digits.abs() < 1.0 {
+        digits *= 10.0
+        exponent -= 1
+    }
+    while digits.abs() >= 10.0 {
+        digits /= 10.0
+        exponent += 1
+    }
+    digits = millionths(digits)
+    if digits.abs() == 10.0 { "${plain(digits / 10.0)}e${exponent + 1} ${unit.symbol()}" }
+    else { "${plain(digits)}e$exponent ${unit.symbol()}" }
+}

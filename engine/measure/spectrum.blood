@@ -1,0 +1,131 @@
+namespace farad
+
+pub const LONGEST_TRANSFORM: u64 = 16_384
+
+@derive(Copy, Eq, std.Name, std.Json, cli.Value)
+pub enum Window {
+    @std.Name(text: "rect") @std.Json(rename: "rect") @cli.Value(name: "rect") Rectangular
+    @std.Name(text: "hann") @std.Json(rename: "hann") Hann
+    @std.Name(text: "blackman-harris") @std.Json(rename: "blackman-harris") BlackmanHarris
+}
+
+@derive(Copy, std.Json)
+pub struct Bin {
+    pub frequency_hz: f64
+    pub peak: f64
+    pub db: Option<f64>
+    pub phase_deg: Option<f64>
+}
+
+@derive(std.Json)
+pub struct Spectrum {
+    pub samples: u64
+    pub rate_hz: f64
+    pub resolution_hz: f64
+    pub window: Window
+    pub removed_dc: Option<f64> = .None
+    pub bins: Vec<Bin> = []
+}
+
+pub fn Window.weight(window: Window, i: u64, n: u64) -> f64 {
+    let angle = std.f64.TAU * i.to_f64() / n.to_f64()
+    match window {
+        .Rectangular => 1.0,
+        .Hann => 0.5 - 0.5 * angle.cos(),
+        .BlackmanHarris =>
+            0.35875 - 0.48829 * angle.cos() + 0.14128 * (2.0 * angle).cos() - 0.01168 * (3.0 * angle).cos(),
+    }
+}
+
+pub fn check_transform(n: u64) fails { Fault } {
+    if n < 8 || n > LONGEST_TRANSFORM || n.popcount() != 1 {
+        fail refused("choose a power of two from 8 to $LONGEST_TRANSFORM samples")
+    }
+}
+
+pub fn transform(mut values: Vec<Phasor>) fails { Fault } {
+    let n = values.len()
+    check_transform(n)?
+    let shift = n.leading_zeros() + 1
+    for i in 1..n {
+        let j = i.reverse_bits() >> shift
+        if j > i { values.swap(i, j) }
+    }
+    let size: u64 = 2
+    while size <= n {
+        let half = size / 2
+        for j in 0..half {
+            let angle = -std.f64.TAU * j.to_f64() / size.to_f64()
+            let turn = Phasor { re: if 4 * j == size { 0.0 } else { angle.cos() }, im: angle.sin() }
+            let i = j
+            while i < n {
+                let (left, right) = (values[i], turn.times(values[i + half]))
+                values[i] = left.plus(right)
+                values[i + half] = left.minus(right)
+                i += size
+            }
+        }
+        size *= 2
+    }
+}
+
+pub fn Spectrum.of(values: [f64], step: f64, window: Window, remove_dc: bool) -> Spectrum fails { Fault } {
+    let n = values.len()
+    check_transform(n)?
+    let rate_hz = finite(1.0 / step, "the sample rate")?
+    let spectrum = Spectrum { samples: n, rate_hz, resolution_hz: rate_hz / n.to_f64(), window }
+    let base = if remove_dc { values[0] } else { 0.0 }
+    let scale = largest(values, base)
+    if !scale.is_finite() {
+        base = 0.0
+        scale = finite(largest(values, 0.0), "a sample")?
+    }
+    if scale == 0.0 { scale = 1.0 }
+    let center: f64 = 0.0
+    if remove_dc {
+        let sum = Sum {}
+        for value in values { sum.add((value - base) / scale) }
+        center = sum.value() / n.to_f64()
+        spectrum.removed_dc = .Some(std.f64.fma(center, scale, base))
+    }
+    let (data, gain) = (Vec.with_capacity<Phasor>(n), Sum {})
+    for i in 0..n {
+        let weight = window.weight(i, n)
+        gain.add(weight)
+        data.push(Phasor { re: ((values[i] - base) / scale - center) * weight })
+    }
+    transform(mut data)?
+    for k in 0..=n / 2 {
+        let folded = if k == 0 || k == n / 2 { 1.0 } else { 2.0 }
+        let peak = finite(data[k].magnitude() * (folded / gain.value()) * scale, "the spectrum")?
+        spectrum.bins.push(Bin {
+            frequency_hz: k.to_f64() * spectrum.resolution_hz, peak, db: decibels(peak),
+            phase_deg: if peak > 0.0 { .Some(data[k].degrees()) } else { .None },
+        })
+    }
+    spectrum
+}
+
+priv fn largest(values: [f64], base: f64) -> f64 {
+    let peak: f64 = 0.0
+    for value in values { peak = peak.maximum((value - base).abs()) }
+    peak
+}
+
+pub fn Spectrum.largest_peak(spectrum: Spectrum) -> f64 {
+    let peak: f64 = 0.0
+    for bin in spectrum.bins[1..] { peak = peak.max(bin.peak) }
+    peak
+}
+
+pub fn Spectrum.strongest(spectrum: Spectrum, count: u64) -> Vec<Bin> {
+    let bins = spectrum.bins
+    let peak = spectrum.largest_peak()
+    let found: Vec<Bin> = []
+    for k in 1..bins.len() {
+        let above = k == 1 || bins[k].peak > bins[k - 1].peak
+        let level = k + 1 == bins.len() || bins[k].peak >= bins[k + 1].peak
+        if above && level && bins[k].peak > peak * 1e-12 { found.insert_top_k(bins[k], count) { a, b => a.peak > b.peak } }
+    }
+    found
+}

@@ -1,0 +1,46 @@
+namespace farad
+
+test "changing one copy of a shared transistor model keeps its partner fixed" {
+    let c = read_circuit(MIRROR)?
+    let results = c.sweep(c.find_parameter("Qcopy[IS]")?, [5e-16, 1e-15, 2e-15], false, c.probes(["ic(qref)", "ic(qcopy)"])?)?
+    assert results.axis == Signal { name: "qcopy[is]", unit: .Ampere }
+    for k in 0..3 { assert near(cell(results, k, 2) / cell(results, k, 1), cell(results, k, 0) / 1e-15, 1e-10) }
+    assert c.find_parameter("qref[is]")?.nominal == 1e-15 && c.find_parameter("qcopy[is]")?.nominal == 1e-15
+}
+
+test "all transistor parameters round trip and change only their intended paths" {
+    let c = read_circuit(SWITCH)?
+    let work = c.clone()
+    let names: Vec<str> = ["qswitch[bf]", "qswitch[br]", "qswitch[nf]", "qswitch[nr]", "qswitch[is]"]
+    let values: Vec<f64> = [180.0, 7.0, 1.1, 1.22, 8e-15]
+    for i in 0..names.len() {
+        work.set(c.find_parameter(names[i])?, values[i])?
+        for j in 0..names.len() {
+            let expected = if j <= i { values[j] } else { c.find_parameter(names[j])?.nominal }
+            assert work.find_parameter(names[j])?.nominal == expected
+        }
+    }
+}
+
+test "a diode field sweep resolves both junction ideality and current dimensions" {
+    let c = read_circuit(INDICATOR)?
+    let ideality = c.find_parameter("dlight[n]")?
+    let result = c.sweep(ideality, [1.0, 1.8, 2.0], false, c.probes(["v(led)"])?)?
+    assert cell(result, 0, 1) < cell(result, 1, 1) && cell(result, 1, 1) < cell(result, 2, 1)
+    assert (try ideality.read("0.09")) is .Err
+    let saturation = c.find_parameter("dlight[is]")?
+    assert (try saturation.read("1V")) is .Err && (try saturation.read("1e-33A")) is .Err
+    for name in ["Dlight", "dlight[BF]", "dlight[]", "dlight[n][is]", "dlight[n", "rlimit[n]"] {
+        assert (try c.find_parameter(name)) is .Err
+    }
+}
+
+test "a tone override affects only the amplitude in its working circuit" {
+    let c = read_circuit(PREAMP)?
+    let work = c.clone()
+    work.set_amplitude("Vin", "100mV")?
+    let plan = Plan { step: 62.5e-6, stop: 0.00025 }
+    assert near(sample(capture(work, plan, ["v(signal)"])?, 4, 1), 0.1, 1e-14)
+    assert near(sample(capture(c, plan, ["v(signal)"])?, 4, 1), 0.01, 1e-14)
+    assert (try work.set_amplitude("Vrail", "1V")) is .Err && (try work.set_amplitude("Rc", "1")) is .Err
+}

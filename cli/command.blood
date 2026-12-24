@@ -1,0 +1,343 @@
+namespace farad.cli
+
+@derive(Copy, cli.Command)
+priv struct Output {
+    @cli.Command(help: "Print JSON with every digit", conflicts: "csv") json: bool
+    @cli.Command(help: "Print CSV in SI units") csv: bool
+}
+
+@derive(cli.Command)
+priv struct Bench {
+    run: farad.Transient
+    @cli.Command(help: "Print JSON with every digit") json: bool
+}
+
+@derive(cli.Command)
+priv struct Levels {
+    @cli.Command(positional: true, help: "Time between two samples, such as 10u") step: farad.Time
+    @cli.Command(positional: true, help: "Last recorded time") stop: farad.Time
+    @cli.Command(positional: true, help: "Signal such as 'v(out)'") signal: str
+    @cli.Command(positional: true, allow_non_letter_hyphens: true, help: "First level, such as 0") from_level: str
+    @cli.Command(positional: true, allow_non_letter_hyphens: true, help: "Second level, such as 3.3V") to_level: str
+    stepping: farad.Stepping
+    @cli.Command(help: "Print JSON with every digit") json: bool
+}
+
+@derive(cli.Command)
+@cli.Command(
+    name: "farad",
+    about: "Simulate small analog circuits from a text netlist",
+    after_help: "FILE is a netlist with one part per line, such as 'R1 in out 1k'.\nSignals are v(out), v(p,n), i(part), p(part) and ic(q1), ib(q1), ie(q1); quote them for the shell.\nNumbers take T G Meg k m u n p f. M and m both mean milli, mega is Meg.",
+)
+priv enum Command {
+    @cli.Command(help: "Read a netlist and count what is in it")
+    Check { @cli.Command(positional: true, help: "Netlist") file: str }
+    @cli.Command(help: "Find every voltage, current and power at the DC operating point")
+    Op {
+        @cli.Command(positional: true, help: "Netlist") file: str
+        @cli.Command(help: "Print JSON with every digit") json: bool
+    }
+    @cli.Command(help: "Read signals at the DC operating point")
+    Probe {
+        @cli.Command(positional: true, help: "Netlist") file: str
+        @cli.Command(positional: true, help: "Signals such as 'v(out)' or 'i(r1)'") signals: Vec<str>
+        output: Output
+    }
+    @cli.Command(help: "Sweep a part, a source or a device field and read DC signals")
+    Dc {
+        @cli.Command(positional: true, help: "Netlist") file: str
+        run: farad.Sweep
+        output: Output
+    }
+    @cli.Command(help: "Sweep a part and read AC magnitudes at one frequency")
+    Vary {
+        @cli.Command(positional: true, help: "Netlist") file: str
+        run: farad.Variation
+        output: Output
+    }
+    @cli.Command(help: "Record signals over time")
+    Tran {
+        @cli.Command(positional: true, help: "Netlist") file: str
+        run: farad.Transient
+        output: Output
+    }
+    @cli.Command(help: "Sweep the frequency: magnitude, decibels, phase and group delay")
+    Ac {
+        @cli.Command(positional: true, help: "Netlist") file: str
+        run: farad.Response
+        output: Output
+    }
+    @cli.Command(help: "Read signals as complex numbers at one frequency")
+    Phasor {
+        @cli.Command(positional: true, help: "Netlist") file: str
+        @cli.Command(positional: true, help: "Frequency, such as 1k") frequency: farad.Frequency
+        @cli.Command(positional: true, help: "Signals such as 'v(out)' or 'i(c1)'") signals: Vec<str>
+        output: Output
+    }
+    @cli.Command(help: "Find the passbands of a response and their quality factors")
+    Band {
+        @cli.Command(positional: true, help: "Netlist") file: str
+        @cli.Command(positional: true, help: "First frequency") first: farad.Frequency
+        @cli.Command(positional: true, help: "Last frequency") last: farad.Frequency
+        @cli.Command(positional: true, help: "Number of frequencies in the first scan") points: u64
+        @cli.Command(positional: true, help: "Signal such as 'v(out)'") signal: str
+        @cli.Command(long: "ref", help: "Divide the signal by this one") reference: Option<str>
+        @cli.Command(long: "drop", help: "Edge of a band in dB below the peak [default: half power]") drop: Option<f64>
+        @cli.Command(help: "Print JSON with every digit") json: bool
+    }
+    @cli.Command(help: "Sweep the impedance between two nodes")
+    Impedance {
+        @cli.Command(positional: true, help: "Netlist") file: str
+        run: farad.Impedance
+        output: Output
+    }
+    @cli.Command(help: "Integrate the noise of a band and rank its sources")
+    Noise {
+        @cli.Command(positional: true, help: "Netlist") file: str
+        run: farad.Noise
+        output: Output
+    }
+    @cli.Command(help: "Take the spectrum of a recorded signal")
+    Spectrum {
+        @cli.Command(positional: true, help: "Netlist") file: str
+        run: farad.Spectral
+        output: Output
+    }
+    @cli.Command(help: "Measure harmonics and total harmonic distortion")
+    Distortion {
+        @cli.Command(positional: true, help: "Netlist") file: str
+        run: farad.Harmonics
+        @cli.Command(help: "Print JSON with every digit") json: bool
+    }
+    @cli.Command(help: "Measure mean, RMS, extremes and integrals over time")
+    Measure {
+        @cli.Command(positional: true, help: "Netlist") file: str
+        bench: Bench
+    }
+    @cli.Command(help: "Measure rise, fall, period and duty between two logic levels")
+    Timing {
+        @cli.Command(positional: true, help: "Netlist") file: str
+        levels: Levels
+    }
+    @cli.Command(help: "Measure overshoot and settling of a step between two levels")
+    Step {
+        @cli.Command(positional: true, help: "Netlist") file: str
+        levels: Levels
+        @cli.Command(default: "2%", help: "Settling band, as a part of the step") band: str
+    }
+    @cli.Command(help: "Find the source resistance of a port, and what a load does to it")
+    Port {
+        @cli.Command(positional: true, help: "Netlist") file: str
+        @cli.Command(positional: true, help: "Positive node") positive: str
+        @cli.Command(positional: true, help: "Negative node") negative: str
+        @cli.Command(positional: true, help: "Load in ohms") load: Option<str>
+        @cli.Command(help: "Print JSON with every digit") json: bool
+    }
+    @cli.Command(help: "Find the small-signal gain from a source to a signal")
+    Transfer {
+        @cli.Command(positional: true, help: "Netlist") file: str
+        @cli.Command(positional: true, help: "Independent source") source: str
+        @cli.Command(positional: true, help: "Signal such as 'v(out)'") signal: str
+        @cli.Command(help: "Print JSON with every digit") json: bool
+    }
+    @cli.Command(help: "Try every corner of the tolerances, or random trials")
+    Tolerance {
+        @cli.Command(positional: true, help: "Netlist") file: str
+        @cli.Command(positional: true, help: "Tolerances, one PARAMETER WIDTH [GROUP] per line") spec: str
+        trials: farad.Trials
+        output: Output
+    }
+    @cli.Command(help: "Rank the tolerances by their influence on a signal")
+    Sensitivity {
+        @cli.Command(positional: true, help: "Netlist") file: str
+        @cli.Command(positional: true, help: "Tolerances, one PARAMETER WIDTH [GROUP] per line") spec: str
+        observation: farad.Observation
+        @cli.Command(help: "Print JSON with every digit") json: bool
+    }
+    @cli.Command(help: "Choose stock parts that meet limits at every tolerance corner")
+    Design {
+        @cli.Command(positional: true, help: "Netlist") file: str
+        @cli.Command(positional: true, help: "Design brief with stock, vary, dc and ac lines") brief: str
+        @cli.Command(default: "5", help: "How many designs to list, 1 to 100") top: u64
+        output: Output
+    }
+    @cli.Command(help: "Compare the circuit with bench readings")
+    Compare {
+        @cli.Command(positional: true, help: "Netlist") file: str
+        @cli.Command(positional: true, help: "Readings as CSV") readings: str
+        output: Output
+    }
+    @cli.Command(help: "Fit one or two values to bench readings")
+    Fit {
+        @cli.Command(positional: true, help: "Netlist") file: str
+        @cli.Command(positional: true, help: "Readings as CSV") readings: str
+        @cli.Command(positional: true, allow_non_letter_hyphens: true, value_name: "PART MIN MAX", help: "What to fit and its bounds, once or twice")
+        knobs: Vec<str>
+        @cli.Command(help: "Print JSON with every digit") json: bool
+    }
+    @cli.Command(help: "Run a session of studies and save it as one HTML page")
+    Scope {
+        @cli.Command(positional: true, help: "Session file") session: str
+        @cli.Command(positional: true, help: "New .html file, a summary is printed if left out") page: Option<str>
+        @cli.Command(help: "Overwrite the page if it exists", require: "page") replace: bool
+        @cli.Command(help: "Print the whole session as JSON", conflicts: "page") json: bool
+    }
+    @cli.Command(help: "Work out a loaded voltage divider without a netlist")
+    Divider {
+        @cli.Command(positional: true, allow_non_letter_hyphens: true, help: "Supply voltage, such as 3.3V") supply: str
+        @cli.Command(positional: true, help: "Upper resistor, such as 10k") upper: str
+        @cli.Command(positional: true, help: "Lower resistor") lower: str
+        @cli.Command(positional: true, help: "Load in parallel with the lower resistor") load: Option<str>
+        @cli.Command(help: "Print JSON with every digit") json: bool
+    }
+}
+
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        let text = answer(cli.parse_versioned<Command>("farad", "farad ${farad.VERSION}", args)?)?
+        let out = std.io.StdoutWriter.new()
+        out.write_str(text)?
+        out.write_byte('\n')?
+        out.finish()?
+        0
+    } catch {
+        farad.Fault { problem, places } => {
+            std.sys.Stdio.eprintln("farad: ${farad.Fault { problem, places }.text()}")
+            2
+        },
+        std.sys.IoError { kind: .BrokenPipe, .. } => 0,
+        std.sys.IoError { kind, path } => {
+            std.sys.Stdio.eprintln("farad: $path: $kind")
+            1
+        },
+        usage => cli.report(usage),
+    }
+}
+
+priv fn Output.format(output: Output) -> Format { if output.json { .Json } else if output.csv { .Csv } else { .Text } }
+
+priv fn answer(command: Command) -> str needs { std.sys.Fs } fails { farad.Fault } {
+    match command {
+        .Check { file } => read_circuit(file)?.describe(),
+        .Op { file, json } => {
+            let point = read_circuit(file)?.operate()?
+            if json { std.json.encode(point) } else { operating_text(point) }
+        },
+        .Probe { file, signals, output } => {
+            let circuit = read_circuit(file)?
+            Table.point(circuit, circuit.probes(signals)?)?.print(output.format())
+        },
+        .Dc { file, run, output } => Table.of(run.run(read_circuit(file)?)?).print(output.format()),
+        .Vary { file, run, output } => Table.of(run.run(read_circuit(file)?)?).print(output.format()),
+        .Tran { file, run, output } => print_record(run.run(read_circuit(file)?)?, output.format())?,
+        .Ac { file, run, output } => Table.of(run.run(read_circuit(file)?)?).print(output.format()),
+        .Phasor { file, frequency, signals, output } => {
+            let circuit = read_circuit(file)?
+            Table.of(circuit.phasors(frequency.hertz, circuit.probes(signals)?)?).print(output.format())
+        },
+        .Band { file, first, last, points, signal, reference, drop, json } => {
+            let circuit = read_circuit(file)?
+            let hz = farad.Span { first, last, points, linear: false }.values()?
+            let reference = circuit.reference(reference)?
+            let report = circuit.passbands(circuit.probe(signal)?, reference, hz, drop ?? farad.HALF_POWER)?
+            if json { std.json.encode(report) } else { band_text(report) }
+        },
+        .Impedance { file, run, output } => Table.of(run.run(read_circuit(file)?)?).print(output.format()),
+        .Noise { file, run, output } => print_noise(run.run(read_circuit(file)?)?, output.format()),
+        .Spectrum { file, run, output } => print_spectrum(run.run(read_circuit(file)?)?, output.format()),
+        .Distortion { file, run, json } => {
+            let result = run.run(read_circuit(file)?)?
+            if json { std.json.encode(result) } else { distortion_text(result) }
+        },
+        .Measure { file, bench } => {
+            let readings = Measured.of(bench.run.run(read_circuit(file)?)?)?
+            if bench.json { std.json.encode(readings) } else { readings.text() }
+        },
+        .Timing { file, levels } => {
+            let (record, low, high) = levels.record(read_circuit(file)?)?
+            let timing = farad.Timing.of(record.signals[0], record.times, record.values[0], low, high)?
+            if levels.json { std.json.encode(timing) } else { timing_text(timing) }
+        },
+        .Step { file, levels, band } => {
+            let (record, initial, target) = levels.record(read_circuit(file)?)?
+            let width = farad.read_fraction(band)?
+            let settling = farad.Settling.of(record.signals[0], record.times, record.values[0], initial, target, width)?
+            if levels.json { std.json.encode(settling) } else { settling_text(settling) }
+        },
+        .Port { file, positive, negative, load, json } => {
+            let circuit = read_circuit(file)?
+            let result = circuit.equivalent(circuit.find_port(positive, negative)?, read_load(load)?)?
+            if json { std.json.encode(result) } else { port_text(result) }
+        },
+        .Transfer { file, source, signal, json } => {
+            let circuit = read_circuit(file)?
+            let probe = circuit.probe(signal)?
+            let result = circuit.transfer(circuit.find_part(source)?, probe)?
+            if json { std.json.encode(result) } else { transfer_text(result, probe.signal.unit) }
+        },
+        .Tolerance { file, spec, trials, output } => run_trials(read_circuit(file)?, spec, trials, output.format())?,
+        .Sensitivity { file, spec, observation, json } => {
+            let circuit = read_circuit(file)?
+            let item = observation.measurement(circuit)?
+            let budget = circuit.budget(item, read_tolerances(circuit, spec, item.regime())?)?
+            if json { std.json.encode(budget) } else { budget_text(budget) }
+        },
+        .Design { file, brief, top, output } => {
+            let circuit = read_circuit(file)?
+            let text = read_file(brief)?
+            let plan = circuit.read_brief(text) catch { fault => fail fault.at(.File(brief.clone())) }
+            print_designs(plan.search(circuit, top)?, output.format())
+        },
+        .Compare { file, readings, output } => {
+            let circuit = read_circuit(file)?
+            let data = read_readings(circuit, readings)?
+            print_comparison(data.compare(circuit.title, circuit.predict(data)?)?, output.format())
+        },
+        .Fit { file, readings, knobs, json } => {
+            let circuit = read_circuit(file)?
+            let fitted = farad.Fit.new(circuit, read_readings(circuit, readings)?, knobs)?.run()?
+            print_fit(fitted, json)
+        },
+        .Scope { session, page, replace, json } => {
+            if page is .Some(path) { return save_page(session, path, replace)? }
+            let lab = run_session(session)?
+            if json { std.json.encode(lab) } else { lab_text(lab) }
+        },
+        .Divider { supply, upper, lower, load, json } => {
+            let (volts, ohms) = (farad.read_quantity(supply, .Volt)?, read_load(load)?)
+            let result = farad.Divider.new(volts, farad.read_resistance(upper)?, farad.read_resistance(lower)?, ohms)?
+            if json { std.json.encode(result) } else { divider_text(result, ohms is .Some(_)) }
+        },
+    }
+}
+
+priv fn read_load(text: Option<str>) -> Option<f64> fails { farad.Fault } {
+    if text is .Some(ohms) { .Some(farad.read_resistance(ohms)?) } else { .None }
+}
+
+priv fn Levels.record(levels: Levels, circuit: farad.Circuit) -> (farad.Record, f64, f64) fails { farad.Fault } {
+    let probe = circuit.probe(levels.signal)?
+    let unit = probe.signal.unit
+    let (from, to) = (farad.read_quantity(levels.from_level, unit)?, farad.read_quantity(levels.to_level, unit)?)
+    let plan = levels.stepping.plan(levels.step.seconds, levels.stop.seconds)?
+    (circuit.record(plan, [probe])?, from, to)
+}
+
+priv fn run_trials(
+    circuit: farad.Circuit,
+    path: str,
+    trials: farad.Trials,
+    format: Format,
+) -> str needs { std.sys.Fs } fails { farad.Fault } {
+    let item = trials.observation.measurement(circuit)?
+    let limits = trials.limits(item.signal().unit)?
+    let tolerances = read_tolerances(circuit, path, item.regime())?
+    let sampling = trials.sampling()
+    let witnesses = circuit.try_all(item, tolerances, sampling)?
+    let study = farad.Study.of(circuit, item, tolerances, sampling, limits, witnesses)?
+    match format {
+        .Json => std.json.encode(study),
+        .Csv => Table.trials(study, witnesses)?.print(.Csv),
+        .Text => study_text(study),
+    }
+}

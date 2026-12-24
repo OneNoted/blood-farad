@@ -1,0 +1,65 @@
+namespace farad
+
+@derive(cli.Command)
+pub enum Analysis {
+    Dc { run: Sweep }
+    Vary { run: Variation }
+    Ac { run: Response }
+    Tran { run: Transient }
+    Spectrum { run: Spectral }
+    Impedance { run: Impedance }
+    Noise { run: Noise }
+}
+
+@derive(std.Json)
+pub struct Outcome {
+    pub curves: Curves
+    pub noise: Vec<NoiseShare> = []
+}
+
+pub fn read_analysis(text: str) -> Analysis fails { Fault } {
+    cli.parse<Analysis>(text.split_whitespace()) catch {
+        cli.Usage { kind: .Error { .. }, message, .. } => {
+            let first = message.split("\n")[0].clone()
+            fail refused(first.strip_prefix("error: ") ?? first)
+        },
+        _ => fail expected("an analysis: dc, vary, ac, tran, spectrum, impedance or noise with its arguments"),
+    }
+}
+
+pub fn Analysis.run(analysis: Analysis, circuit: Circuit) -> Outcome fails { Fault } {
+    match analysis {
+        .Dc { run } => Outcome { curves: run.run(circuit)? },
+        .Vary { run } => Outcome { curves: run.run(circuit)? },
+        .Ac { run } => Outcome { curves: run.run(circuit)? },
+        .Tran { run } => Outcome { curves: run.run(circuit)?.curves()? },
+        .Spectrum { run } => Outcome { curves: run.run(circuit)?.curves() },
+        .Impedance { run } => Outcome { curves: run.run(circuit)? },
+        .Noise { run } => {
+            let budget = run.run(circuit)?
+            Outcome { curves: budget.curves, noise: budget.sources }
+        },
+    }
+}
+
+pub fn Analysis.name(analysis: Analysis) -> str {
+    match analysis {
+        .Dc { .. } => "dc",
+        .Vary { .. } => "vary",
+        .Ac { .. } => "ac",
+        .Tran { .. } => "tran",
+        .Spectrum { .. } => "spectrum",
+        .Impedance { .. } => "impedance",
+        .Noise { .. } => "noise",
+    }
+}
+
+pub fn Analysis.runs_in_time(analysis: Analysis) -> bool { analysis is .Tran { .. } | .Spectrum { .. } }
+
+pub fn Analysis.swept_part(analysis: Analysis) -> Option<str> {
+    match analysis {
+        .Dc { run } => .Some(std.text.lower(run.part)),
+        .Vary { run } => .Some(std.text.lower(run.sweep.part)),
+        _ => .None,
+    }
+}

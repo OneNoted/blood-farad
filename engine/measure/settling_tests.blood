@@ -1,0 +1,30 @@
+namespace farad
+
+priv fn settle(times: Vec<f64>, values: Vec<f64>, initial: f64, target: f64, band: f64) -> Settling fails { Fault } {
+    Settling.of(Signal { name: "v(out)", unit: .Volt }, times, values, initial, target, band)?
+}
+
+test "settling uses the last band entry and interpolates its time" {
+    let result = settle([1.0, 2.0, 3.0, 4.0, 6.0, 8.0], [0.0, 1.25, 1.0, 0.9, 1.0, 0.99], 0.0, 1.0, 0.02)?
+    assert near(result.settled_s ?? 0.0, 5.6, 1e-14) && !result.always_in_band && near(result.overshoot, 0.25, 1e-15)
+    assert near(result.final_error, -0.01, 1e-14) && result.peak_s == 2.0
+}
+
+test "downward steps preserve the sign of final error and the direction of excursions" {
+    let result = settle([0.0, 1.0, 2.0, 3.0], [5.1, 4.0, 0.5, 1.25], 5.0, 1.0, 0.05)?
+    assert result.peak == 0.5 && result.overshoot == 0.125 && near(result.undershoot, 0.025, 1e-14)
+    assert result.settled_s is .None && result.final_error == 0.25
+    assert result.transition is .Some(edge) && !edge.rising
+    let tail = settle([2.0, 3.0], [1.0, 1.01], 0.0, 1.0, 0.02)?
+    assert tail.always_in_band && tail.settled_s == .Some(2.0) && tail.transition is .None
+    assert (try settle([2.0, 3.0], [1.0, 1.01], 0.0, 1.0, 0.0)) is .Err
+}
+
+test "a short input ramp approaches the underdamped series RLC step formula" {
+    let record = capture(read_circuit(RING)?, Plan { step: 2e-6, stop: 0.004, tolerance: .Some(1e-6) }, ["v(out)"])?
+    let result = Settling.of(record.signals[0], record.times, record.values[0], 0.0, 1.0, 0.02)?
+    let alpha: f64 = 30.0 / (2.0 * 0.01)
+    let delay = std.f64.PI / (1.0 / (0.01 * 1e-6) - alpha * alpha).sqrt()
+    assert near(result.peak_s, 105e-6 + delay, 2e-6) && near(result.overshoot, (-alpha * delay).exp(), 0.001)
+    assert result.settled_s is .Some(_)
+}

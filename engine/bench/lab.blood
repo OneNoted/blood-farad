@@ -1,0 +1,280 @@
+namespace farad
+
+pub const VERSION: str = "0.13.0"
+const MOST_ROWS: u64 = 8193
+const MOST_CHANNELS: u64 = 16
+const MOST_VALUES: u64 = 250_000
+
+pub struct File {
+    pub name: str
+    pub text: str
+}
+
+@derive(std.Json)
+pub struct Lab {
+    pub schema: u64 = 1
+    pub version: str = VERSION
+    pub title: str
+    pub studies: Vec<LabStudy> = []
+    pub runs: u64 = 0
+    pub values: u64 = 0
+}
+
+@derive(std.Json)
+pub struct LabStudy {
+    pub key: str
+    pub title: str
+    pub note: str
+    pub kind: str
+    pub file: str
+    pub source: str
+    pub analysis: str
+    pub cursors: Vec<f64> = []
+    pub viewport: Vec<f64> = []
+    pub runs: Vec<LabRun> = []
+    pub measured: Option<Overlay> = .None
+    pub design: Option<LabDesign> = .None
+}
+
+@derive(std.Json)
+pub struct LabRun {
+    pub label: str
+    pub changes: Vec<Setting>
+    @std.Json(flatten: true) pub curves: Curves
+    pub noise: Vec<NoiseShare>
+}
+
+@derive(std.Json)
+pub struct Overlay {
+    pub label: str
+    pub file: str
+    pub channel: u64
+    pub x: Vec<f64>
+    pub y: Vec<f64>
+    pub sigma: Vec<f64>
+    pub residuals: Vec<OverlayErrors> = []
+}
+
+@derive(std.Json)
+pub struct OverlayErrors {
+    pub predictions: Vec<f64>
+    pub errors: Vec<f64>
+    pub stats: Errors
+}
+
+@derive(std.Json)
+pub struct LabDesign {
+    pub file: str
+    pub source: str
+    pub selected_run: u64
+    pub report: Shortlist
+}
+
+@derive(Copy)
+struct Allowance { left: u64 }
+
+fn Allowance.spend(mut allowance: Allowance, values: u64) fails { Fault } {
+    if values > allowance.left { fail too_many("plotted values in one session", MOST_VALUES) }
+    allowance.left -= values
+}
+
+pub fn Session.run(session: Session, files: [File]) -> Lab fails { Fault } {
+    let lab = Lab { title: session.title.clone() }
+    let allowance = Allowance { left: MOST_VALUES }
+    for experiment in session.experiments {
+        let study = experiment.run(files, mut allowance) catch {
+            fault => fail fault.at(.Study(experiment.key.clone())).at(.Line(experiment.line)),
+        }
+        lab.runs += study.runs.len()
+        lab.studies.push(move study)
+    }
+    lab.values = MOST_VALUES - allowance.left
+    lab
+}
+
+priv fn text_of(files: [File], name: str) -> str fails { Fault } {
+    let k = (files.find_index { file => file.name == name }) ?? fail unknown("file", name)
+    files[k].text.clone()
+}
+
+priv fn tidy(text: str) -> str {
+    let source = ""
+    for raw in text.lines() {
+        let line = statement(raw)
+        if line != "" { source.push("$line\n") }
+    }
+    source
+}
+
+pub fn Experiment.run(experiment: Experiment, files: [File], mut allowance: Allowance) -> LabStudy fails { Fault } {
+    let deck = text_of(files, experiment.circuit)?
+    let base = read_circuit(deck) catch { fault => fail fault.at(.File(experiment.circuit.clone())) }
+    let study = LabStudy {
+        key: experiment.key.clone(), title: experiment.title.clone(), note: experiment.note.clone(),
+        kind: experiment.analysis.name(), file: experiment.circuit.clone(), source: tidy(deck),
+        analysis: experiment.command.clone(),
+    }
+    let cases = experiment.cases.clone()
+    if experiment.design is .Some(file) {
+        let brief = text_of(files, file)?
+        study.design = .Some(choose_parts(base, brief, file, mut cases) catch { fault => fail fault.at(.File(file.clone())) })
+    }
+    let labels = [case.label.clone() for case in cases]
+    if experiment.measured is .Some(recording) { labels.push(recording.label.clone()) }
+    expect_distinct(labels)?
+    for case in cases {
+        let run = base.run_case(experiment.analysis, case, mut allowance) catch {
+            fault => fail fault.at(.Case(case.label.clone())),
+        }
+        study.runs.push(move run)
+    }
+    study.frame(experiment)?
+    if experiment.measured is .Some(recording) {
+        let text = text_of(files, recording.file)?
+        let overlay = base.overlay(experiment.analysis, cases, study.runs[0].curves, recording, text, mut allowance) catch {
+            fault => fail fault.at(.File(recording.file.clone())),
+        }
+        study.measured = .Some(move overlay)
+    }
+    study
+}
+
+priv fn Circuit.run_case(
+    base: Circuit,
+    analysis: Analysis,
+    case: Case,
+    mut allowance: Allowance,
+) -> LabRun fails { Fault } {
+    let outcome = analysis.run(base.changed(analysis, case.changes)?)?
+    let (rows, channels) = (outcome.curves.x.len(), outcome.curves.channels.len())
+    if rows > MOST_ROWS { fail too_many("plotted points in one run", MOST_ROWS) }
+    if channels > MOST_CHANNELS { fail too_many("plotted channels in one run", MOST_CHANNELS) }
+    allowance.spend(rows * (channels + 1))?
+    LabRun { label: case.label.clone(), changes: case.changes.clone(), curves: outcome.curves, noise: outcome.noise }
+}
+
+pub fn Circuit.changed(base: Circuit, analysis: Analysis, changes: [Setting]) -> Circuit fails { Fault } {
+    let circuit = base.clone()
+    for change in changes {
+        circuit.change(analysis, change) catch { fault => fail fault.at(.Part("${change.key}=${change.raw}")) }
+    }
+    circuit
+}
+
+priv fn Circuit.change(mut circuit: Circuit, analysis: Analysis, change: Setting) fails { Fault } {
+    let timed = analysis.runs_in_time()
+    if change.key.ends_with("[peak]") {
+        if !timed { fail refused("[peak] changes a waveform, use it with tran or spectrum") }
+        return circuit.set_amplitude(change.key[..change.key.len() - 6], change.raw)?
+    }
+    let parameter = circuit.find_parameter(change.key)?
+    if analysis.swept_part() == .Some(parameter.signal.name.clone()) { fail refused("the study already sweeps this value") }
+    if analysis is .Dc { .. } { parameter.needs_dc_effect()? }
+    if parameter.field.is_bias() {
+        if timed && circuit.parts[parameter.part].element.has_wave() {
+            fail refused("the waveform of this source overrides its DC value, change a SIN source with [peak]")
+        }
+        if !timed && !(analysis is .Dc { .. }) && circuit.is_linear() {
+            fail refused("the DC value of a source has no effect on a linear AC response")
+        }
+    }
+    let value = parameter.read(change.raw)?
+    circuit.set(parameter, value)?
+}
+
+priv fn Element.has_wave(element: Element) -> bool { element.source() is .Some(source) && source.wave is .Some(_) }
+
+priv fn read_places(words: Option<(str, str)>, unit: Unit, low: f64, high: f64) -> Option<(f64, f64)> fails { Fault } {
+    let .Some(pair) = words else { return .None }
+    .Some((read_place(pair.0, unit, low, high)?, read_place(pair.1, unit, low, high)?))
+}
+
+priv fn read_place(word: str, unit: Unit, low: f64, high: f64) -> f64 fails { Fault } {
+    let place = snap(read_quantity(word, unit)?, low, high)
+    if place < low || place > high { fail refused("'$word' lies outside the plot") }
+    place
+}
+
+priv fn snap(x: f64, low: f64, high: f64) -> f64 {
+    if coincident(x, low) { low } else if coincident(x, high) { high } else { x }
+}
+
+priv fn LabStudy.frame(mut study: LabStudy, experiment: Experiment) fails { Fault } {
+    let curves = study.runs[0].curves
+    let unit = curves.axis.unit
+    let (first, last) = (curves.x[0], curves.x[curves.x.len() - 1])
+    let ends = (first.min(last), first.max(last))
+    let (low, high) = read_places(experiment.range, unit, ends.0, ends.1)? ?? ends
+    if low >= high { fail refused("the range must increase") }
+    for x in curves.x {
+        if x < low && coincident(x, low) { low = x }
+        if x > high && coincident(x, high) { high = x }
+    }
+    let visible = [x for x in curves.x if x >= low && x <= high]
+    let n = visible.len()
+    if n < 2 { fail refused("the range must show at least two points") }
+    let (a, b) = read_places(experiment.cursors, unit, low, high)? ?? (visible[n / 4], visible[3 * n / 4])
+    study.viewport = [low, high]
+    study.cursors = [a, b]
+}
+
+priv fn choose_parts(circuit: Circuit, text: str, file: str, mut cases: Vec<Case>) -> LabDesign fails { Fault } {
+    let report = circuit.read_brief(text)?.search(circuit, 1)?
+    let selected_run = cases.len()
+    let best = report.results[0]
+    let chosen = [
+        Setting { key: report.stock[k].name.clone(), raw: std.json.encode(best.values[k]) } for k in 0..best.values.len()
+    ]
+    cases.push(Case { label: if best.passed { "Best choice" } else { "Closest miss" }, changes: chosen.clone() })
+    if best.limiting.corner != 0 {
+        let corner = [
+            Setting { key: report.varied[k].name.clone(), raw: std.json.encode(best.limiting.settings[k]) }
+            for k in 0..report.varied.len()
+        ]
+        for setting in chosen {
+            if !(corner.any { other => other.key == setting.key }) { corner.push(setting.clone()) }
+        }
+        cases.push(Case { label: "Limiting corner", changes: corner })
+    }
+    if cases.len() > MOST_CASES + 1 { fail too_many("comparisons with the chosen parts", MOST_CASES) }
+    LabDesign { file: file.clone(), source: tidy(text), selected_run, report }
+}
+
+priv fn Circuit.overlay(
+    base: Circuit,
+    analysis: Analysis,
+    cases: [Case],
+    curves: Curves,
+    recording: Recording,
+    text: str,
+    mut allowance: Allowance,
+) -> Overlay fails { Fault } {
+    let readings = base.read_readings(text)?
+    if readings.axis != curves.axis { fail expected("readings over ${curves.axis.label()}") }
+    let signal = ratio_signal(readings.probe, readings.reference)
+    let channel = (curves.channels.find_index {
+        channel => channel.view is .Value | .Magnitude && channel.signal == signal
+    }) ?? fail refused("the study does not plot ${readings.signal.name}")
+    let n = readings.x.len()
+    allowance.spend(n * (2 * cases.len() + 2) + readings.sigma.len())?
+    let (first, last) = (curves.x[0], curves.x[curves.x.len() - 1])
+    let (low, high) = (first.min(last), first.max(last))
+    for k in 0..n {
+        readings.x[k] = snap(readings.x[k], low, high)
+        let x = readings.x[k]
+        if x < low || x > high { fail refused("the reading at ${plain(x)} lies outside the study") }
+        if k > 0 && x == readings.x[k - 1] { fail refused("two readings fall on the end of the plot") }
+    }
+    let overlay = Overlay {
+        label: recording.label.clone(), file: recording.file.clone(), channel,
+        x: readings.x.clone(), y: readings.y.clone(), sigma: readings.sigma.clone(),
+    }
+    for case in cases {
+        let circuit = base.changed(analysis, case.changes)?
+        let predictions = circuit.predict(readings) catch { fault => fail fault.at(.Case(case.label.clone())) }
+        overlay.residuals.push(OverlayErrors {
+            errors: readings.residuals(predictions)?, stats: Errors.of(readings, predictions)?, predictions,
+        })
+    }
+    overlay
+}

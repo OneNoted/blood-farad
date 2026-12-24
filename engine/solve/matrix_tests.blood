@@ -1,0 +1,59 @@
+namespace farad
+
+priv fn matrix(rows: Vec<Vec<f64>>) -> Matrix<f64> {
+    let m = Matrix.new<f64>(rows.len() + 1)
+    for i in 0..rows.len() { for j in 0..rows.len() { m.add(i + 1, j + 1, rows[i][j]) } }
+    m
+}
+
+test "permuted equations retain earlier multipliers and support multiple solves" {
+    let factor = matrix([[0.0, 0.0, 3.0], [1.0, 0.0, 2.0], [0.5, 1.0, 1.0]]).factor()?
+    let first = factor.solve([0.0, 9.0, 7.0, 5.5])?
+    assert first.x == [0.0, 1.0, 2.0, 3.0] && first.residual < 1e-14
+    assert factor.solve([0.0, -6.0, 0.0, 0.0])?.x == [0.0, 4.0, 0.0, -2.0]
+}
+
+test "balancing handles coefficients spanning many decades" {
+    let factor = matrix([[2e20, 1e-10], [1e-10, -1e-40]]).factor()?
+    let s = factor.solve([0.0, 3e20, -3e-10])?
+    assert near(s.x[1], 0.0, 1e-14) && near(s.x[2] / 1e30, 3.0, 1e-14) && s.residual < 1e-14
+}
+
+test "pinpoint an unconstrained column, an empty row and dependent equations" {
+    let singular: Vec<Vec<Vec<f64>>> = [
+        [[1.0, 0.0], [1.0, 0.0]], [[1.0, 1.0], [0.0, 0.0]], [[1.0, 1.0], [2.0, 2.0]], [[1.0, 1.0], [1.0, 1.000000000000001]],
+    ]
+    for rows in singular {
+        let result = try matrix(rows).factor()
+        assert result is .Err(why) && why == Unsolvable.Singular { unknown: 2 }
+    }
+}
+
+test "numbers beyond the range of a double are refused" {
+    assert (try matrix([[std.f64.NAN]]).factor()) is .Err
+    let factor = matrix([[1e-100]]).factor()?
+    assert (try factor.solve([0.0, 1e250])) is .Err && factor.solve([0.0, 0.0])?.x == [0.0, 0.0]
+}
+
+test "random systems solve in both directions" {
+    verify.property(seed: 21, trials: 60) { mut t =>
+        let n = t.uint_span(1, 12)
+        let m = Matrix.new<Phasor>(n + 1)
+        for i in 1..=n {
+            for j in 1..=n {
+                let spread = 10.0f64.pow(t.uint_span(0, 6).to_f64() - 3.0)
+                m.add(i, j, Phasor { re: (t.uint_span(0, 2000).to_f64() - 1000.0) * spread, im: (t.uint_span(0, 2000).to_f64() - 1000.0) * spread })
+            }
+            m.add(i, i, Phasor { re: 1e7 })
+        }
+        let b = [Phasor { re: k.to_f64(), im: 1.0 } for k in 0..=n]
+        let factor = m.clone().factor()?
+        let (x, y) = (factor.solve(b)?.x, factor.solve_transposed(b)?.x)
+        let (left, right) = (Phasor {}, Phasor {})
+        for k in 1..=n {
+            left = left.plus(b[k].times(x[k]))
+            right = right.plus(b[k].times(y[k]))
+        }
+        left.minus(right).magnitude() <= 1e-9 * left.magnitude()
+    }
+}

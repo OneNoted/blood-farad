@@ -1,0 +1,318 @@
+namespace farad
+
+@derive(Copy)
+priv struct PathShift {
+    flow: f64 = 0.0
+    share: f64 = 0.0
+}
+
+@derive(Copy)
+priv struct PartShift {
+    value: f64 = 0.0
+    forward: PathShift = PathShift {}
+    reverse: PathShift = PathShift {}
+}
+
+@derive(Copy)
+priv struct Change {
+    volts: f64 = 0.0
+    amps: f64 = 0.0
+    base: f64 = 0.0
+}
+
+pub struct Swing {
+    network: Network
+    drive: Vec<Phasor>
+    shifts: Vec<Vec<PartShift>>
+}
+
+@derive(std.Json)
+pub struct Influence {
+    pub group: str
+    pub members: Vec<str>
+    pub slope: f64
+    pub minus: f64
+    pub plus: f64
+}
+
+@derive(std.Json)
+pub struct Budget {
+    pub title: str
+    pub signal: Signal
+    pub frequency: Option<f64>
+    pub nominal: f64
+    pub half_range: f64 = 0.0
+    pub uniform_deviation: f64 = 0.0
+    pub groups: Vec<Influence> = []
+}
+
+priv fn Change.at(change: Change, pin: Pin) -> f64 {
+    match pin {
+        .Main => change.amps,
+        .Base => change.base,
+        .Emitter => -change.amps - change.base,
+    }
+}
+
+priv fn Transistor.change(q: Transistor, port: Port, x: [f64], shift: PartShift, forward: f64, reverse: f64) -> Change {
+    let sign = q.sign()
+    let (vbe, vbc) = (x[q.base] - x[port.n], x[q.base] - x[port.p])
+    let into_forward = forward / q.forward_gain + q.forward.current(sign * vbe) * shift.forward.share
+    let into_reverse = reverse / q.reverse_gain + q.reverse.current(sign * vbc) * shift.reverse.share
+    Change { amps: sign * (forward - reverse - into_reverse), base: sign * (into_forward + into_reverse) }
+}
+
+priv fn Part.steady_change(part: Part, shift: PartShift, x: [f64]) -> Change {
+    match part.element {
+        .VoltageSource { .. } => Change { volts: shift.value },
+        .CurrentSource { .. } => Change { amps: shift.value },
+        .Diode { .. } => Change { amps: shift.forward.flow },
+        .Bipolar { transistor } => transistor.change(part.port, x, shift, shift.forward.flow, shift.reverse.flow),
+        _ => part.gain_change(shift, x),
+    }
+}
+
+priv fn Part.swing_change(part: Part, shift: PartShift, x: [f64], other: [f64], omega: f64) -> Change {
+    match part.element {
+        .VoltageSource { .. } | .CurrentSource { .. } => Change {},
+        .Capacitor { .. } => Change { amps: omega * shift.value * part.port.drop(other) },
+        .Inductor { branch, .. } => Change { volts: omega * shift.value * other[branch] },
+        .Diode { .. } => Change { amps: shift.forward.flow * part.port.drop(x) },
+        .Bipolar { transistor } => {
+            let sign = transistor.sign()
+            let forward = shift.forward.flow * sign * (x[transistor.base] - x[part.port.n])
+            let reverse = shift.reverse.flow * sign * (x[transistor.base] - x[part.port.p])
+            transistor.change(part.port, x, shift, forward, reverse)
+        },
+        _ => part.gain_change(shift, x),
+    }
+}
+
+priv fn Part.gain_change(part: Part, shift: PartShift, x: [f64]) -> Change {
+    let h = shift.value
+    match part.element {
+        .Resistor { ohms } => Change { amps: -part.current(x) * (h / ohms) },
+        .Transconductor { input, .. } => Change { amps: input.drop(x) * h },
+        .VoltageAmplifier { input, .. } => Change { volts: input.drop(x) * h },
+        .CurrentAmplifier { sensor, .. } => Change { amps: x[sensor] * h },
+        .Transresistor { sensor, .. } => Change { volts: x[sensor] * h },
+        _ => Change {},
+    }
+}
+
+priv fn Part.push_change(part: Part, change: Change, mut rhs: Vec<f64>) {
+    if part.element.branch() is .Some(branch) { rhs[branch] += change.volts }
+    part.port.inject(mut rhs, change.amps)
+    if part.element is .Bipolar { transistor } {
+        Port { p: transistor.base, n: part.port.n }.inject(mut rhs, change.base)
+    }
+}
+
+priv fn Circuit.steady_shifts(circuit: Circuit, bias: [f64], tolerances: Tolerances, group: u64) -> Vec<PartShift> {
+    let shifts = Vec.filled(circuit.parts.len(), PartShift {})
+    for spread in tolerances.spreads {
+        if spread.group != group { continue }
+        let k = spread.parameter.part
+        let relative = spread.radius / spread.parameter.nominal
+        match circuit.parts[k].element {
+            .Diode { .. } | .Bipolar { .. } => {
+                for path in circuit.paths() {
+                    if path.part == k { shifts[k].add_path(path, spread.parameter.field, relative, bias) }
+                }
+            },
+            _ => { shifts[k].value += spread.radius },
+        }
+    }
+    shifts
+}
+
+priv fn PartShift.add_path(mut shift: PartShift, path: Path, field: Field, relative: f64, bias: [f64]) {
+    let volts = path.gate.drop(bias)
+    let line = path.junction.tangent(volts)
+    let forward = path.side is .Forward
+    let change = PathShift {
+        flow: if field is .Saturation { line.amps * relative }
+              else if field.shapes(path.side) { -line.siemens * volts * relative } else { 0.0 },
+        share: if field.feeds(path.side) { -path.base_share * relative } else { 0.0 },
+    }
+    let into = if forward { shift.forward } else { shift.reverse }
+    let sum = PathShift { flow: into.flow + change.flow, share: into.share + change.share }
+    if forward { shift.forward = sum } else { shift.reverse = sum }
+}
+
+priv fn Field.shapes(field: Field, side: Side) -> bool {
+    field == (if side is .Forward { Field.ForwardIdeality } else { Field.ReverseIdeality })
+}
+
+priv fn Field.feeds(field: Field, side: Side) -> bool {
+    field == (if side is .Forward { Field.ForwardGain } else { Field.ReverseGain })
+}
+
+priv fn Circuit.steady_response(
+    circuit: Circuit,
+    small: SmallSignal,
+    shifts: [PartShift],
+) -> Vec<f64> fails { Fault } {
+    let rhs = Vec.filled(circuit.size, 0.0f64)
+    for k in 0..circuit.parts.len() {
+        let part = circuit.parts[k]
+        part.push_change(part.steady_change(shifts[k], small.bias), mut rhs)
+    }
+    small.solve(rhs)?
+}
+
+pub fn Circuit.steady_slopes(circuit: Circuit, probe: Probe, tolerances: Tolerances) -> Vec<f64> fails { Fault } {
+    let small = circuit.small_signal()?
+    let slopes: Vec<f64> = []
+    for group in 0..tolerances.groups.len() {
+        let shifts = circuit.steady_shifts(small.bias, tolerances, group)
+        let dx = circuit.steady_response(small, shifts)?
+        slopes.push(finite(circuit.steady_slope(small, probe, shifts, dx), "the sensitivity of ${probe.signal.name}")?)
+    }
+    slopes
+}
+
+priv fn Circuit.steady_slope(
+    circuit: Circuit,
+    small: SmallSignal,
+    probe: Probe,
+    shifts: [PartShift],
+    dx: [f64],
+) -> f64 {
+    let x = small.bias
+    match probe.what {
+        .Voltage(port) => port.drop(dx),
+        .Current { part, pin } => {
+            let direct = circuit.parts[part].steady_change(shifts[part], x)
+            small.circuit.parts[part].pin_current(pin, dx) + direct.at(pin)
+        },
+        .Power(k) => {
+            let (part, flat) = (circuit.parts[k].clone(), small.circuit.parts[k].clone())
+            let direct = part.steady_change(shifts[k], x)
+            let slope = part.port.drop(dx) * part.current(x) + part.port.drop(x) * (flat.current(dx) + direct.amps)
+            let .Bipolar { transistor } = part.element else { return slope }
+            let gate = Port { p: transistor.base, n: part.port.n }
+            slope + gate.drop(dx) * part.pin_current(.Base, x) + gate.drop(x) * (flat.pin_current(.Base, dx) + direct.base)
+        },
+    }
+}
+
+priv fn Circuit.swing_shifts(
+    circuit: Circuit,
+    network: Network,
+    tolerances: Tolerances,
+    group: u64,
+) -> Vec<PartShift> fails { Fault } {
+    let steady = circuit.steady_shifts(network.bias, tolerances, group)
+    if circuit.is_linear() { return steady }
+    let factor = network.conductance.clone().factor() catch { why => fail circuit.explain(why) }
+    let small = SmallSignal { circuit: network.circuit.clone(), bias: network.bias.clone(), factor }
+    let dx = circuit.steady_response(small, steady)?
+    let shifts = steady.clone()
+    for path in circuit.paths() {
+        let scale = path.junction.scale()
+        let relative = path.gate.drop(dx) / scale
+        for spread in tolerances.spreads {
+            if spread.group != group || spread.parameter.part != path.part { continue }
+            let h = spread.radius / spread.parameter.nominal
+            if spread.parameter.field is .Saturation { relative += h }
+            if spread.parameter.field.shapes(path.side) { relative -= (1.0 + path.gate.drop(small.bias) / scale) * h }
+        }
+        let siemens = path.junction.tangent(path.gate.drop(small.bias)).siemens
+        let flow = finite(siemens * relative, "the change of a junction")?
+        if path.side is .Forward { shifts[path.part].forward.flow = flow } else { shifts[path.part].reverse.flow = flow }
+    }
+    shifts
+}
+
+pub fn Circuit.swing(circuit: Circuit, tolerances: Tolerances) -> Swing fails { Fault } {
+    let network = circuit.network()?
+    let shifts = [circuit.swing_shifts(network, tolerances, group)? for group in 0..tolerances.groups.len()]
+    Swing { drive: network.drive()?, network, shifts }
+}
+
+pub fn Swing.slopes(swing: Swing, probe: Probe, spot: Spot) -> Vec<f64> fails { Fault } {
+    let network = swing.network
+    let factor = network.factor(spot.hz)?
+    let state = network.solve(factor, swing.drive, spot.hz)?
+    [swing.slope(factor, state, shifts, probe, spot)? for shifts in swing.shifts]
+}
+
+priv fn Swing.slope(
+    swing: Swing,
+    factor: Factor<Phasor>,
+    state: Harmonic,
+    shifts: [PartShift],
+    probe: Probe,
+    spot: Spot,
+) -> f64 fails { Fault } {
+    let parts = swing.network.circuit.parts
+    let real = [parts[k].swing_change(shifts[k], state.re, state.im, -state.omega) for k in 0..parts.len()]
+    let imaginary = [parts[k].swing_change(shifts[k], state.im, state.re, state.omega) for k in 0..parts.len()]
+    let (re, im) = (Vec.filled(state.re.len(), 0.0f64), Vec.filled(state.re.len(), 0.0f64))
+    for k in 0..parts.len() {
+        parts[k].push_change(real[k], mut re)
+        parts[k].push_change(imaginary[k], mut im)
+    }
+    let rhs = [Phasor { re: re[k], im: im[k] } for k in 0..re.len()]
+    let dx = swing.network.solve(factor, rhs, spot.hz)?
+    let value = state.read(swing.network.circuit, probe)?
+    let change = swing.change(dx, real, imaginary, probe)?
+    if value.is_zero() {
+        if change.is_zero() { return 0.0 }
+        fail refused("the magnitude has a cusp at zero, compare finite corners instead")
+    }
+    let rate = change.over(value).re
+    if spot.reference is .Some(base) {
+        rate -= swing.change(dx, real, imaginary, base)?.over(state.read(swing.network.circuit, base)?).re
+    }
+    finite(state.ratio(swing.network.circuit, probe, spot.reference)?.magnitude() * rate, "the magnitude sensitivity")?
+}
+
+priv fn Swing.change(swing: Swing, dx: Harmonic, real: [Change], imaginary: [Change], probe: Probe) -> Phasor fails { Fault } {
+    let .Current { part, pin } = probe.what else { return dx.read(swing.network.circuit, probe)? }
+    if swing.network.circuit.parts[part].element is .CurrentSource { .. } { return Phasor {} }
+    dx.read(swing.network.circuit, probe)?.plus(Phasor { re: real[part].at(pin), im: imaginary[part].at(pin) })
+}
+
+pub fn Circuit.budget(circuit: Circuit, item: Measurement, tolerances: Tolerances) -> Budget fails { Fault } {
+    let slopes = if item.spot is .Some(spot) { circuit.swing(tolerances)?.slopes(item.probe, spot)? }
+                 else { circuit.steady_slopes(item.probe, tolerances)? }
+    let budget = Budget {
+        title: circuit.title.clone(), signal: item.signal(), frequency: item.hz(),
+        nominal: circuit.measure([item.clone()])?[0],
+    }
+    for group in 0..slopes.len() {
+        budget.half_range += slopes[group].abs()
+        budget.uniform_deviation = budget.uniform_deviation.hypot(slopes[group] / 3.0f64.sqrt())
+        budget.groups.push(Influence {
+            group: tolerances.groups[group].clone(), slope: slopes[group],
+            members: [spread.label() for spread in tolerances.spreads if spread.group == group],
+            minus: circuit.move_group(item, tolerances, group, -1.0)?, plus: circuit.move_group(item, tolerances, group, 1.0)?,
+        })
+    }
+    let _ = finite(budget.half_range, "the combined sensitivity")?
+    budget.groups.sort_by { a, b => b.slope.abs().cmp(a.slope.abs()) }
+    budget
+}
+
+priv fn Spread.label(spread: Spread) -> str {
+    "${if spread.radius < 0.0 { "-" } else { "+" }}${spread.parameter.signal.name}"
+}
+
+priv fn Circuit.move_group(
+    circuit: Circuit,
+    item: Measurement,
+    tolerances: Tolerances,
+    group: u64,
+    offset: f64,
+) -> f64 fails { Fault } {
+    let offsets = Vec.filled(tolerances.groups.len(), 0.0f64)
+    offsets[group] = offset
+    let work = circuit.clone()
+    work.apply(tolerances, tolerances.settings(offsets))?
+    let values = work.measure([item.clone()]) catch {
+        fault => fail fault.at(.Setting { name: tolerances.groups[group].clone(), value: offset }),
+    }
+    values[0]
+}

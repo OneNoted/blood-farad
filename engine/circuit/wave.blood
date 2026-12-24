@@ -1,0 +1,126 @@
+namespace farad
+
+@derive(Copy)
+pub struct Knot {
+    pub time: f64
+    pub value: f64
+}
+
+pub enum Wave {
+    Pulse { delay: f64, period: f64, knots: Vec<Knot> }
+    Piecewise { knots: Vec<Knot> }
+    Sine { offset: f64, amplitude: f64, hz: f64, delay: f64, damping: f64, radians: f64 }
+}
+
+pub fn Wave.at(wave: Wave, time: f64) -> f64 {
+    match wave {
+        .Pulse { delay, period, knots } => {
+            let elapsed = (time - delay).max(0.0)
+            interpolate(knots, elapsed - (elapsed / period).floor() * period)
+        },
+        .Piecewise { knots } => interpolate(knots, time),
+        .Sine { offset, amplitude, hz, delay, damping, radians } => {
+            let elapsed = (time - delay).max(0.0)
+            offset + amplitude * (std.f64.TAU * hz * elapsed + radians).sin() * (-damping * elapsed).exp()
+        },
+    }
+}
+
+pub fn Wave.next_break(wave: Wave, after: f64, limit: f64) -> f64 {
+    match wave {
+        .Pulse { delay, period, knots } => {
+            if after < delay { return limit.min(delay) }
+            let cycle = ((after - delay) / period).floor()
+            for n in 0..2 {
+                let start = delay + (cycle + n.to_f64()) * period
+                for knot in knots {
+                    if knot.time != period && start + knot.time > after { return limit.min(start + knot.time) }
+                }
+            }
+            limit
+        },
+        .Piecewise { knots } => {
+            for knot in knots {
+                if knot.time > after { return limit.min(knot.time) }
+            }
+            limit
+        },
+        .Sine { delay, .. } => if after < delay { limit.min(delay) } else { limit },
+    }
+}
+
+priv fn interpolate(knots: [Knot], time: f64) -> f64 {
+    let left = knots[0]
+    for right in knots {
+        if right.time > time {
+            let t = (time - left.time) / (right.time - left.time)
+            return left.value * (1.0 - t) + right.value * t
+        }
+        left = right
+    }
+    left.value
+}
+
+pub fn read_wave(text: str, unit: Unit) -> Wave fails { Fault } {
+    let shape = "PULSE(...), PWL(...) or SIN(...)"
+    let split = text.split_once("(") catch { _ => fail expected(shape) }
+    if !split.after.ends_with(")") || split.after.contains("(") { fail expected(shape) }
+    let fields: Vec<str> = []
+    for part in split.after[..split.after.len() - 1].clone().split(",") {
+        let words = part.split_whitespace()
+        if words.is_empty() { fail refused("empty waveform argument") }
+        fields.append_move(move words)
+    }
+    match std.text.lower(split.before.trim()) {
+        "pulse" => read_pulse(fields, unit)?,
+        "pwl" => read_piecewise(fields, unit)?,
+        "sin" => read_sine(fields, unit)?,
+        _ => fail expected(shape),
+    }
+}
+
+priv fn read_pulse(fields: [str], unit: Unit) -> Wave fails { Fault } {
+    if fields.len() != 7 { fail expected("PULSE(low high delay rise fall width period)") }
+    let (low, high) = (read_quantity(fields[0], unit)?, read_quantity(fields[1], unit)?)
+    let delay = read_nonnegative(fields[2], .Second)?
+    let (rise, fall) = (read_positive(fields[3], .Second)?, read_positive(fields[4], .Second)?)
+    let (width, period) = (read_positive(fields[5], .Second)?, read_positive(fields[6], .Second)?)
+    let upper = rise + width
+    if upper + fall > period * (1.0 + 1e-14) { fail refused("rise, width and fall are longer than the period") }
+    let end = (upper + fall).min(period)
+    let distinct = delay + rise > delay && delay + upper > delay + rise && delay + end > delay + upper
+    if !distinct || !(delay + period).is_finite() { fail refused("pulse edges are too short for this delay") }
+    .Pulse {
+        delay, period,
+        knots: [
+            Knot { time: 0.0, value: low }, Knot { time: rise, value: high },
+            Knot { time: upper, value: high }, Knot { time: end, value: low },
+        ],
+    }
+}
+
+priv fn read_piecewise(fields: [str], unit: Unit) -> Wave fails { Fault } {
+    if fields.len() < 4 || fields.len() % 2 != 0 { fail expected("PWL(time value time value ...)") }
+    let knots: Vec<Knot> = []
+    for i in 0..fields.len() / 2 {
+        let time = read_nonnegative(fields[2 * i], .Second)?
+        if i == 0 && time != 0.0 { fail refused("PWL starts at zero seconds") }
+        if i > 0 && time <= knots[i - 1].time { fail refused("PWL times must increase") }
+        knots.push(Knot { time, value: read_quantity(fields[2 * i + 1], unit)? })
+    }
+    .Piecewise { knots }
+}
+
+priv fn read_sine(fields: [str], unit: Unit) -> Wave fails { Fault } {
+    let count = fields.len()
+    if count < 3 || count > 6 { fail expected("SIN(offset amplitude frequency [delay [damping [phase]]])") }
+    let (offset, amplitude) = (read_quantity(fields[0], unit)?, read_quantity(fields[1], unit)?)
+    let hz = read_positive(fields[2], .Hertz)?
+    let delay = if count > 3 { read_nonnegative(fields[3], .Second)? } else { 0.0 }
+    let damping = if count > 4 { read_nonnegative(fields[4], .Hertz)? } else { 0.0 }
+    let phase = if count > 5 { read_quantity(fields[5], .Degree)? } else { 0.0 }
+    if !(offset.abs() + amplitude.abs() + std.f64.TAU * hz).is_finite() || phase.abs() > 360000.0 {
+        fail refused("sine parameters are out of range")
+    }
+    .Sine { offset, amplitude, hz, delay, damping, radians: phase * std.f64.TAU / 360.0 }
+}

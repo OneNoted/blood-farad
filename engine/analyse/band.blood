@@ -1,0 +1,130 @@
+namespace farad
+
+pub const HALF_POWER: f64 = 3.010299956639812
+priv const GOLDEN: f64 = 0.6180339887498949
+priv const MAX_TURNS: u64 = 64
+
+@derive(Copy, std.Json)
+pub struct Level {
+    pub hz: f64
+    pub magnitude: f64
+}
+
+@derive(Copy, std.Json)
+pub struct Passband {
+    pub lower_hz: f64
+    pub upper_hz: f64
+    pub lower_clipped: bool
+    pub upper_clipped: bool
+    pub width_hz: Option<f64> = .None
+    pub quality_factor: Option<f64> = .None
+}
+
+@derive(std.Json)
+pub struct BandReport {
+    pub signal: Signal
+    pub peak: Level
+    pub drop_db: f64
+    pub threshold: f64
+    pub bands: Vec<Passband> = []
+}
+
+struct Scan {
+    network: Network
+    drive: Vec<Phasor>
+    probe: Probe
+    reference: Option<Probe>
+}
+
+pub fn Circuit.passbands(
+    circuit: Circuit,
+    probe: Probe,
+    reference: Option<Probe>,
+    hz: [f64],
+    drop: f64,
+) -> BandReport fails { Fault } {
+    if hz.len() < 3 || hz[0] >= hz[hz.len() - 1] { fail refused("a band needs at least three increasing frequencies") }
+    if !(drop >= 1e-6 && drop <= 300.0) { fail refused("the drop must lie between 0.000001 and 300 dB") }
+    let network = circuit.network()?
+    let scan = Scan { drive: network.drive()?, network, probe: probe.clone(), reference: reference.clone() }
+    let levels = scan.survey(hz)?
+    let peak = levels[0]
+    for level in levels { if level.magnitude > peak.magnitude { peak = level } }
+    let threshold = peak.magnitude * 10.0f64.pow(-drop / 20.0)
+    if threshold == 0.0 { fail refused("there is no response in this range") }
+    let report = BandReport { signal: ratio_signal(probe, reference), peak, drop_db: drop, threshold }
+    let start: Option<f64> = .None
+    let inside = levels[0].magnitude >= threshold
+    for k in 1..levels.len() {
+        if (levels[k].magnitude >= threshold) == inside { continue }
+        let edge = scan.find_edge(levels[k - 1], levels[k], threshold)?
+        if inside { report.bands.push(Passband.between(start, .Some(edge), hz, drop)) }
+        start = .Some(edge)
+        inside = !inside
+    }
+    if inside { report.bands.push(Passband.between(start, .None, hz, drop)) }
+    report
+}
+
+priv fn Passband.between(lower: Option<f64>, upper: Option<f64>, hz: [f64], drop: f64) -> Passband {
+    let band = Passband {
+        lower_hz: lower ?? hz[0], upper_hz: upper ?? hz[hz.len() - 1],
+        lower_clipped: lower is .None, upper_clipped: upper is .None,
+    }
+    let width = band.upper_hz - band.lower_hz
+    if band.lower_clipped || band.upper_clipped || width <= 0.0 { return band }
+    band.width_hz = .Some(width)
+    if (drop - HALF_POWER).abs() < 1e-9 {
+        band.quality_factor = .Some(band.lower_hz.sqrt() * band.upper_hz.sqrt() / width)
+    }
+    band
+}
+
+priv fn Scan.level(scan: Scan, hz: f64) -> Level fails { Fault } {
+    let state = scan.network.respond(scan.drive, hz)?
+    let value = state.ratio(scan.network.circuit, scan.probe, scan.reference) catch { fault => fail fault.at(.Frequency(hz)) }
+    Level { hz, magnitude: finite(value.magnitude(), scan.probe.signal.name)? }
+}
+
+priv fn Scan.survey(scan: Scan, hz: [f64]) -> Vec<Level> fails { Fault } {
+    let coarse = [scan.level(frequency)? for frequency in hz]
+    let levels = coarse.clone()
+    for k in 1..coarse.len() - 1 {
+        let (left, here, right) = (coarse[k - 1].magnitude, coarse[k].magnitude, coarse[k + 1].magnitude)
+        let top = here >= left.max(right) && here > left.min(right) * 1.0000000001
+        let dip = here <= left.min(right) && left.max(right) > here * 1.0000000001
+        if !top && !dip { continue }
+        if levels.len() - coarse.len() == MAX_TURNS { fail too_many("turns in the response, narrow the range", MAX_TURNS) }
+        levels.push(scan.refine(coarse[k - 1].hz, coarse[k + 1].hz, top)?)
+    }
+    levels.sort_by { a, b => a.hz.cmp(b.hz) }
+    levels
+}
+
+priv fn Scan.refine(scan: Scan, first: f64, last: f64, top: bool) -> Level fails { Fault } {
+    let (a, b) = (first.ln(), last.ln())
+    let left = scan.level((b - GOLDEN * (b - a)).exp())?
+    let right = scan.level((a + GOLDEN * (b - a)).exp())?
+    for _ in 0..44 {
+        if (left.magnitude < right.magnitude) == top {
+            a = left.hz.ln()
+            left = right
+            right = scan.level((a + GOLDEN * (b - a)).exp())?
+        } else {
+            b = right.hz.ln()
+            right = left
+            left = scan.level((b - GOLDEN * (b - a)).exp())?
+        }
+    }
+    if (left.magnitude > right.magnitude) == top { left } else { right }
+}
+
+priv fn Scan.find_edge(scan: Scan, left: Level, right: Level, threshold: f64) -> f64 fails { Fault } {
+    let (a, b) = (left.hz.ln(), right.hz.ln())
+    let inside = left.magnitude >= threshold
+    for _ in 0..42 {
+        let middle = (a + b) * 0.5
+        if (scan.level(middle.exp())?.magnitude >= threshold) == inside { a = middle } else { b = middle }
+    }
+    ((a + b) * 0.5).exp()
+}

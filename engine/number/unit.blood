@@ -1,0 +1,70 @@
+namespace farad
+
+@derive(Copy, Eq, std.Name, std.FromName)
+pub enum Unit {
+    One
+    @std.Name(text: "V") Volt
+    @std.Name(text: "A") Ampere
+    @std.Name(text: "W") Watt
+    @std.Name(text: "ohm") Ohm
+    @std.Name(text: "S") Siemens
+    @std.Name(text: "F") Farad
+    @std.Name(text: "H") Henry
+    @std.Name(text: "s") Second
+    @std.Name(text: "Hz") Hertz
+    @std.Name(text: "deg") Degree
+    @std.Name(text: "C") Coulomb
+    @std.Name(text: "J") Joule
+    @std.Name(text: "V·s") VoltSecond
+    @std.Name(text: "V/√Hz") VoltPerRootHertz
+    @std.Name(text: "A/√Hz") AmperePerRootHertz
+    @std.Name(text: "dB") Decibel
+    @std.Name(text: "dBc") DecibelCarrier
+    @std.Name(text: "dBV") DecibelVolt
+    @std.Name(text: "dBA") DecibelAmpere
+    @std.Name(text: "dBohm") DecibelOhm
+    @std.Name(text: "dBS") DecibelSiemens
+}
+
+pub fn Unit.symbol(unit: Unit) -> str { if unit is .One { "" } else { unit.name() } }
+
+pub fn Unit.per(top: Unit, bottom: Unit) -> Unit {
+    if top == bottom { .One } else if top is .Volt { .Ohm } else { .Siemens }
+}
+
+pub fn Unit.level(unit: Unit) -> Unit {
+    match unit {
+        .Volt => .DecibelVolt,
+        .Ampere => .DecibelAmpere,
+        .Ohm => .DecibelOhm,
+        .Siemens => .DecibelSiemens,
+        _ => .Decibel,
+    }
+}
+
+pub fn Unit.density(unit: Unit) -> Unit { if unit is .Ampere { .AmperePerRootHertz } else { .VoltPerRootHertz } }
+
+pub fn Unit.over_time(unit: Unit) -> Unit {
+    match unit {
+        .Watt => .Joule,
+        .Ampere => .Coulomb,
+        _ => .VoltSecond,
+    }
+}
+
+impl std.Json for Unit {
+    fn to_json(unit: Unit, mut out: [u8], mut at: u64) { std.Json.to_json<str>(unit.symbol(), mut out, mut at) }
+
+    fn from_json(bytes: [u8], mut at: u64) -> Unit fails { std.json.Bad } {
+        std.Json.from_json_at<Unit>(bytes, mut at, 0)?
+    }
+
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Unit fails { std.json.Bad } {
+        let from = at
+        let name = std.Json.from_json_at<str>(bytes, mut at, depth)?
+        if name == "" { return .One }
+        Unit.from_name(name) ?? fail std.json.Bad { at: from, expected: "a unit", found: .Str }
+    }
+
+    fn absent() -> Unit fails { std.json.Bad } { std.Json.absent<str>()?; .One }
+}

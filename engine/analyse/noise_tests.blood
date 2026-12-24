@@ -1,0 +1,179 @@
+namespace farad
+
+priv const KT4: f64 = 4.0 * 1.380649e-23 * 300.15
+
+priv fn samples(circuit: Circuit, port: (str, str), input: Option<str>, hz: Vec<f64>) -> Vec<NoiseSample> fails { Fault } {
+    let network = circuit.network()?
+    let sources = circuit.noise_sources(network.bias)
+    let output = circuit.find_port(port.0, port.1)?
+    let drive: Option<u64> = if input is .Some(name) { .Some(circuit.find_part(name)?) } else { .None }
+    [network.sample_noise(sources, output, drive, f)? for f in hz]
+}
+
+priv fn budget_of(circuit: Circuit, text: str) -> NoiseBudget fails { Fault } {
+    let .Noise { run } = read_analysis(text)? else { fail refused("not a noise analysis") }
+    run.run(circuit)?
+}
+
+priv fn check_weights(circuit: Circuit, port: (str, str), hz: f64) fails { Fault } {
+    let output = circuit.find_port(port.0, port.1)?
+    let network = circuit.network()?
+    let weights = network.weigh(output, hz)?
+    let factor = network.factor(hz)?
+    for part in network.circuit.parts {
+        let rhs = Vec.filled(circuit.size, Phasor {})
+        let source = part.element.source() is .Some(_)
+        if part.element is .VoltageSource { branch, .. } { rhs[branch] = Phasor { re: 1.0 } }
+        else { part.port.inject(mut rhs, Phasor { re: if source { 1.0 } else { -1.0 } }) }
+        let actual = if source { weights.gain_from(part) } else { weights.drop(part.port) }
+        let expected = network.solve(factor, rhs, hz)?.drop(output)
+        assert expected.minus(actual).magnitude() < 1e-8 * expected.magnitude().max(1.0)
+    }
+}
+
+test "output weights equal direct drives for both dependent and independent sources" {
+    let c = read_circuit("Vin in 0 AC 0.4 30\nIb in a 0 AC 3m -75\nRin in a 1k\nC1 a 0 1u\nVs a b 0\nRb b 0 10k\nFmirror o 0 Vs 3\nGos o 0 a in 2m\nRo o 0 4k\nEbuf out o a 0 2\nL1 out load 10m\nRload load 0 100")?
+    for hz in [1.0f64, 159.0, 20000.0] { check_weights(c, ("load", "a"), hz)? }
+    let amplifier = read_circuit(PREAMP)?
+    for hz in [3.0f64, 2500.0] { check_weights(amplifier, ("out", "0"), hz)? }
+}
+
+test "a test port needs no drive and keeps the sign of capacitive reactance" {
+    let c = read_circuit("C1 out 0 1u")?
+    let port = c.find_port("out", "0")?
+    let weights = c.network()?.weigh(port, 1000.0)?
+    assert weights.drop(port).re == 0.0 && near(weights.drop(port).im, -1000.0 / std.f64.TAU, 1e-12)
+    assert weights.drop(port.turned(true)).im == -weights.drop(port).im
+    let follower = read_circuit(FOLLOWER)?
+    let out = follower.find_port("out", "0")?
+    let resistance = follower.small_signal()?.resistance(out)?
+    assert near(follower.network()?.weigh(out, 200.0)?.drop(out).re, resistance, 1e-10)
+}
+
+test "output impedance of an RC network leaves the resistor connected to the quiet source" {
+    let curves = analyse(read_circuit(LOWPASS)?, "impedance 8k 10 15 v(out)")?
+    assert curves.x.len() == 15 && curves.channels[2].label().name == "mag(Z(v(out)))"
+    for k in 0..15 {
+        let product = std.f64.TAU * curves.x[k] * 1e-4
+        let real = 1000.0 / (1.0 + product * product)
+        assert near(cell(curves, k, 1), real, 1e-9) && near(cell(curves, k, 2), -real * product, 1e-9) && cell(curves, k, 4) < 0.0
+    }
+}
+
+test "zero driving impedance has no phase even for a nonzero declared AC drive" {
+    let curves = analyse(read_circuit(LOWPASS)?, "impedance 10 30 3 --linear v(in)")?
+    assert !curves.log && curves.x[1] == 20.0
+    for k in 0..3 { assert cell(curves, k, 3) == 0.0 && curves.channels[3].values[k] is .None }
+}
+
+test "series resonance crosses from capacitive to inductive reactance" {
+    let c = read_circuit("R1 a b 10\nL1 b c 10m\nC1 c 0 1u")?
+    let curves = analyse(c, "impedance 100 10k 3 v(a)")?
+    assert cell(curves, 0, 2) < 0.0 && cell(curves, 2, 2) > 0.0
+    let port = c.find_port("a", "0")?
+    let z = c.network()?.weigh(port, 10000.0 / std.f64.TAU)?.drop(port)
+    assert near(z.re, 10.0, 1e-11) && z.im.abs() < 1e-11
+}
+
+test "an active transfer impedance has separate drive and observation terminals" {
+    let c = read_circuit("R1 input 0 100\nGamp out 0 input 0 20m\nR2 out 0 1k")?
+    assert near(cell(analyse(c, "impedance 10 20 2 v(out) --inject v(input)")?, 0, 1), -2000.0, 1e-11)
+    assert cell(analyse(c, "impedance 10 20 2 v(input) --inject v(out)")?, 0, 3) == 0.0
+    for port in ["v(0)", "v(out,out)", "i(r1)", "p(r2)", "v(no)"] {
+        assert (try analyse(c, "impedance 10 20 2 v(out) --inject $port")) is .Err
+    }
+}
+
+test "a quiet RC input attenuates source voltage and thermal noise by the same factor" {
+    let c = read_circuit(LOWPASS)?
+    let thermal = (KT4 * 1000.0).sqrt()
+    for point in samples(c, ("out", "0"), .Some("vsig"), [10.0, 1000.0, 250000.0])? {
+        assert near(point.output / thermal, 1.0 / (std.f64.TAU * point.hz * 1e-4).hypot(1.0), 1e-12)
+        assert near((point.input ?? 0.0) / thermal, 1.0, 1e-12)
+    }
+}
+
+test "passive port noise follows the real part of impedance across resonances" {
+    let c = read_circuit(BYPASS)?
+    let port = c.find_port("load", "0")?
+    for point in samples(c, ("load", "0"), .None, [1.0, 2e4, 1e6, 8e6, 1e8])? {
+        let z = c.network()?.weigh(port, point.hz)?.drop(port)
+        assert near(point.output / (KT4 * z.re).sqrt(), 1.0, 1e-11) && point.input is .None && point.parts.len() == 4
+    }
+}
+
+test "biased diode shot current passes through the parallel dynamic conductance" {
+    let c = read_circuit(INDICATOR)?
+    let amps = c.operate()?.parts[2].amps
+    let point = samples(c, ("led", "0"), .None, [1000.0])?[0]
+    let resistance = 1.8 * THERMAL_VOLTAGE / (amps + 2e-20)
+    let expected = (2.0 * ELECTRON_CHARGE * amps).sqrt() / (1.0 / resistance + 1.0 / 330.0)
+    assert near(point.parts[1] / expected, 1.0, 1e-11)
+}
+
+test "transistor collector and base use separate terminals and source densities" {
+    let c = read_circuit(FOLLOWER)?
+    let sources = c.noise_sources(c.bias()?.x)
+    assert sources.len() == 3 && sources[0].mechanism is .Collector && sources[1].mechanism is .Base
+    assert sources[0].port != sources[1].port
+    let ratio = sources[0].amps_per_root_hz / sources[1].amps_per_root_hz
+    assert near(ratio * ratio, 120.0, 1e-6)
+}
+
+test "current input and disconnected drive have distinct referral semantics" {
+    let c = read_circuit("Is in 0 0\nRin in 0 2k\nVother b 0 1\nRb b 0 3k")?
+    let near_input = samples(c, ("in", "0"), .Some("is"), [100.0])?[0]
+    assert near(near_input.input ?? 0.0, (KT4 / 2000.0).sqrt(), 1e-24)
+    let far = samples(c, ("in", "0"), .Some("vother"), [100.0])?[0]
+    assert far.gain == .Some(0.0) && far.input is .None && far.output > 0.0
+    assert (try budget_of(c, "noise 1 10 2 v(in) --input rin")) is .Err
+}
+
+test "noise integrals cover flat, inverse frequency, tilted and zero endpoint spectra" {
+    assert near(band_noise(2.0, 6.0, 3.0, 3.0), 6.0, 1e-14) && near(band_noise(2.0, 4.0, 0.0, 3.0), 3.0, 1e-14)
+    assert near(band_noise(1.0, 100.0, 1.0, 0.1), 100.0f64.ln().sqrt(), 1e-13)
+    assert near(band_noise(1.0, 100.0, 1.0, 0.10000000000001), 100.0f64.ln().sqrt(), 1e-12)
+    assert near(band_noise(1.0, 3.0, 1.0, 3.0), (26.0f64 / 3.0).sqrt(), 1e-13)
+    assert near(band_noise(1.0, 2.0, 1e-200, 1e-200) * 1e200, 1.0, 1e-13)
+    assert near(band_noise(1e14, 1e14 + 1.0, 1.0, 1.0 + 1e-14), 1.0, 1e-13)
+}
+
+test "white noise combines by variance and ranks the larger conductance first" {
+    let c = read_circuit("R1 out 0 3k\nR2 out 0 1k\nIin out 0 0")?
+    let result = budget_of(c, "noise 10 1010 3 --linear v(out) --input Iin")?
+    let expected = (KT4 * 750.0 * 1000.0).sqrt()
+    assert near(result.output_rms / expected, 1.0, 1e-13) && near((result.input_rms ?? 0.0) * 750.0 / expected, 1.0, 1e-13)
+    assert result.sources[0].name == "r2" && near(result.sources[0].variance_share, 0.75, 1e-14)
+    assert near(result.sources[1].variance_share, 0.25, 1e-14)
+    assert result.curves.channels[3].signal.unit is .AmperePerRootHertz
+    assert cell(result.curves, 0, 2) == 0.0 && cell(result.curves, 2, 2) == result.output_rms
+    assert (try budget_of(c, "noise 20 10 3 v(out)")) is .Err
+}
+
+test "an RC filter integrates to kT over C over a sufficiently wide band" {
+    let result = budget_of(read_circuit(LOWPASS)?, "noise 0.001 1e10 1001 v(out) --input Vsig")?
+    assert near(result.output_rms / (KT4 / 4.0 / 100e-9).sqrt(), 1.0, 0.00005)
+    let white = (KT4 * 1000.0 * (1e10 - 0.001)).sqrt()
+    assert near((result.input_rms ?? 0.0) / white, 1.0, 1e-10)
+}
+
+test "zero gain invalidates input referral while the output remains usable" {
+    let c = read_circuit("Vother b 0 1\nR1 out 0 1k")?
+    let result = budget_of(c, "noise 1 100 2 v(out) --input Vother")?
+    assert result.output_rms > 0.0 && result.input_rms is .None
+    assert result.curves.channels[3].values[1] is .None && result.curves.channels[4].values[0] is .None
+    let quiet = budget_of(c, "noise 1 100 2 v(b)")?
+    assert quiet.output_rms == 0.0 && quiet.sources[0].variance_share == 0.0
+}
+
+test "a current receiver refers voltage noise to the photo-current input" {
+    let c = read_circuit(RECEIVER)?
+    let result = budget_of(c, "noise 10 20k 81 v(out) --input Isense")?
+    assert result.sources.len() == 3 && result.sources[0].name == "rf" && result.sources[0].variance_share > 0.99
+    assert (result.input_rms ?? 0.0) > 50e-12 && (result.input_rms ?? 0.0) < 70e-12
+    for text in [
+        "noise 20k 5 10 v(out)", "noise 10 20k 30 v(out) --inject v(tap)", "noise 10 20k 30 v(out) --input",
+        "noise 10 20k 30 v(out) --input Isense --input Isense", "noise 10 20k 30 i(isense)",
+        "impedance 10 20k 30 v(out) --input Isense",
+    ] { assert (try analyse(c, text)) is .Err }
+}

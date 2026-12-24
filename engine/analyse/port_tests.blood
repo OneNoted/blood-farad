@@ -1,0 +1,85 @@
+namespace farad
+
+test "a divider reports the unloaded source resistance and a finite load droop" {
+    let open = Divider.new(6.0, 1000.0, 1000.0, .None)?
+    assert open.output_volts == 3.0 && open.source_ohms == 500.0 && open.load_amps == 0.0 && open.load_watts == 0.0
+    let result = Divider.new(6.0, 1000.0, 1000.0, .Some(1000.0))?
+    assert result.output_volts == 2.0 && result.open_volts == 3.0 && near(result.input_amps, 0.004, 1e-12)
+    assert near(result.input_amps, result.lower_amps + result.load_amps, 1e-12)
+    assert near(result.upper_watts + result.lower_watts + result.load_watts, result.input_amps * 6.0, 1e-12)
+}
+
+test "reversing the supply reverses current but leaves dissipation positive" {
+    let result = Divider.new(-5.0, 300.0, 200.0, .None)?
+    assert near(result.output_volts, -2.0, 1e-8) && near(result.input_amps, -0.01, 1e-8) && near(result.lower_watts, 0.02, 1e-8)
+    assert (try Divider.new(1e-200, 1.0, 1.0, .None)) is .Err && (try Divider.new(1e200, 1.0, 1.0, .None)) is .Err
+}
+
+test "a test current between two floating taps recovers the loaded bridge" {
+    let deck = "V1 rail 0 3.3\nR1 rail a 10k\nR2 a 0 12k\nR3 rail b 10k\nR4 b 0 10k"
+    let c = read_circuit(deck)?
+    let result = c.equivalent(c.find_port("A", "B")?, .Some(100000.0))?
+    assert near(result.open_volts, 0.15, 1e-14) && near(result.source_ohms, 5000.0 + parallel(10000.0, 12000.0), 1e-9)
+    let load = result.load ?? fail refused("no load")
+    let actual = operate("$deck\nR5 a b 100k")?.parts[5]
+    assert near(load.volts, actual.volts, 1e-14) && near(load.watts, actual.watts, 1e-14)
+    let reverse = c.equivalent(c.find_port("b", "a")?, .None)?
+    assert near(reverse.open_volts, -0.15, 1e-14) && near(reverse.source_ohms, result.source_ohms, 1e-10)
+}
+
+test "an ideal voltage clamp presents zero source resistance" {
+    let c = read_circuit("Vdc rail 0 5\nI1 0 rail 1m")?
+    let result = c.equivalent(c.find_port("rail", "Gnd")?, .Some(50.0))?
+    assert result.source_ohms == 0.0 && result.open_volts == 5.0
+    assert (try c.find_port("x", "0")) is .Err && (try c.find_port("0", "GND")) is .Err
+}
+
+test "incremental junction resistance comes from the actual bias current" {
+    let c = read_circuit("Ib 0 out DC 1m AC 1u\nD1 out 0 m\n.model m D(IS=2p N=1.5)")?
+    let port = c.equivalent(c.find_port("out", "0")?, .None)?
+    let slope = (0.001 + 2e-12) / (1.5 * THERMAL_VOLTAGE)
+    assert port.incremental && near(port.source_ohms, 1.0 / slope, 1e-10)
+    let row = c.phasors(1000.0, c.probes(["v(out)", "i(d1)"])?)?
+    assert near(cell(row, 0, 1), 1e-6 / slope, 1e-14) && near(cell(row, 0, 3), 1e-6, 1e-15)
+}
+
+test "a heavy added load requires a fresh nonlinear operating point" {
+    let c = read_circuit(INDICATOR)?
+    let port = c.equivalent(c.find_port("led", "0")?, .Some(100.0))?
+    let load = port.load ?? fail refused("no load")
+    let measured = operate("$INDICATOR\nRload led 0 100")?.parts[3]
+    assert near(load.volts, measured.volts, 1e-12) && near(load.amps, measured.amps, 1e-12)
+    assert (load.volts - tap(port.open_volts, port.source_ohms, 100.0)).abs() > 0.5
+}
+
+test "a divider has a signed gain and two different terminal resistances" {
+    let c = read_circuit("Vin in 0 3\nR1 in x 1k\nR2 x 0 2k")?
+    let result = c.transfer(0, c.probe("v(0,x)")?)?
+    assert near(result.gain, -2.0 / 3.0, 1e-14) && near(result.bias, -2.0, 1e-14)
+    assert near(result.input_ohms ?? 0.0, 3000.0, 1e-10) && near(result.output_ohms ?? 0.0, 2000.0 / 3.0, 1e-10)
+}
+
+test "current gain includes direct feedthrough with other independent sources held fixed" {
+    let c = read_circuit("I1 0 x 3m\nI2 0 x 2m\nR1 x 0 1k")?
+    let voltage = c.transfer(0, c.probe("v(x)")?)?
+    assert voltage.unit == "V/A" && voltage.input_ohms == .Some(1000.0) && voltage.gain == 1000.0
+    assert c.transfer(0, c.probe("i(i1)")?)?.gain == 1.0 && c.transfer(0, c.probe("i(i2)")?)?.gain == 0.0
+    assert c.transfer(0, c.probe("i(r1)")?)?.output_ohms is .None
+    assert (try c.transfer(2, c.probe("v(x)")?)) is .Err && (try c.transfer(0, c.probe("p(r1)")?)) is .Err
+}
+
+test "the emitter follower transfer equals the local slope of its nonlinear bias curve" {
+    let c = read_circuit(FOLLOWER)?
+    let points = c.sweep(c.find_parameter("vsense")?, [1.649999, 1.650001], false, c.probes(["v(out)", "ib(qbuffer)"])?)?
+    let result = c.transfer(1, c.probe("v(out)")?)?
+    let gain = (cell(points, 1, 1) - cell(points, 0, 1)) / 2e-6
+    let resistance = 2e-6 / (cell(points, 1, 2) - cell(points, 0, 2))
+    assert near(result.gain, gain, 1e-8) && near(result.input_ohms ?? 0.0, resistance, 0.01)
+    assert near(result.output_ohms ?? 0.0, (1.0 - gain) * 1000.0, 1e-5)
+}
+
+test "an unloaded voltage source has an open input and clamped output" {
+    let c = read_circuit("Vx x 0 3")?
+    let result = c.transfer(0, c.probe("v(x)")?)?
+    assert result.input_ohms is .None && result.output_ohms == .Some(0.0)
+}

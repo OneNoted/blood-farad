@@ -1,0 +1,76 @@
+namespace farad
+
+test "inclusive grids support either direction and exact endpoints" {
+    assert spread(2.0, -2.0, 5, false)? == [2.0, 1.0, 0.0, -1.0, -2.0]
+    let log = spread(1.0, 1000.0, 4, true)?
+    assert log[0] == 1.0 && near(log[1], 10.0, 1e-12) && near(log[2], 100.0, 1e-12) && log[3] == 1000.0
+    assert (try spread(-1.0, 1.0, 2, true)) is .Err && (try spread(1.0, 1.0, 5, false)) is .Err
+    assert (try spread(1.0, 1.0000000000000002, 4, false)) is .Err && (try spread(1.0, 2.0, 1, false)) is .Err
+}
+
+test "sweeping an independent source updates the selected branch without changing the deck" {
+    let c = read_circuit("Vdc rail 0 2\nI1 0 tap 1m\nR1 rail tap 1k\nR2 tap 0 1k")?
+    let probes = c.probes(["v(tap)", "i(I1)", "p(I1)", "p(Vdc)"])?
+    for (name, scale) in [("vdc", 3.0f64), ("i1", 0.002)] {
+        let target = c.find_parameter(name)?
+        let curves = c.sweep(target, spread(-scale, scale, 9, false)?, false, probes)?
+        for k in 0..9 {
+            let direct = c.clone()
+            direct.set(target, curves.x[k])?
+            let point = direct.operate()?
+            assert near(cell(curves, k, 1), point.nodes[2].volts, 1e-14) && near(cell(curves, k, 2), point.parts[1].amps, 1e-14)
+            assert near(cell(curves, k, 3), point.parts[1].watts, 1e-14) && near(cell(curves, k, 4), point.parts[0].watts, 1e-14)
+        }
+    }
+    assert c.find_parameter("vdc")?.nominal == 2.0 && c.find_parameter("i1")?.nominal == 0.001
+}
+
+test "rebuilding the matrix tracks sensor resistance and signed gain" {
+    let c = read_circuit("Vdc rail 0 2\nR1 rail tap 1k\nR2 tap 0 1k\nE1 out 0 tap 0 2")?
+    let sensor = analyse(c, "dc R2 10k 100 3 --log v(out) i(r2)")?
+    for k in 0..3 {
+        let ohms = sensor.x[k]
+        assert near(cell(sensor, k, 1), 4.0 * ohms / (ohms + 1000.0), 1e-13)
+        assert near(cell(sensor, k, 2), 2.0 / (ohms + 1000.0), 1e-14)
+    }
+    let gain = analyse(c, "dc E1 -1 1 3 v(out)")?
+    for k in 0..3 { assert near(cell(gain, k, 1), gain.x[k], 1e-14) }
+    assert (try analyse(c, "dc R2 -1 1 3 v(out)")) is .Err && (try analyse(c, "dc Vdc 1A 2A 3 v(out)")) is .Err
+}
+
+test "a singular intermediate point names the swept setting" {
+    let c = read_circuit("Eloop x 0 x 0 0\nR1 x 0 1k")?
+    assert message(try analyse(c, "dc Eloop 0 2 3 v(x)")).contains("eloop=1")
+}
+
+test "storage has no effect on a DC sweep" {
+    assert message(try analyse(read_circuit(RESONATOR)?, "dc c1 1n 1u 3 v(out)")).contains("no effect")
+}
+
+test "capacitor variation at fixed frequency follows a complex RC divider" {
+    let c = read_circuit("Vin in 0 AC 2 126\nR1 in out 1k\nC1 out 0 100n")?
+    let curves = analyse(c, "vary c1 1u 1n 21 --log --at 1k --ref v(in) v(out) i(c1)")?
+    assert curves.axis.unit is .Farad && curves.channels[0].signal.unit is .One && curves.channels[1].signal.unit is .Siemens
+    for k in 0..21 {
+        let susceptance = std.f64.TAU * 1000.0 * curves.x[k]
+        let gain = 1.0 / (1.0 + 1e6 * susceptance * susceptance).sqrt()
+        assert near(cell(curves, k, 1), gain, 1e-12) && near(cell(curves, k, 2), gain * susceptance, 1e-15)
+    }
+}
+
+test "a bias sweep recomputes the incremental response of a nonlinear clamp" {
+    let c = read_circuit(CLAMP)?
+    let curves = analyse(c, "vary vdrive -1.2 1.2 3 --at 1k v(out)")?
+    assert near(cell(curves, 0, 1), cell(curves, 2, 1), 1e-12)
+    assert near(cell(curves, 2, 1), c.transfer(0, c.probe("v(out)")?)?.gain, 1e-12)
+    assert cell(curves, 1, 1) > 20.0 * cell(curves, 0, 1)
+}
+
+test "diagnostics identify unmeasurable magnitudes and the setting at a singular ratio" {
+    let c = read_circuit("Vin in 0 AC 1\nE1 out 0 in 0 2")?
+    let why = message(try analyse(c, "vary e1 -1 1 3 --at 1 --ref v(out) v(in)"))
+    assert why.contains("e1=0") && why.contains("reference v(out) is zero")
+    assert (try analyse(c, "vary e1 -1 1 3 --at 1 p(e1)")) is .Err
+    assert (try analyse(c, "vary e1 -1 1 3 v(in)")) is .Err
+    assert (try analyse(c, "vary e1 -1 1 3 --at 1k --at 100 v(in)")) is .Err
+}

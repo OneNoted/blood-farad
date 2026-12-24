@@ -1,0 +1,209 @@
+namespace farad
+
+@derive(Copy, Eq)
+pub enum Field {
+    Resistance
+    Capacitance
+    Inductance
+    SourceVoltage
+    SourceCurrent
+    Gain
+    Transconductance
+    Transresistance
+    Saturation
+    ForwardGain
+    ReverseGain
+    ForwardIdeality
+    ReverseIdeality
+}
+
+pub struct Parameter {
+    pub part: u64
+    pub field: Field
+    pub signal: Signal
+    pub nominal: f64
+}
+
+pub fn Field.unit(field: Field) -> Unit {
+    match field {
+        .Resistance | .Transresistance => .Ohm,
+        .Capacitance => .Farad,
+        .Inductance => .Henry,
+        .SourceVoltage => .Volt,
+        .SourceCurrent | .Saturation => .Ampere,
+        .Transconductance => .Siemens,
+        .Gain | .ForwardGain | .ReverseGain | .ForwardIdeality | .ReverseIdeality => .One,
+    }
+}
+
+pub fn Field.is_bias(field: Field) -> bool { field is .SourceVoltage | .SourceCurrent }
+
+pub fn Field.is_storage(field: Field) -> bool { field is .Capacitance | .Inductance }
+
+pub fn Field.is_passive(field: Field) -> bool { field is .Resistance || field.is_storage() }
+
+pub fn Field.check(field: Field, value: f64) fails { Fault } {
+    let (low, high): (f64, f64) = match field {
+        .Saturation => (1e-30, 1.0),
+        .ForwardGain | .ReverseGain => (0.001, 1e6),
+        .ForwardIdeality | .ReverseIdeality => (0.1, 20.0),
+        .Resistance | .Capacitance | .Inductance => (std.f64.MIN_POSITIVE, std.f64.MAX),
+        _ => (-std.f64.MAX, std.f64.MAX),
+    }
+    if value >= low && value <= high { return }
+    if field.is_passive() { fail Problem.NotPositive { text: plain(value), unit: field.unit() }.fault() }
+    fail Problem.Outside { value, low, high, unit: field.unit() }.fault()
+}
+
+pub fn Field.read(field: Field, text: str) -> f64 fails { Fault } {
+    let value = read_quantity(text, field.unit())?
+    field.check(value)?
+    value
+}
+
+pub fn Circuit.find_parameter(circuit: Circuit, raw: str) -> Parameter fails { Fault } {
+    let name = std.text.lower(raw)
+    let open = name.find("[") ?? name.len()
+    let part = circuit.find_part(name[..open])?
+    let element = circuit.parts[part].element
+    for (field, suffix) in element.fields() {
+        if name[open..] == suffix {
+            return Parameter { part, field, nominal: element.value(field), signal: Signal { name, unit: field.unit() } }
+        }
+    }
+    let choices = ["${name[..open]}$suffix" for (_, suffix) in element.fields()]
+    fail expected("one of ${std.text.join(choices, ", ")}, got '$raw'")
+}
+
+pub fn Circuit.parameters(circuit: Circuit) -> Vec<Parameter> {
+    let parameters: Vec<Parameter> = []
+    for k in 0..circuit.parts.len() {
+        let part = circuit.parts[k]
+        for (field, suffix) in part.element.fields() {
+            let signal = Signal { name: "${part.name}$suffix", unit: field.unit() }
+            parameters.push(Parameter { part: k, field, signal, nominal: part.element.value(field) })
+        }
+    }
+    parameters
+}
+
+pub fn Element.fields(element: Element) -> Vec<(Field, str)> {
+    if element.main_field() is .Some(field) { return [(field, "")] }
+    if element is .Diode { .. } { return [(.Saturation, "[is]"), (.ForwardIdeality, "[n]")] }
+    [
+        (.Saturation, "[is]"), (.ForwardGain, "[bf]"), (.ReverseGain, "[br]"), (.ForwardIdeality, "[nf]"),
+        (.ReverseIdeality, "[nr]"),
+    ]
+}
+
+pub fn Parameter.read(parameter: Parameter, text: str) -> f64 fails { Fault } { parameter.field.read(text)? }
+
+pub fn Parameter.needs_dc_effect(parameter: Parameter) fails { Fault } {
+    if parameter.field.is_storage() {
+        fail refused("${parameter.signal.name} has no effect on a DC operating point")
+    }
+}
+
+pub fn Circuit.set(mut circuit: Circuit, parameter: Parameter, value: f64) fails { Fault } {
+    parameter.field.check(value) catch {
+        fault => fail fault.at(.Setting { name: parameter.signal.name.clone(), value }),
+    }
+    circuit.parts[parameter.part].element = circuit.parts[parameter.part].element.with(parameter.field, value)
+}
+
+pub fn Element.main_field(element: Element) -> Option<Field> {
+    match element {
+        .Resistor { .. } => .Some(.Resistance),
+        .Capacitor { .. } => .Some(.Capacitance),
+        .Inductor { .. } => .Some(.Inductance),
+        .VoltageSource { .. } => .Some(.SourceVoltage),
+        .CurrentSource { .. } => .Some(.SourceCurrent),
+        .VoltageAmplifier { .. } | .CurrentAmplifier { .. } => .Some(.Gain),
+        .Transconductor { .. } => .Some(.Transconductance),
+        .Transresistor { .. } => .Some(.Transresistance),
+        .Diode { .. } | .Bipolar { .. } => .None,
+    }
+}
+
+pub fn Element.value(element: Element, field: Field) -> f64 {
+    match element {
+        .Resistor { ohms } => ohms,
+        .Capacitor { farads } => farads,
+        .Inductor { henries, .. } => henries,
+        .VoltageSource { source, .. } => source.dc,
+        .CurrentSource { source } => source.dc,
+        .VoltageAmplifier { gain, .. } => gain,
+        .CurrentAmplifier { gain, .. } => gain,
+        .Transconductor { siemens, .. } => siemens,
+        .Transresistor { ohms, .. } => ohms,
+        .Diode { junction } => junction.value(field),
+        .Bipolar { transistor } => match field {
+            .ForwardGain => transistor.forward_gain,
+            .ReverseGain => transistor.reverse_gain,
+            .ReverseIdeality => transistor.reverse.value(field),
+            _ => transistor.forward.value(field),
+        },
+    }
+}
+
+priv fn Junction.value(junction: Junction, field: Field) -> f64 {
+    match junction {
+        .Exponential { saturation, ideality } => if field is .Saturation { saturation } else { ideality },
+        .Linear { siemens } => siemens,
+    }
+}
+
+priv fn Junction.with(junction: Junction, field: Field, x: f64) -> Junction {
+    match junction {
+        .Exponential { ideality, .. } if field is .Saturation => .Exponential { saturation: x, ideality },
+        .Exponential { saturation, .. } => .Exponential { saturation, ideality: x },
+        .Linear { .. } => junction,
+    }
+}
+
+pub fn Element.with(element: Element, field: Field, x: f64) -> Element {
+    match element {
+        .Resistor { .. } => .Resistor { ohms: x },
+        .Capacitor { .. } => .Capacitor { farads: x },
+        .Inductor { branch, .. } => .Inductor { henries: x, branch },
+        .VoltageSource { source, branch } => .VoltageSource { source: source.with_dc(x), branch },
+        .CurrentSource { source } => .CurrentSource { source: source.with_dc(x) },
+        .VoltageAmplifier { input, branch, .. } => .VoltageAmplifier { gain: x, input, branch },
+        .CurrentAmplifier { sensor, .. } => .CurrentAmplifier { gain: x, sensor },
+        .Transconductor { input, .. } => .Transconductor { siemens: x, input },
+        .Transresistor { sensor, branch, .. } => .Transresistor { ohms: x, sensor, branch },
+        .Diode { junction } => .Diode { junction: junction.with(field, x) },
+        .Bipolar { transistor } => .Bipolar { transistor: transistor.with(field, x) },
+    }
+}
+
+priv fn Transistor.with(q: Transistor, field: Field, x: f64) -> Transistor {
+    match field {
+        .Saturation => Transistor { forward: q.forward.with(field, x), reverse: q.reverse.with(field, x), ..q },
+        .ForwardGain => Transistor { forward_gain: x, ..q },
+        .ReverseGain => Transistor { reverse_gain: x, ..q },
+        .ForwardIdeality => Transistor { forward: q.forward.with(field, x), ..q },
+        .ReverseIdeality => Transistor { reverse: q.reverse.with(field, x), ..q },
+        _ => q,
+    }
+}
+
+priv fn Source.with_dc(source: Source, dc: f64) -> Source { Source { dc, ac: source.ac, wave: source.wave.clone() } }
+
+pub fn Circuit.set_amplitude(mut circuit: Circuit, name: str, text: str) fails { Fault } {
+    let k = circuit.find_part(name)?
+    let changed = match circuit.parts[k].element {
+        .VoltageSource { source, branch } => Element.VoltageSource { source: source.with_amplitude(text, .Volt)?, branch },
+        .CurrentSource { source } => Element.CurrentSource { source: source.with_amplitude(text, .Ampere)? },
+        _ => fail refused("'$name' is not a source with a SIN waveform"),
+    }
+    circuit.parts[k].element = move changed
+}
+
+priv fn Source.with_amplitude(source: Source, text: str, unit: Unit) -> Source fails { Fault } {
+    let .Some(.Sine { offset, hz, delay, damping, radians, .. }) = source.wave else {
+        fail refused("only a SIN waveform has a peak to change")
+    }
+    let wave = Wave.Sine { offset, amplitude: read_positive(text, unit)?, hz, delay, damping, radians }
+    Source { dc: source.dc, ac: source.ac, wave: .Some(move wave) }
+}

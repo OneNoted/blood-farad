@@ -1,0 +1,193 @@
+namespace farad
+
+priv const MOST_READINGS: u64 = 4096
+priv const LONGEST_READINGS: u64 = 524_288
+
+pub struct Readings {
+    pub axis: Signal
+    pub swept: Option<Parameter>
+    pub probe: Probe
+    pub reference: Option<Probe> = .None
+    pub signal: Signal
+    pub weighted: bool
+    pub x: Vec<f64> = []
+    pub y: Vec<f64> = []
+    pub sigma: Vec<f64> = []
+}
+
+@derive(Copy, std.Json)
+pub struct Errors {
+    pub samples: u64
+    pub bias: f64
+    pub rms: f64
+    pub max_abs: f64
+    pub worst_at: f64
+    pub standardized_rms: Option<f64> = .None
+}
+
+pub struct Comparison {
+    pub signal: Signal
+    pub stats: Errors
+    pub curves: Curves
+}
+
+priv struct Fields {
+    line: u64
+    words: Vec<str>
+}
+
+pub fn Circuit.read_readings(circuit: Circuit, text: str) -> Readings fails { Fault } {
+    if text.len() > LONGEST_READINGS { fail refused("the readings are longer than 512 KiB") }
+    let data = text.replace(", \"", ",\"")
+    let cursor = csv.Cursor.new(csv.bom_len(data), 1)
+    let header = next_fields(mut cursor, data)? ?? fail expected("a CSV header followed by readings")
+    let readings = circuit.read_header(header.words) catch { fault => fail fault.at(.Line(header.line)) }
+    while next_fields(mut cursor, data)? is .Some(fields) {
+        readings.push(fields.words) catch { fault => fail fault.at(.Line(fields.line)) }
+    }
+    if readings.x.is_empty() { fail refused("the file has no readings below its header") }
+    readings
+}
+
+priv fn next_fields(mut cursor: csv.Cursor, data: str) -> Option<Fields> fails { Fault } {
+    let record = csv.OwnedRecord.new()
+    loop {
+        let line = cursor.line
+        let row = cursor.next_record(data, csv.Options { strict_quotes: true }, mut record) catch { why => fail damaged(why) }
+        if row is .None { return .None }
+        let words = [std.text.from_utf8_lossy(record.field(k)).trim() for k in 0..record.len()]
+        if words.len() > 1 || (words.any { word => word != "" }) { return .Some(Fields { line, words }) }
+    }
+}
+
+priv fn damaged(why: csv.Error) -> Fault {
+    match why {
+        .UnclosedQuote { line, .. } => refused("a quoted field is not closed").at(.Line(line)),
+        .BareQuote { line, .. } | .TrailingAfterQuote { line, .. } =>
+            refused("quotes must surround a whole field").at(.Line(line)),
+        .FieldTooLarge { line, .. } | .TooManyFields { line, .. } => refused("the row is too long").at(.Line(line)),
+    }
+}
+
+priv fn Circuit.read_header(circuit: Circuit, words: [str]) -> Readings fails { Fault } {
+    if words.len() < 2 || words.len() > 3 { fail expected("two or three columns: axis, signal and an optional sigma") }
+    let first = heading(words[0])
+    let swept: Option<Parameter> = .None
+    let axis = frequency_axis()
+    if first != "frequency" {
+        let parameter = circuit.find_parameter(first)?
+        parameter.needs_dc_effect()?
+        axis = parameter.signal.clone()
+        swept = .Some(move parameter)
+    }
+    expect_label(words[0], axis)?
+    let item = circuit.read_signal(heading(words[1]), swept is .None)?
+    let signal = item.signal()
+    expect_label(words[1], signal)?
+    if words.len() == 3 { expect_label(words[2], Signal { name: "sigma", unit: signal.unit })? }
+    let reference: Option<Probe> = if item.spot is .Some(spot) { spot.reference.clone() } else { .None }
+    Readings { axis, swept, probe: item.probe.clone(), reference, signal, weighted: words.len() == 3 }
+}
+
+priv fn heading(text: str) -> str { std.text.lower(text.split("[")[0].trim()) }
+
+priv fn expect_label(text: str, signal: Signal) fails { Fault } {
+    if std.text.lower(text) != std.text.lower(signal.label()) { fail expected("the column '${signal.label()}', got '$text'") }
+}
+
+priv fn Circuit.read_signal(circuit: Circuit, name: str, swinging: bool) -> Measurement fails { Fault } {
+    if !swinging { return Measurement { probe: circuit.probe(name)? } }
+    if !name.starts_with("mag(") || !name.ends_with(")") { fail expected("a magnitude such as mag(v(out)/v(in)), got '$name'") }
+    let terms = name[4..name.len() - 1].clone().split("/")
+    if terms.len() > 2 { fail refused("choose one reference signal") }
+    let reference: Option<str> = if terms.len() == 2 { .Some(terms[1].clone()) } else { .None }
+    Measurement.magnitude(circuit.probe(terms[0])?, circuit.spot(1.0, reference)?)?
+}
+
+priv fn Readings.push(mut readings: Readings, words: [str]) fails { Fault } {
+    let columns: u64 = if readings.weighted { 3 } else { 2 }
+    if words.len() != columns { fail expected("$columns columns as in the header") }
+    let n = readings.x.len()
+    if n == MOST_READINGS { fail too_many("readings", MOST_READINGS) }
+    let x = read_quantity(words[0], readings.axis.unit)?
+    if readings.swept is .Some(parameter) { parameter.field.check(x)? }
+    else if x <= 0.0 { fail refused("a frequency must be positive") }
+    let rises = n > 0 && x > readings.x[n - 1]
+    if n > 0 && (x == readings.x[n - 1] || (n > 1 && rises != (readings.x[n - 1] > readings.x[n - 2]))) {
+        fail refused("the first column must keep rising or keep falling")
+    }
+    let y = read_quantity(words[1], readings.signal.unit)?
+    if readings.swept is .None && y < 0.0 { fail refused("an AC magnitude is never negative") }
+    if readings.weighted { readings.sigma.push(read_positive(words[2], readings.signal.unit)?) }
+    readings.x.push(x)
+    readings.y.push(y)
+}
+
+pub fn Circuit.predict(circuit: Circuit, readings: Readings) -> Vec<f64> fails { Fault } {
+    if readings.swept is .Some(parameter) {
+        let curves = circuit.sweep(parameter, readings.x, false, [readings.probe.clone()])?
+        return [value ?? 0.0 for value in curves.channels[0].values]
+    }
+    let network = circuit.network()?
+    let drive = network.drive()?
+    let values: Vec<f64> = []
+    for hz in readings.x {
+        let state = network.respond(drive, hz)?
+        let ratio = state.ratio(network.circuit, readings.probe, readings.reference) catch { fault => fail fault.at(.Frequency(hz)) }
+        values.push(finite(ratio.magnitude(), readings.signal.name)?)
+    }
+    values
+}
+
+pub fn Readings.residuals(readings: Readings, predictions: [f64]) -> Vec<f64> fails { Fault } {
+    [finite(predictions[k] - readings.y[k], "a residual")? for k in 0..readings.x.len()]
+}
+
+pub fn Readings.standardized(readings: Readings, predictions: [f64]) -> Vec<f64> fails { Fault } {
+    let residuals = readings.residuals(predictions)?
+    if !readings.weighted { return residuals }
+    [finite(residuals[k] / readings.sigma[k], "a residual")? for k in 0..residuals.len()]
+}
+
+pub fn Errors.of(readings: Readings, predictions: [f64]) -> Errors fails { Fault } {
+    let residuals = readings.residuals(predictions)?
+    let worst: u64 = 0
+    for k in 1..residuals.len() { if residuals[k].abs() > residuals[worst].abs() { worst = k } }
+    let (scale, n) = (residuals[worst].abs(), residuals.len().to_f64())
+    let (sum, squares) = (0.0f64, 0.0f64)
+    for residual in residuals {
+        let part = if scale == 0.0 { 0.0 } else { residual / scale }
+        sum += part
+        squares += part * part
+    }
+    let errors = Errors {
+        samples: residuals.len(), bias: scale * (sum / n), rms: scale * (squares / n).sqrt(), max_abs: scale,
+        worst_at: readings.x[worst],
+    }
+    if readings.weighted {
+        let norm: f64 = 0.0
+        for z in readings.standardized(predictions)? { norm = norm.hypot(z / n.sqrt()) }
+        errors.standardized_rms = .Some(finite(norm, "the standardized error")?)
+    }
+    errors
+}
+
+pub fn Readings.compare(readings: Readings, title: str, predictions: [f64]) -> Comparison fails { Fault } {
+    let unit = readings.signal.unit
+    let residuals = readings.residuals(predictions)?
+    let curves = Curves { title: title.clone(), axis: readings.axis.clone(), x: readings.x.clone() }
+    curves.push_column("measured", unit, readings.y)
+    curves.push_column("model", unit, predictions)
+    curves.push_column("residual", unit, residuals)
+    if readings.weighted {
+        curves.push_column("sigma", unit, readings.sigma)
+        curves.push_column("standardized", .One, readings.standardized(predictions)?)
+    }
+    Comparison { signal: readings.signal.clone(), stats: Errors.of(readings, predictions)?, curves }
+}
+
+priv fn Curves.push_column(mut curves: Curves, name: str, unit: Unit, values: [f64]) {
+    let channel = Channel.new(Signal { name: name.clone(), unit }, .Value, unit)
+    channel.values = [.Some(value) for value in values]
+    curves.channels.push(move channel)
+}

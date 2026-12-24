@@ -1,0 +1,145 @@
+namespace farad
+
+priv const CUTOFF: f64 = 10000.0 / std.f64.TAU
+
+priv fn phasor_at(circuit: Circuit, hz: f64, signals: Vec<str>) -> Vec<f64> fails { Fault } {
+    let curves = circuit.phasors(hz, circuit.probes(signals)?)?
+    [channel.values[0] ?? std.f64.NAN for channel in curves.channels]
+}
+
+priv fn response(circuit: Circuit, hz: Vec<f64>, signal: str, reference: Option<str>) -> Vec<Phasor> fails { Fault } {
+    let network = circuit.network()?
+    let (probe, base) = (circuit.probe(signal)?, circuit.reference(reference)?)
+    [network.respond(network.drive()?, f)?.ratio(network.circuit, probe, base)? for f in hz]
+}
+
+test "capacitor current leads voltage by 90 degrees at the RC half-power frequency" {
+    let c = read_circuit(LOWPASS)?
+    let row = phasor_at(c, CUTOFF, ["v(out)", "i(c1)", "i(vsig)"])?
+    assert near(row[0], 0.5, 1e-14) && near(row[1], -0.5, 1e-14)
+    assert near(row[2], 0.0005, 1e-14) && near(row[3], 0.0005, 1e-14)
+    assert near(row[2] + row[4], 0.0, 1e-14) && near(row[3] + row[5], 0.0, 1e-14)
+    assert near(c.operate()?.nodes[2].volts, 1.65, 1e-14)
+}
+
+test "complex source phases superpose and remain distinct from DC" {
+    let c = read_circuit("V1 a 0 AC 2 90\nR1 a b 1k\nI2 0 b DC 1m ac 1mA 180deg\nE1 out 0 b 0 2")?
+    let row = phasor_at(c, 500.0, ["v(out)", "i(i2)", "v(a,b)"])?
+    assert near(row[0], -2.0, 1e-14) && near(row[1], 4.0, 1e-14)
+    assert row[2] == -0.001 && row[3] == 0.0 && near(row[4], 1.0, 1e-14) && near(row[5], 0.0, 1e-14)
+    assert c.operate()?.parts[3].volts == 2.0
+}
+
+test "loaded LC response agrees with the series branch impedance at resonance" {
+    let row = phasor_at(read_circuit(RESONATOR)?, CUTOFF, ["v(out)", "i(l1)"])?
+    let square: f64 = 0.0012 * 0.0012 + 0.13 * 0.13
+    assert near(row[0], 0.0012 / square, 1e-11) && near(row[1], -0.13 / square, 1e-11)
+    assert near(row[2], row[0] / 10000.0 - 0.01 * row[1], 1e-12) && near(row[3], row[1] / 10000.0 + 0.01 * row[0], 1e-12)
+}
+
+test "AC can solve a capacitive return without a DC ground path" {
+    let c = read_circuit("I1 0 out AC 1m\nC1 out 0 1u")?
+    let row = phasor_at(c, 1000.0 / std.f64.TAU, ["v(out)"])?
+    assert row[0] == 0.0 && near(row[1], -1.0, 1e-14) && (try c.operate()) is .Err
+}
+
+test "AC diagnostics reject unsupported power probes, silence and exact lossless resonance" {
+    assert (try read_circuit("V1 in 0 1")?.network()?.drive()) is .Err
+    let c = read_circuit("I1 0 out AC 1\nC1 out 0 1\nL1 out 0 1")?
+    assert (try phasor_at(c, 1.0 / std.f64.TAU, ["v(out)"])) is .Err
+    assert (try phasor_at(c, 1.0, ["p(l1)"])) is .Err && (try phasor_at(c, 0.0, ["i(l1)"])) is .Err
+}
+
+test "all three AC terminals conserve complex current and collector gain tracks beta" {
+    let c = read_circuit(PREAMP)?
+    let row = phasor_at(c, 500.0, ["ic(qgain)", "ib(qgain)", "ie(qgain)"])?
+    assert near(row[0] + row[2] + row[4], 0.0, 1e-14) && near(row[1] + row[3] + row[5], 0.0, 1e-14)
+    let gain = analyse(c, "ac 100 1k 2 --delay --ref ib(qgain) ic(qgain)")?
+    assert near(cell(gain, 0, 1), 150.0, 1e-8) && near(cell(gain, 1, 4), 0.0, 1e-11)
+}
+
+test "relative gain cancels excitation amplitude and phase" {
+    let c = read_circuit("Vin in 0 AC 0.02 -77\nR1 in out 1k\nC1 out 0 100n")?
+    let value = response(c, [CUTOFF], "v(out)", .Some("v(in)"))?[0]
+    assert near(value.magnitude(), 0.5f64.sqrt(), 1e-14) && near(value.degrees(), -45.0, 1e-11)
+    assert near(decibels(value.magnitude()) ?? 0.0, -3.01029995664, 1e-10)
+    let curves = analyse(c, "ac 1k 2k 2 v(out) --ref v(in)")?
+    assert curves.channels[0].signal.unit is .One && curves.channels[1].signal.unit is .Decibel
+}
+
+test "voltage divided by through current yields complex series impedance" {
+    let c = read_circuit(LOWPASS)?
+    let z = response(c, [CUTOFF], "v(in)", .Some("i(r1)"))?[0]
+    assert near(z.magnitude(), 1000.0 * 2.0f64.sqrt(), 1e-10) && near(z.degrees(), -45.0, 1e-11)
+    assert near(response(c, [CUTOFF], "i(r1)", .Some("v(in)"))?[0].degrees(), 45.0, 1e-11)
+    assert analyse(c, "ac 1k 2k 2 v(in) --ref i(r1)")?.channels[0].signal.unit is .Ohm
+    assert analyse(c, "ac 1k 2k 2 i(r1) --ref v(in)")?.channels[0].signal.unit is .Siemens
+}
+
+test "exact nulls leave a gap in phase and level, and cannot be a reference" {
+    let c = read_circuit("Vin in 0 AC 1\nE1 out 0 in 0 0\nR1 out 0 1k")?
+    let curves = analyse(c, "ac 100 1k 3 --delay v(out)")?
+    for channel in curves.channels[1..] { assert channel.values == [.None, .None, .None] }
+    assert curves.channels[0].values == [.Some(0.0), .Some(0.0), .Some(0.0)]
+    assert (try analyse(c, "ac 100 1k 3 --ref v(out) v(in)")) is .Err
+    assert response(read_circuit(NOTCH)?, [CUTOFF], "v(out)", .None)?[0].magnitude() < 1e-12
+}
+
+test "unwrap follows the nearest cycle" {
+    assert nearest_turn(-179.0, .Some(179.0)) == 181.0 && nearest_turn(175.0, .Some(-540.0)) == -545.0
+    assert nearest_turn(170.0, .None) == 170.0 && nearest_turn(-90.0, .Some(280.0)) == 270.0
+}
+
+test "finite-gain active low-pass rolls off at forty decibels per decade" {
+    let c = read_circuit(ACTIVE_LOWPASS)?
+    let values = response(c, [1.0, 1e5, 1e6], "v(out)", .Some("v(input)"))?
+    assert near(values[0].magnitude(), 1.0 / 1.00001, 1e-6)
+    let fall = (decibels(values[2].magnitude()) ?? 0.0) - (decibels(values[1].magnitude()) ?? 0.0)
+    assert near(fall, -40.0, 0.01)
+}
+
+test "single-sample RC delay is independent of grid spacing" {
+    let c = read_circuit(LOWPASS)?
+    let curves = analyse(c, "ac 0.016 160k 8 --delay --ref v(in) v(out) i(c1) v(in)")?
+    for k in 0..8 {
+        let omega = std.f64.TAU * curves.x[k]
+        let expected = 1e-4 / (1.0 + omega * omega * 1e-8)
+        assert near(cell(curves, k, 4), expected, 1e-14) && near(cell(curves, k, 8), expected, 1e-14)
+        assert near(cell(curves, k, 12), 0.0, 1e-14)
+    }
+    let inverse = analyse(c, "ac 1591.5494309189535 1591.6 2 --delay --ref v(out) v(in)")?
+    assert near(cell(inverse, 0, 4), -5e-5, 1e-14)
+}
+
+test "active and resonant circuit delays track independent centered phase differences" {
+    for deck in [ACTIVE_LOWPASS, RESONATOR] {
+        let c = read_circuit(deck)?
+        for hz in [10.0f64, 1000.0, 1591.0, 100000.0] {
+            let delta = hz * 1e-5
+            let ends = response(c, [hz - delta, hz + delta], "v(out)", .None)?
+            let expected = (ends[0].degrees() - ends[1].degrees()) / (720.0 * delta)
+            let row = analyse(c, "ac $hz ${hz * 2.0} 2 --delay v(out)")?
+            assert near(cell(row, 0, 4), expected, expected.abs() * 1e-6 + 1e-13)
+        }
+    }
+}
+
+test "frequency response includes a biased junction shunting a capacitor" {
+    let c = read_circuit("Ib 0 x DC 0.1m AC 1\nD1 x 0 m\nC1 x 0 1u\n.model m D(IS=1p)")?
+    let r = THERMAL_VOLTAGE / (0.0001 + 1e-12)
+    let hz = 1.0 / (std.f64.TAU * r * 1e-6)
+    let row = analyse(c, "ac $hz ${hz * 2.0} 2 --delay --ref i(ib) v(x)")?
+    assert near(cell(row, 0, 1), r / 2.0f64.sqrt(), 1e-8) && near(cell(row, 0, 3), -45.0, 1e-9)
+    assert near(cell(row, 0, 4), 0.5 * r * 1e-6, 1e-12)
+}
+
+test "AC and DC finite differences agree on a bidirectional clamp" {
+    let c = read_circuit(CLAMP)?
+    let probes = c.probes(["v(out)", "i(dpos)", "i(dneg)"])?
+    let h: f64 = 1e-6
+    let dc = c.sweep(c.find_parameter("vdrive")?, [1.2 - h, 1.2 + h], false, probes)?
+    let ac = phasor_at(c, 600.0, ["v(out)", "i(dpos)", "i(dneg)"])?
+    for k in 0..3 {
+        assert near((cell(dc, 1, k + 1) - cell(dc, 0, k + 1)) / (2.0 * h), ac[2 * k], 1e-9) && ac[2 * k + 1] == 0.0
+    }
+}

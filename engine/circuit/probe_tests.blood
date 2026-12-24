@@ -1,0 +1,24 @@
+namespace farad
+
+test "canonical probe names distinguish opposite differential measurements" {
+    let c = read_circuit("Vdc rail 0 3\nR1 rail tap 2k\nR2 tap 0 1k")?
+    let probes = c.probes(["V(TAP,gnd)", "v(rail,tap)", "v(tap,rail)", "i(VDC)", "p(R1)"])?
+    assert probes[0].signal.name == "v(tap)" && probes[1].signal.label() == "v(rail,tap) [V]"
+    let x: Vec<f64> = [0.0, 3.0, 1.0, -0.001]
+    assert [c.read(probe, x)? for probe in probes] == [1.0, 2.0, -2.0, -0.001, 0.002]
+}
+
+test "bad measurements and ambiguous signals are rejected" {
+    let c = read_circuit("V1 x 0 3")?
+    for word in ["v(x", "v(x,y,z)", "v()", "v(absent)", "i(x)", "w(v1)", "p(v2)", "v(x,x)", "i(v1,0)", "--typo"] {
+        assert (try c.probe(word)) is .Err
+    }
+    assert (try c.probes(["v(x)", "v(X,0)"])) is .Err && (try c.probes([])) is .Err
+}
+
+test "collector aliases collapse and base terminals require transistors" {
+    let c = read_circuit(PREAMP)?
+    assert c.probe("i(Qgain)")?.signal.name == "ic(qgain)"
+    assert (try c.probes(["i(qgain)", "ic(qgain)"])) is .Err
+    for word in ["ie(rc)", "ib(vin)", "ic(cin)", "ig(qgain)", "i((qgain)"] { assert (try c.probe(word)) is .Err }
+}

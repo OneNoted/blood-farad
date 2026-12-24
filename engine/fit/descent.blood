@@ -1,0 +1,116 @@
+namespace farad
+
+struct Geometry {
+    norms: Vec<f64>
+    error: f64
+    first: f64 = 0.0
+    second: f64 = 0.0
+    cosine: f64 = 0.0
+    sine: f64 = 1.0
+}
+
+struct Proposal {
+    positions: Vec<f64>
+    predicted: f64
+}
+
+@derive(Copy)
+priv struct Axis {
+    position: f64
+    scale: f64
+    low: f64
+    high: f64
+}
+
+@derive(Copy)
+priv struct Trial {
+    x: f64 = 0.0
+    y: f64 = 0.0
+    score: f64 = 0.0
+    predicted: f64 = 0.0
+}
+
+pub fn norm(values: [f64]) -> f64 fails { Fault } {
+    let length: f64 = 0.0
+    for value in values { length = length.hypot(value) }
+    finite(length, "the fit error")?
+}
+
+priv fn dot(x: [f64], y: [f64]) -> f64 {
+    let sum: f64 = 0.0
+    for k in 0..x.len() { sum = std.f64.fma(x[k], y[k], sum) }
+    sum
+}
+
+priv fn unit_vector(values: [f64], length: f64) -> Vec<f64> { [value / length for value in values] }
+
+fn Geometry.of(columns: [Vec<f64>], errors: [f64], names: [str]) -> Geometry fails { Fault } {
+    let geometry = Geometry { norms: [norm(column)? for column in columns], error: norm(errors)? }
+    for k in 0..names.len() {
+        if geometry.norms[k] == 0.0 {
+            fail refused("'${names[k]}' has no effect on these readings, choose another reading or starting value")
+        }
+    }
+    let error = if geometry.error > 0.0 { unit_vector(errors, geometry.error) } else { errors.to_vec() }
+    let q = unit_vector(columns[0], geometry.norms[0])
+    geometry.first = dot(q, error)
+    if columns.len() == 1 { return geometry }
+    let rest = unit_vector(columns[1], geometry.norms[1])
+    for _ in 0..2 {
+        let along = dot(q, rest)
+        geometry.cosine += along
+        for k in 0..rest.len() { rest[k] = std.f64.fma(-along, q[k], rest[k]) }
+    }
+    geometry.sine = norm(rest)?
+    if geometry.sine < 1e-8 {
+        fail refused("these readings cannot tell '${names[0]}' from '${names[1]}', fix one of them or measure something else")
+    }
+    geometry.second = dot(unit_vector(rest, geometry.sine), error)
+    geometry
+}
+
+priv fn Axis.new(position: f64, scale: f64) -> Axis {
+    Axis { position, scale, low: -position / scale, high: (1.0 - position) / scale }
+}
+
+priv fn Axis.clamp(axis: Axis, step: f64) -> f64 { step.max(axis.low).min(axis.high) }
+
+priv fn Axis.after(axis: Axis, step: f64) -> f64 {
+    if step <= axis.low { return 0.0 }
+    if step >= axis.high { return 1.0 }
+    std.f64.fma(step, axis.scale, axis.position).max(0.0).min(1.0)
+}
+
+fn Geometry.propose(g: Geometry, positions: [f64], damping: f64) -> Proposal {
+    if g.error == 0.0 { return Proposal { positions: positions.to_vec(), predicted: 0.0 } }
+    let a = Axis.new(positions[0], g.error / g.norms[0])
+    if positions.len() == 1 {
+        let x = a.clamp(-g.first / (1.0 + damping))
+        return Proposal { positions: [a.after(x)], predicted: -x * (2.0 * g.first + x) }
+    }
+    let b = Axis.new(positions[1], g.error / g.norms[1])
+    let best = g.search(a, b, damping)
+    Proposal { positions: [a.after(best.x), b.after(best.y)], predicted: best.predicted }
+}
+
+fn Geometry.search(g: Geometry, a: Axis, b: Axis, damping: f64) -> Trial {
+    let (c, s, d) = (g.cosine, g.sine, 1.0 + damping)
+    let determinant = d * (s * s + damping) + damping * c * c
+    let y = -(d * s * g.second + damping * c * g.first) / determinant
+    let x = -(g.first + c * y) / d
+    let best = Trial {}
+    if x >= a.low && x <= a.high && y >= b.low && y <= b.high { return best.better(g, x, y, damping) }
+    for x in [a.low, a.high] {
+        let free = -(c * (g.first + x) + s * g.second) / (c * c + s * s + damping)
+        best = best.better(g, x, b.clamp(free), damping)
+    }
+    for y in [b.low, b.high] { best = best.better(g, a.clamp(-(g.first + c * y) / d), y, damping) }
+    best
+}
+
+priv fn Trial.better(best: Trial, g: Geometry, x: f64, y: f64, damping: f64) -> Trial {
+    let (dx, dy) = (x + g.cosine * y, g.sine * y)
+    let predicted = -dx * (2.0 * g.first + dx) - dy * (2.0 * g.second + dy)
+    let score = predicted - damping * (x * x + y * y)
+    if score > best.score { Trial { x, y, score, predicted } } else { best }
+}

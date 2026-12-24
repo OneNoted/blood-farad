@@ -1,0 +1,10 @@
+title Bench comparisons
+study winding Coil resistance
+circuit ring.cir
+note Measure the peak and the time it takes to return to 1 V.
+base 30 Ω
+compare 85 Ω | Rcoil=85
+compare More storage | Rcoil=85 Cout=1.5u
+tran 4u 3m v(out) i(lcoil) --tol 1e-5
+range 0 1.5m
+cursors 422u 650u

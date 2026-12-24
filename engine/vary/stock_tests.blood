@@ -1,0 +1,27 @@
+namespace farad
+
+priv fn stock(line: str) -> Stock fails { Fault } { read_circuit(LOWPASS)?.read_stock(line.split_whitespace())? }
+
+test "preferred values include both exact endpoints and cross a decade once" {
+    let e6 = stock("R1 5% E6 680 1.5k")?
+    assert e6.values == [680.0, 1000.0, 1500.0] && e6.fraction == 0.05
+    assert stock("R1 0% e12 10 82")?.values == [10.0, 12.0, 15.0, 18.0, 22.0, 27.0, 33.0, 39.0, 47.0, 56.0, 68.0, 82.0]
+    let e24 = stock("R1 1% E24 1k 10k")?
+    assert e24.values.len() == 25 && e24.values[23] == 9100.0 && e24.values[24] == 10000.0
+}
+
+test "small capacitor decades respect equivalent engineering input" {
+    let bin = stock("C1 10% E12 82n 0.15µF")?
+    assert bin.values.len() == 4 && bin.values[0] == read_quantity("82n", .Farad)?
+    assert near(bin.values[1] * 1e9, 100.0, 1e-12) && near(bin.values[2] * 1e9, 120.0, 1e-12)
+    assert stock("C1 10% E12 82n 82n")?.values.len() == 1
+}
+
+test "explicit inventory is sorted and rejects ambiguity and impossible spreads" {
+    assert stock("R1 0% list 1k 820 330ohm 390")?.values == [330.0, 390.0, 820.0, 1000.0]
+    for line in [
+        "R1 1% E12 41 45", "R1 0% list 1k 1000", "R1 5% E24 100 1", "Vsig 1% list 1", "R1 5% E48 100 1000",
+        "R1 5% E24 1 1Meg", "C1 1% list 1n 0", "C1 100% list 1n", "R1 1 list 100", "C1 -1% list 1n",
+        "R1 1% list 100nF", "R1 1e-25% list 1k", "R1 1%",
+    ] { assert (try stock(line)) is .Err }
+}

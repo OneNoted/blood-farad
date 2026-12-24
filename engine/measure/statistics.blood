@@ -1,0 +1,52 @@
+namespace farad
+
+@derive(std.Json)
+pub struct Statistics {
+    pub signal: Signal
+    pub minimum: f64
+    pub maximum: f64
+    pub minimum_s: f64
+    pub maximum_s: f64
+    pub peak_to_peak: f64
+    pub mean: f64
+    pub rms: f64
+    pub ac_rms: f64
+    pub integral: f64
+    pub integral_unit: Unit
+}
+
+pub fn Statistics.of(signal: Signal, times: [f64], values: [f64]) -> Statistics fails { Fault } {
+    if times.len() < 2 { fail refused("a measurement needs at least two samples") }
+    let duration = times[times.len() - 1] - times[0]
+    let (low, high) = (0u64, 0u64)
+    for i in 1..times.len() {
+        if times[i] <= times[i - 1] { fail refused("sample times must increase") }
+        if values[i] < values[low] { low = i }
+        if values[i] > values[high] { high = i }
+    }
+    let (minimum, maximum) = (values[low], values[high])
+    let span = finite(maximum - minimum, "the peak-to-peak value of ${signal.name}")?
+    let (mean, ac_rms) = (minimum, 0.0f64)
+    if span > 0.0 {
+        let base = if minimum < 0.0 && maximum > 0.0 { 0.0 } else { minimum }
+        let area = Sum {}
+        for i in 1..times.len() {
+            let (a, b) = ((values[i - 1] - base) / span, (values[i] - base) / span)
+            area.add((times[i] - times[i - 1]) / duration * ((a + b) * 0.5))
+        }
+        let center = area.value()
+        let square = Sum {}
+        for i in 1..times.len() {
+            let (a, b) = ((values[i - 1] - base) / span - center, (values[i] - base) / span - center)
+            square.add((times[i] - times[i - 1]) / duration * ((a * a + a * b + b * b) / 3.0))
+        }
+        mean = std.f64.fma(center, span, base)
+        ac_rms = square.value().max(0.0).sqrt() * span
+    }
+    let rms = finite(ac_rms.hypot(mean), "the RMS value of ${signal.name}")?
+    let integral = finite(mean * duration, "the integral of ${signal.name}")?
+    Statistics {
+        signal: signal.clone(), minimum, maximum, minimum_s: times[low], maximum_s: times[high],
+        peak_to_peak: span, mean, rms, ac_rms, integral, integral_unit: signal.unit.over_time(),
+    }
+}

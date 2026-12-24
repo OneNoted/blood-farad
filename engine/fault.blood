@@ -1,0 +1,117 @@
+namespace farad
+
+pub struct Fault {
+    pub problem: Problem
+    pub places: Vec<Place> = []
+}
+
+pub enum Place {
+    File(str)
+    Line(u64)
+    Part(str)
+    Study(str)
+    Case(str)
+    Trial(u64)
+    Setting { name: str, value: f64 }
+    Time(f64)
+    Frequency(f64)
+}
+
+pub enum Problem {
+    Expected(str)
+    Refused(str)
+    NotANumber(str)
+    WrongUnit { text: str, unit: Unit }
+    OutOfRange(str)
+    NotPositive { text: str, unit: Unit }
+    Negative(str)
+    Outside { value: f64, low: f64, high: f64, unit: Unit }
+    BadName(str)
+    Unknown { what: str, name: str }
+    Repeated { what: str, name: str }
+    TooMany { what: str, limit: u64 }
+    Overflow(str)
+    Floating { node: str }
+    VoltageLoop { part: str, line: u64 }
+    Singular { near: str }
+    Diverged { near: str, steps: u64, change: f64 }
+}
+
+pub fn Problem.fault(move problem: Problem) -> Fault { Fault { problem } }
+
+pub fn expected(move what: str) -> Fault { Problem.Expected(what).fault() }
+
+pub fn refused(move why: str) -> Fault { Problem.Refused(why).fault() }
+
+pub fn overflow(move what: str) -> Fault { Problem.Overflow(what).fault() }
+
+pub fn too_many(move what: str, limit: u64) -> Fault { Problem.TooMany { what, limit }.fault() }
+
+pub fn unknown(move what: str, name: str) -> Fault { Problem.Unknown { what, name: name.clone() }.fault() }
+
+pub fn repeated(move what: str, name: str) -> Fault { Problem.Repeated { what, name: name.clone() }.fault() }
+
+pub fn finite(value: f64, what: str) -> f64 fails { Fault } {
+    if !value.is_finite() { fail overflow(what.clone()) }
+    value
+}
+
+pub fn Fault.at(move fault: Fault, move place: Place) -> Fault {
+    fault.places.push(move place)
+    fault
+}
+
+pub fn Fault.line(fault: Fault) -> Option<u64> {
+    for place in fault.places {
+        if place is .Line(number) { return .Some(number) }
+    }
+    .None
+}
+
+pub fn Fault.text(fault: Fault) -> str {
+    let text = ""
+    for k in 0..fault.places.len() { text.push("${fault.places[fault.places.len() - 1 - k].text()}: ") }
+    text.push(fault.problem.text())
+    text
+}
+
+priv fn Place.text(place: Place) -> str {
+    match place {
+        .File(path) => path.clone(),
+        .Line(number) => "line $number",
+        .Part(name) => name.clone(),
+        .Study(key) => "study '$key'",
+        .Case(label) => "case '$label'",
+        .Trial(number) => "trial $number",
+        .Setting { name, value } => "$name=${plain(value)}",
+        .Time(seconds) => "at ${plain(seconds)} s",
+        .Frequency(hz) => "at ${plain(hz)} Hz",
+    }
+}
+
+priv fn Problem.text(problem: Problem) -> str {
+    match problem {
+        .Expected(what) => "expected $what",
+        .Refused(why) => why.clone(),
+        .NotANumber(text) => "'$text' is not a number",
+        .WrongUnit { text, unit: .One } => "'$text' is not a number with a scale such as k or u",
+        .WrongUnit { text, unit } => "'$text' is not a value in ${unit.symbol()}",
+        .OutOfRange(text) => "'$text' is out of range",
+        .NotPositive { text, unit: .One } => "expected a positive number, got '$text'",
+        .NotPositive { text, unit } => "expected a positive value in ${unit.symbol()}, got '$text'",
+        .Negative(text) => "expected zero or more, got '$text'",
+        .Outside { value, low, high, unit } =>
+            "${show(value, unit)} is outside ${show(low, unit)} to ${show(high, unit)}",
+        .BadName(text) => "'$text' is not a name: use 1 to 64 letters, digits and _ . - + :",
+        .Unknown { what, name } => "unknown $what '$name'",
+        .Repeated { what, name } => "repeated $what '$name'",
+        .TooMany { what, limit } => "more than $limit $what",
+        .Overflow(what) => "$what is too large to compute",
+        .Floating { node } => "node $node has no DC path to ground, check return resistors",
+        .VoltageLoop { part, line } =>
+            "$part on line $line closes a loop of ideal voltages, remove a source or add a series resistance",
+        .Singular { near } => "the equations have no unique solution near $near",
+        .Diverged { near, steps, change } =>
+            "no operating point after $steps Newton steps near $near (still moving by ${show(change, .Volt)}), check source levels and current paths",
+    }
+}

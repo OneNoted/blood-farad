@@ -1,0 +1,396 @@
+namespace farad.cli
+
+pub fn operating_text(point: farad.Operating) -> str {
+    let out = if point.title == "" { "" } else { "${point.title}\n" }
+    if point.newton_steps > 0 { out.push("Newton steps  ${point.newton_steps}\n") }
+    out.push("Node voltages")
+    for node in point.nodes { out.push("\n  ${node.name}  ${farad.show(node.volts, .Volt)}") }
+    out.push("\nBranch drop, current and absorbed power")
+    for part in point.parts {
+        out.push("\n  ${part.name}  ${farad.show(part.volts, .Volt)}")
+        out.push("  ${farad.show(part.amps, .Ampere)}  ${farad.show(part.watts, .Watt)}")
+    }
+    for q in point.transistors {
+        out.push("\n${q.name}  ${q.mode.name()}  Vbe ${farad.show(q.vbe, .Volt)}  Vbc ${farad.show(q.vbc, .Volt)}")
+        out.push("\n  Ic ${farad.show(q.collector_amps, .Ampere)}  Ib ${farad.show(q.base_amps, .Ampere)}")
+        out.push("  Ie ${farad.show(q.emitter_amps, .Ampere)}")
+    }
+    out.push("\nMax current imbalance  ${farad.show(point.max_kcl_amps, .Ampere)}")
+    out.push("\nNet absorbed power  ${farad.show(point.balance_watts, .Watt)}")
+    out
+}
+
+@derive(std.Json)
+pub struct TimedTable {
+    @std.Json(flatten: true) table: Table
+    stats: farad.Effort
+}
+
+pub fn print_record(record: farad.Record, format: Format) -> str fails { farad.Fault } {
+    let table = Table.of(record.curves()?)
+    if format is .Json { std.json.encode(TimedTable { table, stats: record.effort.clone() }) } else { table.print(format) }
+}
+
+pub fn band_text(report: farad.BandReport) -> str {
+    let out = "${report.signal.name}  peak ${farad.show(report.peak.magnitude, report.signal.unit)}"
+    out.push(" at ${farad.show(report.peak.hz, .Hertz)}\nWithin ${farad.show(report.drop_db, .Decibel)} of the peak")
+    for band in report.bands {
+        out.push("\n  ${farad.show(band.lower_hz, .Hertz)}")
+        if band.lower_clipped { out.push(" (scan limit)") }
+        out.push(" to ${farad.show(band.upper_hz, .Hertz)}")
+        if band.upper_clipped { out.push(" (scan limit)") }
+        if band.width_hz is .Some(width) { out.push("  width ${farad.show(width, .Hertz)}") }
+        if band.quality_factor is .Some(quality) { out.push("  Q ${farad.show(quality, .One)}") }
+    }
+    out
+}
+
+@derive(std.Json)
+priv struct NoiseReport {
+    output: farad.Signal
+    input: Option<farad.Signal>
+    output_rms: f64
+    input_rms: Option<f64>
+    sources: Vec<farad.NoiseShare>
+    spectrum: Table
+}
+
+pub fn print_noise(budget: farad.NoiseBudget, format: Format) -> str {
+    match format {
+        .Json => std.json.encode(NoiseReport {
+            output: budget.output.clone(), input: budget.input.clone(), output_rms: budget.output_rms,
+            input_rms: budget.input_rms, sources: budget.sources.clone(), spectrum: Table.of(budget.curves),
+        }),
+        .Csv => Table.of(budget.curves).print(.Csv),
+        .Text => noise_text(budget),
+    }
+}
+
+priv fn noise_text(budget: farad.NoiseBudget) -> str {
+    let hz = budget.curves.x
+    let out = if budget.curves.title == "" { "" } else { "${budget.curves.title}\n" }
+    out.push("${budget.output.name}  ${farad.show(hz[0], .Hertz)} to ${farad.show(hz[hz.len() - 1], .Hertz)}")
+    out.push("  ${hz.len()} samples  27 °C\nOutput RMS  ${farad.show(budget.output_rms, .Volt)}")
+    if budget.input is .Some(drive) {
+        out.push("\nReferred to ${drive.name}  ")
+        if budget.input_rms is .Some(rms) { out.push("${farad.show(rms, drive.unit)} RMS") }
+        else { out.push("undefined at zero gain") }
+    }
+    if budget.sources.is_empty() {
+        out.push("\nNo modeled noise sources")
+        return out
+    }
+    out.push("\nElement  mechanism  source density  output RMS  variance share")
+    for source in budget.sources {
+        out.push("\n${source.name}  ${source.mechanism.name()}  ${farad.show(source.amps_per_root_hz, .AmperePerRootHertz)}")
+        out.push("  ${farad.show(source.output_rms, .Volt)}  ${farad.plain((source.variance_share * 1e6).round() / 1e4)}%")
+    }
+    out
+}
+
+pub fn print_spectrum(capture: farad.SpectrumCapture, format: Format) -> str {
+    if format is .Json { return std.json.encode(capture) }
+    if format is .Csv { return Table.of(capture.curves()).print(.Csv) }
+    let (spectrum, unit) = (capture.spectrum.clone(), capture.signal.unit)
+    let out = "${capture.signal.name}  ${spectrum.samples} samples  ${spectrum.window.name()}"
+    out.push("  bin spacing ${farad.show(spectrum.resolution_hz, .Hertz)}")
+    if spectrum.removed_dc is .Some(mean) { out.push("\nRemoved mean  ${farad.show(mean, unit)}") }
+    out.push("\nDC magnitude  ${farad.show(spectrum.bins[0].peak, unit)}  strongest positive-frequency peaks")
+    let strongest = spectrum.strongest(10)
+    if strongest.is_empty() { return "$out  none" }
+    spectrum.bins = move strongest
+    let table = Table.of(farad.SpectrumCapture { spectrum, title: "", ..capture.clone() }.curves())
+    "$out\n${table.print(.Text)}"
+}
+
+pub fn distortion_text(result: farad.Distortion) -> str {
+    let unit = result.signal.unit
+    let out = "${result.signal.name}  ${result.cycles} cycles at ${farad.show(result.fundamental_hz, .Hertz)}"
+    out.push("  ${result.samples} samples\nMean  ${farad.show(result.mean, unit)}  THD ${farad.show_percent(result.thd)}")
+    if result.thd_db is .Some(db) { out.push(" (${farad.show(db, .Decibel)})") }
+    out.push("\nOther bins  ${farad.show_percent(result.residual_ratio)} of fundamental RMS")
+    out.push("\nOrder  frequency  peak  relative  phase")
+    for item in result.harmonics {
+        out.push("\n${item.order}  ${farad.show(item.frequency_hz, .Hertz)}  ${farad.show(item.peak, unit)}")
+        out.push("  ${show_known(item.dbc, .DecibelCarrier)}  ${show_known(item.phase_deg, .Degree)}")
+    }
+    out
+}
+
+priv fn show_known(value: Option<f64>, unit: farad.Unit) -> str {
+    if value is .Some(known) { farad.show(known, unit) } else { "–" }
+}
+
+@derive(std.Json)
+pub struct Measured {
+    title: str
+    start_s: f64
+    stop_s: f64
+    samples: u64
+    signals: Vec<farad.Statistics>
+}
+
+pub fn Measured.of(record: farad.Record) -> Measured fails { farad.Fault } {
+    let samples = record.times.len()
+    Measured {
+        title: record.title.clone(), start_s: record.times[0], stop_s: record.times[samples - 1], samples,
+        signals: [record.statistics(k)? for k in 0..record.signals.len()],
+    }
+}
+
+pub fn Measured.text(measured: Measured) -> str {
+    let out = "${measured.samples} samples from ${farad.show(measured.start_s, .Second)}"
+    out.push(" to ${farad.show(measured.stop_s, .Second)}")
+    for stats in measured.signals {
+        let unit = stats.signal.unit
+        out.push("\n${stats.signal.name}  mean ${farad.show(stats.mean, unit)}  RMS ${farad.show(stats.rms, unit)}")
+        out.push("  AC RMS ${farad.show(stats.ac_rms, unit)}")
+        out.push("\n  Low ${farad.show(stats.minimum, unit)} at ${farad.show(stats.minimum_s, .Second)}")
+        out.push("  high ${farad.show(stats.maximum, unit)} at ${farad.show(stats.maximum_s, .Second)}")
+        out.push("\n  Peak to peak ${farad.show(stats.peak_to_peak, unit)}")
+        out.push("  integral ${farad.show(stats.integral, stats.integral_unit)}")
+    }
+    out
+}
+
+pub fn timing_text(timing: farad.Timing) -> str {
+    let out = "${timing.signal.name}  ${timing.edges.len()} full edges, ${timing.cycles.len()} complete cycles"
+    if timing.mean_rise_s is .Some(rise) { out.push("\nMean rise 10–90%  ${farad.show(rise, .Second)}") }
+    if timing.mean_fall_s is .Some(fall) { out.push("\nMean fall 90–10%  ${farad.show(fall, .Second)}") }
+    if timing.period_s is .Some(period) { out.push("\nPeriod  ${farad.show(period, .Second)}") }
+    if timing.frequency_hz is .Some(hz) { out.push("  frequency ${farad.show(hz, .Hertz)}") }
+    if timing.duty is .Some(duty) { out.push("  duty ${farad.show_percent(duty)}") }
+    out
+}
+
+pub fn settling_text(result: farad.Settling) -> str {
+    let unit = result.signal.unit
+    let out = "${result.signal.name}  ${farad.show(result.initial, unit)} to ${farad.show(result.target, unit)}"
+    if result.transition is .Some(edge) {
+        out.push("\n10–90% of step  ${farad.show(edge.duration_s, .Second)}  midpoint at ${farad.show(edge.midpoint_s, .Second)}")
+    } else { out.push("\nNo complete transition in this window") }
+    out.push("\nPeak  ${farad.show(result.peak, unit)} at ${farad.show(result.peak_s, .Second)}")
+    out.push("  overshoot ${farad.show_percent(result.overshoot)}  undershoot ${farad.show_percent(result.undershoot)}")
+    out.push("\nFinal error  ${farad.show(result.final_error, unit)}\nWithin ${farad.show_percent(result.band)} of step  ")
+    if result.always_in_band { out.push("entire window") }
+    else if result.settled_s is .Some(time) { out.push("from ${farad.show(time, .Second)} through stop") }
+    else { out.push("outside band at stop") }
+    out
+}
+
+pub fn port_text(result: farad.Equivalent) -> str {
+    let kind = if result.incremental { "Incremental" } else { "Source" }
+    let out = "Port  ${result.positive} to ${result.negative}\nOpen circuit  ${farad.show(result.open_volts, .Volt)}"
+    out.push("\n$kind resistance  ${farad.show(result.source_ohms, .Ohm)}")
+    if result.load is .Some(load) {
+        out.push("\nWith ${farad.show(load.ohms, .Ohm)}  ${farad.show(load.volts, .Volt)}")
+        out.push("  ${farad.show(load.amps, .Ampere)}  ${farad.show(load.watts, .Watt)}")
+    }
+    out
+}
+
+pub fn transfer_text(result: farad.Transfer, unit: farad.Unit) -> str {
+    let out = "${result.input} to ${result.output}  bias ${farad.show(result.bias, unit)}"
+    out.push("\nTransfer  ${farad.show(result.gain, .One)} ${result.unit}\nInput  ")
+    if result.input_ohms is .Some(ohms) { out.push(farad.show(ohms, .Ohm)) } else { out.push("open") }
+    if result.output_ohms is .Some(ohms) { out.push("\nOutput  ${farad.show(ohms, .Ohm)}") }
+    out
+}
+
+pub fn divider_text(result: farad.Divider, loaded: bool) -> str {
+    let out = "Tap  ${farad.show(result.output_volts, .Volt)}\nOpen circuit  ${farad.show(result.open_volts, .Volt)}"
+    out.push("  through ${farad.show(result.source_ohms, .Ohm)}")
+    out.push("\nUpper  ${farad.show(result.input_amps, .Ampere)}  ${farad.show(result.upper_watts, .Watt)}")
+    out.push("\nLower  ${farad.show(result.lower_amps, .Ampere)}  ${farad.show(result.lower_watts, .Watt)}")
+    if loaded { out.push("\nLoad   ${farad.show(result.load_amps, .Ampere)}  ${farad.show(result.load_watts, .Watt)}") }
+    out
+}
+
+pub fn study_text(study: farad.Study) -> str {
+    let unit = study.signal.unit
+    let out = "${heading(study.signal, study.frequency)}  ${study.count} ${study.method.name()}"
+    if study.seed is .Some(seed) { out.push(" trials, seed $seed") }
+    out.push("\nNominal  ${farad.show(study.nominal, unit)}")
+    for (name, witness) in [("Minimum", study.minimum.clone()), ("Maximum", study.maximum.clone())] {
+        out.push("\n$name  ${farad.show(witness.value, unit)}  (trial ${witness.trial})\n ")
+        for k in 0..study.parameters.len() {
+            out.push(" ${study.parameters[k].name}=${farad.show(witness.settings[k], study.parameters[k].unit)}")
+        }
+    }
+    let summary = study.summary
+    out.push("\nMean  ${farad.show(summary.mean, unit)}  standard deviation  ${farad.show(summary.deviation, unit)}")
+    out.push("\nP05  ${farad.show(summary.p05, unit)}  median  ${farad.show(summary.median, unit)}  P95  ${farad.show(summary.p95, unit)}")
+    if study.passed is .Some(passed) {
+        out.push("\nWithin limits  $passed/${study.count}")
+        if study.limits.low is .Some(low) { out.push("  min ${farad.show(low, unit)}") }
+        if study.limits.high is .Some(high) { out.push("  max ${farad.show(high, unit)}") }
+    }
+    out
+}
+
+priv fn heading(signal: farad.Signal, hz: Option<f64>) -> str {
+    if hz is .Some(frequency) { "${signal.name} at ${farad.show(frequency, .Hertz)}" } else { signal.name.clone() }
+}
+
+pub fn budget_text(budget: farad.Budget) -> str {
+    let unit = budget.signal.unit
+    let out = "${heading(budget.signal, budget.frequency)}  nominal ${farad.show(budget.nominal, unit)}"
+    out.push("\nFirst-order half range  ${farad.show(budget.half_range, unit)}")
+    out.push("  uniform standard deviation  ${farad.show(budget.uniform_deviation, unit)}")
+    out.push("\nGroup  slope  reading at -1  reading at +1")
+    for item in budget.groups {
+        out.push("\n${item.group}  ${farad.show(item.slope, unit)}  ${farad.show(item.minus, unit)}  ${farad.show(item.plus, unit)}")
+        if !item.group.starts_with("@") { out.push("   ${std.text.join(item.members, " ")}") }
+    }
+    out
+}
+
+pub fn print_designs(list: farad.Shortlist, format: Format) -> str {
+    match format {
+        .Json => std.json.encode(list),
+        .Csv => designs_table(list).print(.Csv),
+        .Text => designs_text(list),
+    }
+}
+
+priv fn settings_text(signals: Vec<farad.Signal>, values: Vec<f64>) -> str {
+    std.text.join([
+        "${signals[k].name}=${farad.show(values[k], signals[k].unit)}" for k in 0..values.len()
+    ], "  ")
+}
+
+priv fn verdict(passed: bool) -> str { if passed { "pass" } else { "miss" } }
+
+priv fn designs_text(list: farad.Shortlist) -> str {
+    let out = if list.title == "" { "" } else { "${list.title}\n" }
+    out.push("${list.passed} of ${list.combinations} combinations pass")
+    out.push("  nominal + ${list.corners_per_combination} corners each")
+    if list.passed == 0 { out.push("\nNo combination meets every limit. Nearest misses follow.") }
+    for k in 0..list.results.len() {
+        let item = list.results[k]
+        out.push("\n${k + 1}  ${verdict(item.passed)}  ${settings_text(list.stock, item.values)}")
+        out.push("  worst ${farad.show(item.score, .One)}  nominal ${farad.show(item.nominal_score, .One)}")
+    }
+    let first = list.results[0]
+    out.push("\nFirst combination  nominal  observed range  required range")
+    for k in 0..list.goals.len() {
+        let goal = list.goals[k]
+        let (low, high, unit) = (first.minimum[k], first.maximum[k], goal.signal.unit)
+        out.push("\n${verdict(low >= goal.low && high <= goal.high)}  ${heading(goal.signal, goal.hz)}")
+        out.push("  ${farad.show(first.nominal[k], unit)}  ${farad.show(low, unit)} to ${farad.show(high, unit)}")
+        out.push("  ${farad.show(goal.low, unit)} to ${farad.show(goal.high, unit)}")
+    }
+    let point = first.limiting
+    let goal = list.goals[point.goal]
+    let corner = if point.corner == 0 { "nominal" } else { "corner ${point.corner}" }
+    out.push("\nLimiting reading  ${heading(goal.signal, goal.hz)} = ${farad.show(point.reading, goal.signal.unit)}  $corner")
+    if !point.settings.is_empty() { out.push("\n${settings_text(list.varied, point.settings)}") }
+    out
+}
+
+priv fn designs_table(list: farad.Shortlist) -> Table {
+    let table = Table {
+        columns: [farad.Signal { name: name.clone(), unit: .One } for name in ["rank", "pass", "score", "nominal_score"]],
+    }
+    table.columns.append_cloned(list.stock)
+    for goal in list.goals {
+        let name = if goal.hz is .Some(hz) { "${goal.signal.name} at $hz Hz" } else { goal.signal.name.clone() }
+        for kind in ["nominal", "min", "max"] {
+            table.columns.push(farad.Signal { name: "$kind $name", unit: goal.signal.unit })
+        }
+    }
+    for k in 0..list.results.len() {
+        let item = list.results[k]
+        let row: Vec<Option<f64>> = [
+            .Some((k + 1).to_f64()), .Some(if item.passed { 1.0 } else { 0.0 }), .Some(item.score), .Some(item.nominal_score),
+        ]
+        for value in item.values { row.push(.Some(value)) }
+        for g in 0..list.goals.len() {
+            for value in [item.nominal[g], item.minimum[g], item.maximum[g]] { row.push(.Some(value)) }
+        }
+        table.rows.push(move row)
+    }
+    table
+}
+
+@derive(std.Json)
+priv struct ComparisonReport {
+    signal: farad.Signal
+    stats: farad.Errors
+    readings: Table
+}
+
+@derive(std.Json)
+priv struct FitReport {
+    estimates: Vec<farad.Estimate>
+    weighted: bool
+    correlation: Option<f64>
+    iterations: u64
+    evaluations: u64
+    initial: farad.Errors
+    @std.Json(rename: "final") result: ComparisonReport
+}
+
+priv fn comparison_report(comparison: farad.Comparison) -> ComparisonReport {
+    ComparisonReport {
+        signal: comparison.signal.clone(), stats: comparison.stats, readings: Table.of(comparison.curves),
+    }
+}
+
+pub fn print_comparison(comparison: farad.Comparison, format: Format) -> str {
+    let table = Table.of(comparison.curves)
+    match format {
+        .Json => std.json.encode(comparison_report(comparison)),
+        .Csv => table.print(.Csv),
+        .Text => "${table.print(.Text)}\n${errors_text(comparison)}",
+    }
+}
+
+priv fn errors_text(comparison: farad.Comparison) -> str {
+    let (stats, unit) = (comparison.stats, comparison.signal.unit)
+    let out = "${comparison.signal.name}  ${stats.samples} points  model minus measurement"
+    out.push("\nBias  ${farad.show(stats.bias, unit)}  RMS  ${farad.show(stats.rms, unit)}")
+    out.push("  Max |error|  ${farad.show(stats.max_abs, unit)} at ${farad.show(stats.worst_at, comparison.curves.axis.unit)}")
+    if stats.standardized_rms is .Some(rms) { out.push("\nStandardized RMS  ${farad.show(rms, .One)}") }
+    out
+}
+
+pub fn print_fit(fitted: farad.Fitted, json: bool) -> str {
+    let result = fitted.result
+    if json {
+        return std.json.encode(FitReport {
+            estimates: fitted.estimates.clone(), weighted: fitted.weighted, correlation: fitted.correlation,
+            iterations: fitted.iterations, evaluations: fitted.evaluations, initial: fitted.initial,
+            result: comparison_report(result),
+        })
+    }
+    let out = "${result.curves.title}\n${if fitted.weighted { "Weighted least squares" } else { "Least squares" }}"
+    out.push("  ${fitted.iterations} accepted steps, ${fitted.evaluations} curve evaluations")
+    for item in fitted.estimates {
+        let unit = item.parameter.unit
+        out.push("\n${item.parameter.name}  ${farad.show(item.nominal, unit)} -> ${farad.show(item.fitted, unit)}")
+        if item.bound is .Some(bound) { out.push("  at ${bound.name()} bound") }
+        if item.standard_error is .Some(error) { out.push("  local standard error ${farad.show(error, unit)}") }
+    }
+    if fitted.correlation is .Some(value) { out.push("\nLocal correlation  ${farad.show(value, .One)}") }
+    out.push("\nInitial RMS  ${farad.show(fitted.initial.rms, result.signal.unit)}\n${errors_text(result)}\ncompare Fitted |")
+    for item in fitted.estimates { out.push(" ${item.parameter.name}=${std.json.encode(item.fitted)}") }
+    out
+}
+
+pub fn lab_text(lab: farad.Lab) -> str {
+    let out = "${lab.title}  ${count(lab.studies.len(), "study", "studies")}, ${count(lab.runs, "run", "runs")}"
+    out.push(", ${lab.values} plotted values")
+    for study in lab.studies {
+        let first = study.runs[0].curves
+        out.push("\n${study.key}  ${study.kind}  ${study.runs.len()} × ${first.x.len()} points")
+        out.push(", ${count(first.channels.len(), "channel", "channels")}")
+        if study.measured is .Some(overlay) { out.push(" and ${overlay.x.len()} measurements") }
+        if study.design is .Some(design) {
+            out.push("  ${design.report.passed} of ${design.report.combinations} combinations pass")
+        }
+    }
+    out
+}
+
+priv fn count(n: u64, one: str, many: str) -> str { "$n ${if n == 1 { one } else { many }}" }

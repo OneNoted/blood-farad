@@ -1,0 +1,86 @@
+namespace farad
+
+@derive(std.Json)
+pub struct Operating {
+    pub title: str
+    pub nodes: Vec<NodeReading>
+    pub parts: Vec<PartReading> = []
+    pub transistors: Vec<TransistorReading> = []
+    pub residual: f64
+    pub newton_steps: u64
+    pub max_kcl_amps: f64 = 0.0
+    pub balance_watts: f64 = 0.0
+}
+
+@derive(std.Json)
+pub struct NodeReading {
+    pub name: str
+    pub volts: f64
+}
+
+@derive(std.Json)
+pub struct PartReading {
+    pub name: str
+    pub volts: f64
+    pub amps: f64
+    pub watts: f64
+}
+
+@derive(std.Json)
+pub struct TransistorReading {
+    pub name: str
+    @std.Json(rename: "region") pub mode: Mode
+    pub vbe: f64
+    pub vbc: f64
+    pub collector_amps: f64
+    pub base_amps: f64
+    pub emitter_amps: f64
+}
+
+@derive(Copy, Eq, std.Name, std.Json)
+pub enum Mode {
+    @std.Name(text: "saturation") @std.Json(rename: "saturation") Saturation
+    @std.Name(text: "forward active") @std.Json(rename: "forward active") Forward
+    @std.Name(text: "reverse active") @std.Json(rename: "reverse active") Reverse
+    @std.Name(text: "cutoff") @std.Json(rename: "cutoff") Cutoff
+}
+
+pub fn Circuit.operate(circuit: Circuit) -> Operating fails { Fault } {
+    let bias = circuit.bias()?
+    let x = bias.x
+    let point = Operating {
+        title: circuit.title.clone(), residual: bias.residual, newton_steps: bias.steps,
+        nodes: [NodeReading { name: circuit.nodes[k].clone(), volts: x[k] } for k in 0..circuit.nodes.len()],
+    }
+    let sums = Vec.filled(circuit.size, 0.0f64)
+    for part in circuit.parts {
+        let amps = part.current(x)
+        let watts = finite(part.power(x, amps), "the power of ${part.name}")?
+        point.balance_watts += watts
+        point.parts.push(PartReading { name: part.name.clone(), volts: part.port.drop(x), amps, watts })
+        part.port.inject(mut sums, amps)
+        if part.element is .Bipolar { transistor } {
+            let reading = read_transistor(part, transistor, x)
+            Port { p: transistor.base, n: part.port.n }.inject(mut sums, reading.base_amps)
+            point.transistors.push(move reading)
+        }
+    }
+    for k in 0..circuit.nodes.len() { point.max_kcl_amps = point.max_kcl_amps.max(sums[k].abs()) }
+    let _ = finite(point.balance_watts + point.max_kcl_amps, "the power balance")?
+    point
+}
+
+priv fn read_transistor(part: Part, q: Transistor, x: [f64]) -> TransistorReading {
+    let (vbe, vbc) = (x[q.base] - x[part.port.n], x[q.base] - x[part.port.p])
+    let mode: Mode = match (q.sign() * vbe > 0.0, q.sign() * vbc > 0.0) {
+        (true, true) => .Saturation,
+        (true, false) => .Forward,
+        (false, true) => .Reverse,
+        (false, false) => .Cutoff,
+    }
+    let pins = q.pins(part.port, x)
+    TransistorReading {
+        name: part.name.clone(), mode, vbe, vbc,
+        collector_amps: pins.collector, base_amps: pins.base, emitter_amps: pins.emitter,
+    }
+}

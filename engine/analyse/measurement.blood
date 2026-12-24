@@ -1,0 +1,60 @@
+namespace farad
+
+pub struct Spot {
+    pub hz: f64
+    pub reference: Option<Probe>
+}
+
+pub struct Measurement {
+    pub probe: Probe
+    pub spot: Option<Spot> = .None
+}
+
+pub fn Circuit.spot(circuit: Circuit, hz: f64, reference: Option<str>) -> Spot fails { Fault } {
+    Spot { hz, reference: circuit.reference(reference)? }
+}
+
+pub fn Measurement.magnitude(probe: Probe, spot: Spot) -> Measurement fails { Fault } {
+    let power = probe.what is .Power(_) || (spot.reference is .Some(base) && base.what is .Power(_))
+    if power { fail refused("an AC magnitude needs voltages or currents") }
+    Measurement { probe: probe.clone(), spot: .Some(spot.clone()) }
+}
+
+pub fn Measurement.signal(item: Measurement) -> Signal {
+    let .Some(spot) = item.spot else { return item.probe.signal.clone() }
+    let ratio = ratio_signal(item.probe, spot.reference)
+    Signal { name: "mag(${ratio.name})", unit: ratio.unit }
+}
+
+pub fn Measurement.hz(item: Measurement) -> Option<f64> { if item.spot is .Some(spot) { .Some(spot.hz) } else { .None } }
+
+pub fn Circuit.measure(circuit: Circuit, items: [Measurement]) -> Vec<f64> fails { Fault } {
+    let values = Vec.filled(items.len(), 0.0f64)
+    let (steady, swinging) = (false, false)
+    for item in items { if item.spot is .Some(_) { swinging = true } else { steady = true } }
+    if steady {
+        let x = circuit.bias()?.x
+        for k in 0..items.len() { if items[k].spot is .None { values[k] = circuit.read(items[k].probe, x)? } }
+    }
+    if !swinging { return values }
+    let network = circuit.network()?
+    let drive = network.drive()?
+    let done: Vec<f64> = []
+    for item in items {
+        let .Some(hz) = item.hz() else { continue }
+        if done.contains(hz) { continue }
+        done.push(hz)
+        let state = network.respond(drive, hz)?
+        for k in 0..items.len() {
+            if items[k].hz() == .Some(hz) {
+                values[k] = items[k].read(network.circuit, state) catch { fault => fail fault.at(.Frequency(hz)) }
+            }
+        }
+    }
+    values
+}
+
+pub fn Measurement.read(item: Measurement, circuit: Circuit, state: Harmonic) -> f64 fails { Fault } {
+    let reference: Option<Probe> = if item.spot is .Some(spot) { spot.reference.clone() } else { .None }
+    finite(state.ratio(circuit, item.probe, reference)?.magnitude(), item.signal().name)?
+}

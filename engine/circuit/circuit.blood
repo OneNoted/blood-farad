@@ -1,0 +1,167 @@
+namespace farad
+
+pub const MAX_UNKNOWNS: u64 = 128
+pub const MAX_PARTS: u64 = 512
+
+@derive(Copy, Eq)
+pub struct Port {
+    pub p: u64
+    pub n: u64
+}
+
+pub struct Source {
+    pub dc: f64 = 0.0
+    pub ac: Phasor = Phasor {}
+    pub wave: Option<Wave> = .None
+}
+
+pub enum Element {
+    Resistor { ohms: f64 }
+    Capacitor { farads: f64 }
+    Inductor { henries: f64, branch: u64 }
+    VoltageSource { source: Source, branch: u64 }
+    CurrentSource { source: Source }
+    VoltageAmplifier { gain: f64, input: Port, branch: u64 }
+    Transconductor { siemens: f64, input: Port }
+    CurrentAmplifier { gain: f64, sensor: u64 }
+    Transresistor { ohms: f64, sensor: u64, branch: u64 }
+    Diode { junction: Junction }
+    Bipolar { transistor: Transistor }
+}
+
+pub struct Part {
+    pub name: str
+    pub line: u64
+    pub port: Port
+    pub element: Element
+}
+
+pub struct Circuit {
+    pub title: str = ""
+    pub nodes: Vec<str>
+    pub parts: Vec<Part>
+    pub size: u64
+}
+
+pub fn Port.drop(port: Port, x: [f64]) -> f64 { x[port.p] - x[port.n] }
+
+pub fn Port.turned(port: Port, turn: bool) -> Port { if turn { Port { p: port.n, n: port.p } } else { port } }
+
+pub fn Element.branch(element: Element) -> Option<u64> {
+    match element {
+        .Inductor { branch, .. } => .Some(branch),
+        .VoltageSource { branch, .. } => .Some(branch),
+        .VoltageAmplifier { branch, .. } => .Some(branch),
+        .Transresistor { branch, .. } => .Some(branch),
+        _ => .None,
+    }
+}
+
+pub fn Element.source(element: Element) -> Option<Source> {
+    match element {
+        .VoltageSource { source, .. } => .Some(source.clone()),
+        .CurrentSource { source } => .Some(source.clone()),
+        _ => .None,
+    }
+}
+
+pub fn Part.current(part: Part, x: [f64]) -> f64 {
+    match part.element {
+        .Resistor { ohms } => part.port.drop(x) / ohms,
+        .Capacitor { .. } => 0.0,
+        .CurrentSource { source } => source.dc,
+        .Transconductor { siemens, input } => siemens * input.drop(x),
+        .CurrentAmplifier { gain, sensor } => gain * x[sensor],
+        .Diode { junction } => junction.current(part.port.drop(x)),
+        .Bipolar { transistor } => transistor.pins(part.port, x).collector,
+        .Inductor { branch, .. } => x[branch],
+        .VoltageSource { branch, .. } => x[branch],
+        .VoltageAmplifier { branch, .. } => x[branch],
+        .Transresistor { branch, .. } => x[branch],
+    }
+}
+
+pub fn Part.power(part: Part, x: [f64], amps: f64) -> f64 {
+    let watts = part.port.drop(x) * amps
+    if part.element is .Bipolar { transistor } {
+        watts += (x[transistor.base] - x[part.port.n]) * transistor.pins(part.port, x).base
+    }
+    watts
+}
+
+pub fn Circuit.paths(circuit: Circuit) -> Vec<Path> {
+    let paths: Vec<Path> = []
+    for k in 0..circuit.parts.len() {
+        let part = circuit.parts[k]
+        match part.element {
+            .Diode { junction } => paths.push(Path {
+                part: k, side: .Forward, gate: part.port, through: part.port, junction, base_share: 0.0,
+            }),
+            .Bipolar { transistor } => paths.append_move(transistor.paths(k, part.port)),
+            _ => {},
+        }
+    }
+    paths
+}
+
+pub fn Circuit.is_linear(circuit: Circuit) -> bool {
+    !circuit.paths().any { path => path.junction is .Exponential { .. } }
+}
+
+pub fn Circuit.linearized(circuit: Circuit, x: [f64]) -> Circuit {
+    let flat = circuit.clone()
+    for part in mut flat.parts { part.element = part.linearized(x) }
+    flat
+}
+
+priv fn Part.linearized(part: Part, x: [f64]) -> Element {
+    match part.element {
+        .VoltageSource { source, branch } => .VoltageSource { source: Source { ac: source.ac }, branch },
+        .CurrentSource { source } => .CurrentSource { source: Source { ac: source.ac } },
+        .Diode { junction } => .Diode { junction: junction.linearized(part.port.drop(x)) },
+        .Bipolar { transistor } => {
+            let (base, sign) = (x[transistor.base], transistor.sign())
+            .Bipolar {
+                transistor: Transistor {
+                    forward: transistor.forward.linearized(sign * (base - x[part.port.n])),
+                    reverse: transistor.reverse.linearized(sign * (base - x[part.port.p])),
+                    ..transistor
+                },
+            }
+        },
+        element => element.clone(),
+    }
+}
+
+priv fn Junction.linearized(junction: Junction, volts: f64) -> Junction {
+    .Linear { siemens: junction.tangent(volts).siemens }
+}
+
+pub fn Circuit.find_part(circuit: Circuit, raw: str) -> u64 fails { Fault } {
+    let name = read_name(raw)?
+    (circuit.parts.find_index { part => part.name == name }) ?? fail unknown("part", raw)
+}
+
+pub fn Circuit.find_node(circuit: Circuit, raw: str) -> u64 fails { Fault } {
+    let name = read_node(raw)?
+    (circuit.nodes.find_index { node => node == name }) ?? fail unknown("node", raw)
+}
+
+pub fn Circuit.find_port(circuit: Circuit, first: str, second: str) -> Port fails { Fault } {
+    let port = Port { p: circuit.find_node(first)?, n: circuit.find_node(second)? }
+    if port.p == port.n { fail refused("choose two different terminals") }
+    port
+}
+
+pub fn Circuit.unknown_name(circuit: Circuit, unknown: u64) -> str {
+    if unknown < circuit.nodes.len() { return "v(${circuit.nodes[unknown]})" }
+    for part in circuit.parts {
+        if part.element.branch() == .Some(unknown) { return "i(${part.name})" }
+    }
+    "unknown $unknown"
+}
+
+pub fn Circuit.describe(circuit: Circuit) -> str {
+    let title = if circuit.title == "" { "" } else { "${circuit.title}\n" }
+    "$title${circuit.parts.len()} elements, ${circuit.nodes.len() - 1} non-ground nodes, ${circuit.size - 1} unknowns"
+}

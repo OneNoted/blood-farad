@@ -1,0 +1,111 @@
+namespace farad
+
+pub const THERMAL_VOLTAGE: f64 = 0.025864925786328753
+
+@derive(Copy, Eq)
+pub enum Junction {
+    Exponential { saturation: f64, ideality: f64 }
+    Linear { siemens: f64 }
+}
+
+@derive(Copy)
+pub struct Tangent {
+    pub amps: f64
+    pub siemens: f64
+}
+
+@derive(Copy, Eq)
+pub enum Polarity { Npn, Pnp }
+
+pub struct Transistor {
+    pub base: u64 = 0
+    pub polarity: Polarity
+    pub forward: Junction
+    pub reverse: Junction
+    pub forward_gain: f64 = 100.0
+    pub reverse_gain: f64 = 1.0
+}
+
+@derive(Copy)
+pub struct Pins {
+    pub collector: f64
+    pub base: f64
+    pub emitter: f64
+}
+
+@derive(Copy, Eq)
+pub enum Side { Forward, Reverse }
+
+pub struct Path {
+    pub part: u64
+    pub side: Side
+    pub gate: Port
+    pub through: Port
+    pub junction: Junction
+    pub base_share: f64
+}
+
+pub fn Junction.scale(junction: Junction) -> f64 {
+    match junction {
+        .Exponential { ideality, .. } => THERMAL_VOLTAGE * ideality,
+        .Linear { .. } => std.f64.INFINITY,
+    }
+}
+
+pub fn Junction.current(junction: Junction, volts: f64) -> f64 {
+    match junction {
+        .Exponential { saturation, .. } => saturation * (volts / junction.scale()).expm1(),
+        .Linear { siemens } => siemens * volts,
+    }
+}
+
+pub fn Junction.tangent(junction: Junction, volts: f64) -> Tangent {
+    let amps = junction.current(volts)
+    match junction {
+        .Exponential { saturation, .. } => {
+            Tangent { amps, siemens: saturation * (volts / junction.scale()).exp() / junction.scale() }
+        },
+        .Linear { siemens } => Tangent { amps, siemens },
+    }
+}
+
+pub fn Junction.limited(junction: Junction, from: f64, to: f64) -> f64 {
+    let scale = junction.scale()
+    let start = from.max(0.0)
+    if to <= start + 2.0 * scale { return to }
+    start + scale * (1.0 + (to - start) / scale).ln()
+}
+
+pub fn Junction.has_settled(junction: Junction, guess: f64, next: f64) -> bool {
+    if (next - guess).abs() > 1e-10 * (1.0 + next.abs()) { return false }
+    let line = junction.tangent(guess)
+    let actual = junction.current(next)
+    let predicted = line.amps + line.siemens * (next - guess)
+    actual.is_finite() && (actual - predicted).abs() <= 1e-15 + 1e-10 * actual.abs()
+}
+
+pub fn Transistor.sign(q: Transistor) -> f64 { if q.polarity is .Npn { 1.0 } else { -1.0 } }
+
+pub fn Transistor.paths(q: Transistor, part: u64, port: Port) -> Vec<Path> {
+    let (forward, reverse) = (Port { p: q.base, n: port.n }, Port { p: q.base, n: port.p })
+    let turn = q.polarity is .Pnp
+    [
+        Path {
+            part, side: .Forward, gate: forward.turned(turn), through: port.turned(turn),
+            junction: q.forward, base_share: 1.0 / q.forward_gain,
+        },
+        Path {
+            part, side: .Reverse, gate: reverse.turned(turn), through: port.turned(!turn),
+            junction: q.reverse, base_share: 1.0 / q.reverse_gain,
+        },
+    ]
+}
+
+pub fn Transistor.pins(q: Transistor, port: Port, x: [f64]) -> Pins {
+    let sign = q.sign()
+    let forward = sign * q.forward.current(sign * (x[q.base] - x[port.n]))
+    let reverse = sign * q.reverse.current(sign * (x[q.base] - x[port.p]))
+    let collector = forward - reverse - reverse / q.reverse_gain
+    let base = forward / q.forward_gain + reverse / q.reverse_gain
+    Pins { collector, base, emitter: -collector - base }
+}

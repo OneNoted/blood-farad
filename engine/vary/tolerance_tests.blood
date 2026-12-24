@@ -1,0 +1,50 @@
+namespace farad
+
+test "mixed absolute, relative, linked and opposing endpoints remain on the same axis" {
+    let c = read_circuit(THERMISTOR)?
+    let spec = c.read_tolerances("Rtop 1% pair\nRbottom 10ohm -PAIR\nVrail 30mV\nRprobe 2% +pair", .Steady)?
+    assert spec.groups.len() == 2 && spec.spreads.len() == 4
+    let draws = Sampling.Corners.draws(2)?
+    assert draws.count == 4
+    let corners = [spec.settings(draws.next()) for _ in 0u64..4]
+    assert corners[0][0] == 9900.0 && corners[0][1] == 10010.0 && corners[0][3] == 11760.0
+    assert corners[1][0] == 10100.0 && corners[1][1] == 9990.0 && corners[1][3] == 12240.0
+    assert corners[0][2] == corners[1][2] && near(corners[2][2], 3.33, 1e-14)
+    assert corners[2][0] == corners[0][0] && corners[3][0] == corners[1][0] && corners[3][2] == corners[2][2]
+    let work = c.clone()
+    work.apply(spec, corners[3])?
+    assert work.find_parameter("rbottom")?.nominal == 9990.0 && c.find_parameter("rbottom")?.nominal == 10000.0
+}
+
+test "negative bias spreads use absolute magnitude and zero bias can have absolute drift" {
+    let c = read_circuit("Vneg b 0 -3\nVzero z 0 0\nR1 b z 1k")?
+    let values = c.read_tolerances("Vneg 10%\nVzero 5mV", .Steady)?.settings([1.0, -1.0])
+    assert near(values[0], -2.7, 1e-14) && values[1] == -0.005
+    assert (try c.read_tolerances("Vzero 2%", .Steady)) is .Err
+}
+
+test "tolerance files reject duplicates, invalid units and endpoints outside device ranges" {
+    let c = read_circuit(PREAMP)?
+    for text in [
+        "", "Rtop 0%", "Rtop 100%", "Rtop 1V", "Cin 3%", "Rbias 1%\nRBIAS 2%", "Rc 2% --group", "Qgain[bf] 151",
+        "Qgain[is] 5e-15", "Re 1e-24%", "Re 0.5% group extra",
+    ] { assert (try c.read_tolerances(text, .Steady)) is .Err }
+    assert c.read_tolerances("Cin 2%", .Swinging)?.spreads.len() == 1
+    assert message(try c.read_tolerances("\nRtop 1%\nRbias bad", .Steady)).starts_with("line 3:")
+}
+
+test "seeded draws stay inside the box and reproduce a known sequence" {
+    let sampling = Sampling.Uniform { count: 100, seed: 1 }
+    let (a, b) = (sampling.draws(2)?, sampling.draws(2)?)
+    let first = a.next()
+    assert near(first[0], 2.0 * 48271.0 / 2147483647.0 - 1.0, 1e-15) && a.state == 182605794 && first == b.next()
+    for _ in 1u64..100 {
+        let x = a.next()
+        assert x == b.next()
+        for value in x { assert value > -1.0 && value < 1.0 }
+    }
+    assert (try Sampling.Corners.draws(13)) is .Err && Sampling.Corners.draws(12)?.count == 4096
+    for bad in [Sampling.Uniform { count: 1, seed: 1 }, Sampling.Uniform { count: 9, seed: 0 }, Sampling.Uniform { count: 9, seed: 2147483647 }] {
+        assert (try bad.draws(2)) is .Err
+    }
+}

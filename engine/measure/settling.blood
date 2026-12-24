@@ -1,0 +1,62 @@
+namespace farad
+
+@derive(std.Json)
+pub struct Settling {
+    pub signal: Signal
+    pub initial: f64
+    pub target: f64
+    pub final_error: f64
+    pub transition: Option<Edge> = .None
+    pub peak: f64
+    pub peak_s: f64
+    pub overshoot: f64
+    pub undershoot: f64
+    pub band: f64
+    pub settled_s: Option<f64>
+    pub always_in_band: bool
+}
+
+pub fn Settling.of(
+    signal: Signal,
+    times: [f64],
+    values: [f64],
+    initial: f64,
+    target: f64,
+    band: f64,
+) -> Settling fails { Fault } {
+    if !(band > 0.0 && band < 1.0) { fail refused("the settling band must lie between 0% and 100%") }
+    let (low, high, rising) = (initial.min(target), initial.max(target), target > initial)
+    let span = high - low
+    let (bottom, top) = (target - band * span, target + band * span)
+    if !(bottom < target && top > target && top.is_finite()) { fail refused("the settling band is too narrow for these levels") }
+    let stats = Statistics.of(signal, times, values)?
+    let (above, below) = ((stats.maximum - high).max(0.0) / span, (low - stats.minimum).max(0.0) / span)
+    let last = times.len() - 1
+    let settling = Settling {
+        signal: signal.clone(), initial, target, band,
+        final_error: finite(values[last] - target, "the final error")?,
+        peak: if rising { stats.maximum } else { stats.minimum },
+        peak_s: if rising { stats.maximum_s } else { stats.minimum_s },
+        overshoot: if rising { above } else { below }, undershoot: if rising { below } else { above },
+        settled_s: .Some(times[0]), always_in_band: true,
+    }
+    for edge in find_edges(times, values, low, high)? {
+        if edge.rising == rising {
+            settling.transition = .Some(edge)
+            break
+        }
+    }
+    let k = times.len()
+    while k > 0 {
+        k -= 1
+        if values[k] >= bottom && values[k] <= top { continue }
+        settling.always_in_band = false
+        settling.settled_s = .None
+        if k < last {
+            let step = Step { from: times[k], to: times[k + 1], a: values[k], b: values[k + 1] }
+            settling.settled_s = .Some(step.crossing(if values[k] > top { top } else { bottom }))
+        }
+        break
+    }
+    settling
+}

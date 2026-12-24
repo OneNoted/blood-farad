@@ -1,0 +1,70 @@
+namespace farad
+
+test "load quoted differential readings with uncertainties on a descending grid" {
+    let text = "\"Rprobe [ohm]\", \"v(sense,ref) [V]\", sigma [V]\r\n12k,135.8mV,1m\r\n10k,0.0,\"500uV\"\r\n"
+    let data = read_circuit(BRIDGE)?.read_readings(text)?
+    assert data.axis.name == "rprobe" && data.probe.signal.name == "v(sense,ref)" && data.reference is .None
+    assert data.x == [12000.0, 10000.0] && data.weighted
+    assert near(data.y[0], 0.1358, 1e-14) && near(data.sigma[1], 0.0005, 1e-14)
+}
+
+test "accept frequency responses with voltage ratios or transimpedance" {
+    let c = read_circuit(LOWPASS)?
+    let gain = c.read_readings("\"frequency [Hz]\",\"mag(v(out)/v(in))\"\n100,0.998\n1kHz,0.847")?
+    assert gain.signal.unit is .One && gain.reference is .Some(_) && gain.x == [100.0, 1000.0]
+    assert gain.swept is .None && !gain.weighted
+    let impedance = c.read_readings("frequency [Hz],mag(v(out)/i(c1)) [ohm],sigma [ohm]\n1k,1592,2")?
+    assert impedance.signal.unit is .Ohm && impedance.sigma == [2.0]
+}
+
+test "readings reject ambiguous units, missing values, drift and duplicates" {
+    let c = read_circuit(LOWPASS)?
+    for text in [
+        "", "x,y", "\n ,\"\"\n1,0", "R1 [V],v(out) [V]\n1,2", "C1 [F],v(out) [V]\n1,0", "R1 [ohm],v(out) [A]\n1,2",
+        "R1 [ohm],v(out) [V],sigma [W]\n1,2,3", "frequency [Hz],v(out) [V]\n5,0", "R1 [ohm],v(out) [V]",
+        "frequency [Hz],mag(v(out)/i(c1)/v(in))\n1,0", "frequency [Hz],mag(v(out)) [V]\n0,2",
+        "frequency [Hz],mag(v(out)) [V]\n1,-1", "frequency [Hz],mag(p(r1)) [W]\n1,1", "R1 [ohm],v(out) [V]\n-1,2",
+        "\"R1 [ohm],v(out) [V]\n1,2", "R1 [ohm],v(out) [V],sigma [V]\n1,2,0",
+    ] { assert (try c.read_readings(text)) is .Err }
+    for row in ["3k", "3k,", ",1", "3k,\"bad", "3k,\"1\"x", "2k,3", "100,5", "4k,2,1", "3k,NaN", "2,3,4,5"] {
+        assert message(try c.read_readings("R1 [ohm],v(out) [V]\n1k,1\n2k,2\n$row")).starts_with("line 4:")
+    }
+}
+
+test "signed errors, scaled RMS and uncertainty weighting use each reading exactly once" {
+    let c = read_circuit(LOWPASS)?
+    let data = c.read_readings("Vsig [V],v(out) [V],sigma [V]\n1,4,0.5\n7,3,2")?
+    let report = data.compare("", c.predict(data)?)?
+    let rows = [[cell(report.curves, k, j) for j in 0u64..6] for k in 0u64..2]
+    assert rows == [[1.0, 4.0, 1.0, -3.0, 0.5, -6.0], [7.0, 3.0, 7.0, 4.0, 2.0, 2.0]]
+    let stats = report.stats
+    assert stats.max_abs == 4.0 && stats.worst_at == 7.0 && stats.bias == 0.5
+    assert near(stats.rms, 12.5f64.sqrt(), 1e-14) && near(stats.standardized_rms ?? 0.0, 20.0f64.sqrt(), 1e-14)
+}
+
+test "extreme residuals need no squaring in original units" {
+    let c = read_circuit(LOWPASS)?
+    let data = c.read_readings("Vsig [V],v(out) [V]\n1,0\n2,0")?
+    let stats = Errors.of(data, [1e300, -1e300])?
+    assert stats.rms == 1e300 && stats.bias == 0.0 && stats.worst_at == 1.0 && stats.standardized_rms is .None
+    assert Errors.of(data, [0.0, 0.0])?.rms == 0.0
+    assert (try Errors.of(c.read_readings("Vsig [V],v(out) [V],sigma [V]\n1,0,1e-250")?, [1e100])) is .Err
+}
+
+test "evaluate each irregular frequency without interpolating a grid" {
+    let c = read_circuit(LOWPASS)?
+    let data = c.read_readings(LOWPASS_READINGS)?
+    let curve = c.predict(data)?
+    for k in 0..curve.len() { assert near(curve[k], 1.0 / (std.f64.TAU * data.x[k] * 1e-4).hypot(1.0), 1e-12) }
+    let tied = read_circuit("Vin in 0 AC 1\nVref ref 0 0\nR1 in ref 1k")?
+    let why = message(try tied.predict(tied.read_readings("frequency [Hz],mag(v(in)/v(ref))\n2k,0.5")?))
+    assert why.contains("reference") && why.contains("2000")
+}
+
+test "meter loading produces a larger error than the stated bench uncertainty" {
+    let c = read_circuit(BRIDGE)?
+    let data = c.read_readings(BRIDGE_READINGS)?
+    let report = data.compare("", c.predict(data)?)?
+    assert report.stats.samples == 10 && (report.stats.standardized_rms ?? 0.0) > 30.0
+    assert near(cell(report.curves, 6, 2), 0.1358024691358024, 1e-12)
+}

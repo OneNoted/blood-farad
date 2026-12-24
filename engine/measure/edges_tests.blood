@@ -1,0 +1,30 @@
+namespace farad
+
+priv fn pulse_timing(options: str, signal: str, high: f64) -> Timing fails { Fault } {
+    let .Tran { run } = read_analysis("tran $options $signal")? else { fail refused("not a transient") }
+    let record = run.run(read_circuit(PULSE)?)?
+    Timing.of(record.signals[0], record.times, record.values[0], 0.0, high)?
+}
+
+test "interpolation recovers complete pulse edges and duty across sparse samples" {
+    let result = pulse_timing("230u 2m --edges", "v(in)", 3.3)?
+    assert result.edges.len() == 8 && result.cycles.len() == 3 && near(result.edges[0].midpoint_s, 51e-6, 1e-14)
+    assert near(result.mean_rise_s ?? 0.0, 1.6e-6, 1e-14) && near(result.mean_fall_s ?? 0.0, 1.6e-6, 1e-14)
+    assert near(result.frequency_hz ?? 0.0, 2000.0, 1e-8) && near(result.duty ?? 0.0, 0.504, 1e-13)
+}
+
+test "partial edges, reversals and threshold grazing do not inflate pulse counts" {
+    let times = [k.to_f64() for k in 0u64..11]
+    let values: Vec<f64> = [0.3, 1.0, 0.2, 1.0, 0.0, 0.55, 0.4, 0.6, 0.9, 0.9, 0.2]
+    let edges = find_edges(times, values, 0.0, 1.0)?
+    assert edges.len() == 2 && !edges[0].rising && edges[1].rising
+    assert near(edges[0].midpoint_s, 3.5, 1e-14) && near(edges[1].midpoint_s, 6.5, 1e-14) && edges[1].end_s == 8.0
+    assert (try find_edges(times, values, 1.0, 0.0)) is .Err
+}
+
+test "a capture that starts high uses falling edges to delimit periods" {
+    let result = pulse_timing("10u 1.5m --from 100u --edges", "v(in)", 3.3)?
+    assert !result.edges[0].rising && result.cycles.len() == 2 && near(result.duty ?? 0.0, 0.504, 1e-12)
+    assert pulse_timing("10u 100u --edges", "v(in)", 3.3)?.frequency_hz is .None
+    assert pulse_timing("10u 100u --edges", "v(out)", 5.0)?.edges.is_empty()
+}

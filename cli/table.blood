@@ -1,0 +1,81 @@
+namespace farad.cli
+
+@derive(Copy, Eq)
+pub enum Format { Text, Json, Csv }
+
+@derive(std.Json)
+pub struct Table {
+    title: str = ""
+    columns: Vec<farad.Signal>
+    rows: Vec<Vec<Option<f64>>> = []
+}
+
+pub fn Table.of(curves: farad.Curves) -> Table {
+    let table = Table { title: curves.title.clone(), columns: [curves.axis.clone()] }
+    for channel in curves.channels { table.columns.push(channel.label()) }
+    for k in 0..curves.x.len() {
+        let row: Vec<Option<f64>> = [.Some(curves.x[k])]
+        for channel in curves.channels { row.push(channel.values[k]) }
+        table.rows.push(move row)
+    }
+    table
+}
+
+pub fn Table.point(circuit: farad.Circuit, probes: Vec<farad.Probe>) -> Table fails { farad.Fault } {
+    let x = circuit.bias()?.x
+    Table {
+        title: circuit.title.clone(), columns: [probe.signal.clone() for probe in probes],
+        rows: [[.Some(circuit.read(probe, x)?) for probe in probes]],
+    }
+}
+
+pub fn Table.trials(study: farad.Study, witnesses: Vec<farad.Witness>) -> Table fails { farad.Fault } {
+    let count = farad.Signal { name: "trial", unit: .One }
+    let table = Table { columns: [count] }
+    table.columns.append_cloned(study.parameters)
+    table.columns.push(study.signal.clone())
+    let checked = !study.limits.is_open()
+    if checked { table.columns.push(farad.Signal { name: "pass", unit: .One }) }
+    if table.columns.len() * witnesses.len() > 250_000 { fail farad.too_many("CSV cells, use fewer samples", 250_000) }
+    for witness in witnesses {
+        let row: Vec<Option<f64>> = [.Some(witness.trial.to_f64())]
+        for value in witness.settings { row.push(.Some(value)) }
+        row.push(.Some(witness.value))
+        if checked { row.push(.Some(if study.limits.admit(witness.value) { 1.0 } else { 0.0 })) }
+        table.rows.push(move row)
+    }
+    table
+}
+
+pub fn Table.print(table: Table, format: Format) -> str {
+    match format {
+        .Json => std.json.encode(table),
+        .Csv => table.csv(),
+        .Text => table.text(),
+    }
+}
+
+priv fn Table.text(table: Table) -> str {
+    let out = if table.title == "" { "" } else { "${table.title}\n" }
+    out.push(std.text.join([column.name.clone() for column in table.columns], "  "))
+    for row in table.rows {
+        out.push("\n")
+        for k in 0..row.len() {
+            if k > 0 { out.push("  ") }
+            if row[k] is .Some(value) { out.push(farad.show(value, table.columns[k].unit)) } else { out.push("–") }
+        }
+    }
+    out
+}
+
+priv fn Table.csv(table: Table) -> str {
+    let out = std.text.join([std.json.encode(column.label()) for column in table.columns], ",")
+    for row in table.rows {
+        out.push("\n")
+        for k in 0..row.len() {
+            if k > 0 { out.push(",") }
+            if row[k] is .Some(value) { out.push(std.json.encode(value)) }
+        }
+    }
+    out
+}

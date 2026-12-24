@@ -1,0 +1,48 @@
+namespace farad
+
+test "suffixes accept a decimal, exponent and matching optional unit" {
+    assert read_quantity("-3.3V", .Volt)? == -3.3 && read_quantity("100mV", .Volt)? == 0.1
+    assert read_quantity("2.2kOhm", .Ohm)? == 2200.0 && read_quantity("1KΩ", .Ohm)? == 1000.0
+    assert read_quantity("1M", .Ohm)? == 0.001 && read_quantity("4MEG", .Ohm)? == 4000000.0
+    assert read_quantity("+.5e-2k", .Volt)? == 5.0
+    assert near(read_quantity("1µA", .Ampere)?, 1e-6, 1e-18) && near(read_quantity("1μA", .Ampere)?, 1e-6, 1e-18)
+    assert read_quantity("1F", .Farad)? == 1.0 && read_quantity("1f", .Farad)? < 1e-14
+}
+
+test "invalid numbers and mismatched units never silently change component values" {
+    for word in ["", "+", "1.2.3", "2e-V", "1e400", "1e-500", "1e308k", "NaN", "1A", "3mmV", "1 k"] {
+        assert (try read_quantity(word, .Volt)) is .Err
+    }
+    assert read_quantity("0e-500", .Volt)? == 0.0
+    assert (try read_resistance("-10")) is .Err && (try read_resistance("0")) is .Err
+    assert message(try read_quantity("1A", .Volt)) == "'1A' is not a value in V"
+}
+
+test "a percentage needs its sign" {
+    assert read_fraction("2%")? == 0.02
+    assert (try read_fraction("2")) is .Err && (try read_fraction("-2%")) is .Err
+}
+
+test "engineering display carries into the next decade and preserves tiny residuals" {
+    assert show(999.9999999, .Volt) == "1 kV"
+    assert show(-5.12345671e-20, .Ampere) == "-5.123457e-20 A"
+    assert show(1e30, .Volt) == "1e30 V" && show(0.0, .Ampere) == "0 A"
+    assert show(0.05, .One) == "0.05" && show_percent(0.05) == "5%"
+    assert show(-27.95880017, .DecibelCarrier) == "-27.9588 dBc"
+}
+
+test "every unit symbol survives JSON" {
+    for unit in [Unit.One, Unit.Ohm, Unit.VoltSecond, Unit.AmperePerRootHertz, Unit.DecibelSiemens] {
+        assert std.json.decode<Unit>(std.json.encode(unit))? == unit
+    }
+    assert std.json.encode(Unit.One) == "\"\"" && std.json.encode(Unit.Volt) == "\"V\""
+    assert (try std.json.decode<Unit>("\"parsec\"")) is .Err
+}
+
+test "shown quantities read back as the same value" {
+    verify.property(seed: 11, trials: 300) { mut t =>
+        let value = (t.uint_span(1, 999_999).to_f64()) * 10.0f64.pow(t.uint_span(0, 18).to_f64() - 14.0)
+        let text = show(value, .Volt).replace(" ", "")
+        (read_quantity(text, .Volt)? / value - 1.0).abs() < 1e-3
+    }
+}

@@ -1,0 +1,179 @@
+namespace farad
+
+@derive(cli.Command)
+pub struct Observation {
+    @cli.Command(positional: true, help: "Signal such as 'v(out)'") pub signal: str
+    @cli.Command(help: "Measure the AC magnitude at this frequency instead of the DC value") pub at: Option<Frequency>
+    @cli.Command(long: "ref", help: "Divide by this signal", require: "at") pub reference: Option<str>
+}
+
+@derive(cli.Command)
+pub struct Trials {
+    pub observation: Observation
+    @cli.Command(long: "min", allow_non_letter_hyphens: false, help: "Lowest value that passes") pub low: Option<str>
+    @cli.Command(long: "max", help: "Highest value that passes") pub high: Option<str>
+    @cli.Command(help: "Draw this many random trials instead of every corner") pub samples: Option<u64>
+    @cli.Command(help: "Seed of the random trials, 1 if left out", require: "samples") pub seed: Option<u64>
+}
+
+@derive(Copy, std.Json)
+pub struct Limits {
+    pub low: Option<f64> = .None
+    pub high: Option<f64> = .None
+}
+
+@derive(std.Json)
+pub struct Witness {
+    pub trial: u64
+    pub value: f64
+    pub settings: Vec<f64>
+}
+
+@derive(Copy, std.Json)
+pub struct Distribution {
+    pub mean: f64
+    pub deviation: f64
+    pub p05: f64
+    pub median: f64
+    pub p95: f64
+}
+
+@derive(Copy, Eq, std.Name, std.Json)
+pub enum Method {
+    @std.Name(text: "corners") @std.Json(rename: "corners") Corners
+    @std.Name(text: "uniform") @std.Json(rename: "uniform") Uniform
+}
+
+@derive(std.Json)
+pub struct Study {
+    pub title: str
+    pub signal: Signal
+    pub frequency: Option<f64>
+    pub parameters: Vec<Signal>
+    pub method: Method
+    pub seed: Option<u64>
+    pub count: u64
+    pub limits: Limits
+    pub passed: Option<u64>
+    pub nominal: f64
+    pub minimum: Witness
+    pub maximum: Witness
+    pub summary: Distribution
+}
+
+pub fn Observation.measurement(observation: Observation, circuit: Circuit) -> Measurement fails { Fault } {
+    let probe = circuit.probe(observation.signal)?
+    let .Some(at) = observation.at else { return Measurement { probe } }
+    Measurement.magnitude(probe, circuit.spot(at.hertz, observation.reference)?)?
+}
+
+pub fn Measurement.regime(item: Measurement) -> Regime { if item.spot is .None { .Steady } else { .Swinging } }
+
+pub fn Trials.limits(trials: Trials, unit: Unit) -> Limits fails { Fault } {
+    let limits = Limits {
+        low: if trials.low is .Some(text) { .Some(read_quantity(text, unit)?) } else { .None },
+        high: if trials.high is .Some(text) { .Some(read_quantity(text, unit)?) } else { .None },
+    }
+    if limits.low is .Some(low) && limits.high is .Some(high) && low > high { fail refused("--min is above --max") }
+    limits
+}
+
+pub fn Trials.sampling(trials: Trials) -> Sampling {
+    if trials.samples is .Some(count) { .Uniform { count, seed: trials.seed ?? 1 } } else { .Corners }
+}
+
+pub fn Limits.is_open(limits: Limits) -> bool { limits.low is .None && limits.high is .None }
+
+pub fn Limits.admit(limits: Limits, value: f64) -> bool {
+    !(limits.low is .Some(low) && value < low) && !(limits.high is .Some(high) && value > high)
+}
+
+pub fn Circuit.try_all(
+    circuit: Circuit,
+    item: Measurement,
+    tolerances: Tolerances,
+    sampling: Sampling,
+) -> Vec<Witness> fails { Fault } {
+    let draws = sampling.draws(tolerances.groups.len())?
+    let work = circuit.clone()
+    let witnesses: Vec<Witness> = Vec.with_capacity(draws.count)
+    for trial in 1..=draws.count {
+        let settings = tolerances.settings(draws.next())
+        let value = work.try_one(item, tolerances, settings) catch { fault => fail fault.at(.Trial(trial)) }
+        witnesses.push(Witness { trial, value, settings })
+    }
+    witnesses
+}
+
+priv fn Circuit.try_one(
+    mut circuit: Circuit,
+    item: Measurement,
+    tolerances: Tolerances,
+    settings: [f64],
+) -> f64 fails { Fault } {
+    circuit.apply(tolerances, settings)?
+    let values = circuit.measure([item.clone()]) catch { fault => fail tolerances.blame(fault, settings) }
+    values[0]
+}
+
+pub fn Tolerances.blame(tolerances: Tolerances, move fault: Fault, settings: [f64]) -> Fault {
+    let k = settings.len()
+    while k > 0 {
+        k -= 1
+        fault.places.push(.Setting { name: tolerances.spreads[k].parameter.signal.name.clone(), value: settings[k] })
+    }
+    fault
+}
+
+pub fn Study.of(
+    circuit: Circuit,
+    item: Measurement,
+    tolerances: Tolerances,
+    sampling: Sampling,
+    limits: Limits,
+    witnesses: [Witness],
+) -> Study fails { Fault } {
+    let (low, high) = (0u64, 0u64)
+    for k in 0..witnesses.len() {
+        if witnesses[k].value < witnesses[low].value { low = k }
+        if witnesses[k].value > witnesses[high].value { high = k }
+    }
+    let passed: Vec<u64> = [witness.trial for witness in witnesses if limits.admit(witness.value)]
+    Study {
+        title: circuit.title.clone(), signal: item.signal(), frequency: item.hz(),
+        parameters: [spread.parameter.signal.clone() for spread in tolerances.spreads],
+        method: if sampling is .Corners { .Corners } else { .Uniform },
+        seed: if sampling is .Uniform { seed, .. } { .Some(seed) } else { .None },
+        count: witnesses.len(), limits, passed: if limits.is_open() { .None } else { .Some(passed.len()) },
+        nominal: circuit.measure([item.clone()])?[0],
+        minimum: witnesses[low].clone(), maximum: witnesses[high].clone(),
+        summary: Distribution.of([witness.value for witness in witnesses])?,
+    }
+}
+
+pub fn Distribution.of(move values: Vec<f64>) -> Distribution fails { Fault } {
+    if values.is_empty() { fail refused("there are no readings to summarize") }
+    let scale = largest(values, 0.0)
+    if scale == 0.0 { scale = 1.0 }
+    let (center, squares) = (0.0f64, 0.0f64)
+    for k in 0..values.len() {
+        let x = values[k] / scale
+        let step = x - center
+        center += step / (k + 1).to_f64()
+        squares += step * (x - center)
+    }
+    values.sort()
+    let _ = finite(scale, "a reading")?
+    Distribution {
+        mean: center * scale, deviation: (squares.max(0.0) / values.len().to_f64()).sqrt() * scale,
+        p05: quantile(values, 0.05), median: quantile(values, 0.5), p95: quantile(values, 0.95),
+    }
+}
+
+priv fn quantile(sorted: [f64], fraction: f64) -> f64 {
+    let place = fraction * (sorted.len() - 1).to_f64()
+    let k = place.floor().to_u64()
+    let rest = place - k.to_f64()
+    if rest == 0.0 || sorted[k] == sorted[k + 1] { return sorted[k] }
+    sorted[k] * (1.0 - rest) + sorted[k + 1] * rest
+}

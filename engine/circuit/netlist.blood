@@ -1,0 +1,344 @@
+namespace farad
+
+priv const LONGEST_NETLIST: u64 = 1_048_576
+priv const LONGEST_LINE: u64 = 4096
+
+@derive(Copy, Eq)
+priv enum Kind {
+    Resistor
+    Capacitor
+    Inductor
+    VoltageSource
+    CurrentSource
+    VoltageAmplifier
+    Transconductor
+    CurrentAmplifier
+    Transresistor
+    Diode
+    Bipolar
+}
+
+struct Card {
+    line: u64
+    name: str
+    kind: Kind
+    nodes: Vec<u64>
+    branch: u64 = 0
+    values: Vec<str>
+}
+
+struct Model {
+    name: str
+    device: Device
+}
+
+enum Device { Diode(Junction), Bipolar(Transistor) }
+
+struct Draft {
+    title: str = ""
+    nodes: Vec<str> = ["0"]
+    grounded: bool = false
+    cards: Vec<Card> = []
+    branches: u64 = 0
+    models: Vec<Model> = []
+    analyzed: bool = false
+    ended: bool = false
+}
+
+pub fn read_circuit(text: str) -> Circuit fails { Fault } {
+    if text.len() > LONGEST_NETLIST { fail refused("the netlist is longer than 1 MiB") }
+    let draft = Draft {}
+    let number: u64 = 0
+    for raw in text.lines() {
+        number += 1
+        if raw.len() > LONGEST_LINE { fail refused("longer than $LONGEST_LINE bytes").at(.Line(number)) }
+        let line = statement(raw)
+        if line != "" { draft.read_line(line, number) catch { fault => fail fault.at(.Line(number)) } }
+    }
+    if draft.cards.is_empty() { fail refused("the netlist has no elements") }
+    if !draft.grounded { fail refused("nothing is connected to ground, call one terminal 0 or GND") }
+    draft.finish()?
+}
+
+pub fn statement(raw: str) -> str {
+    let text = raw.trim()
+    if text.starts_with("*") { return "" }
+    for i in 0..text.len() {
+        if text.byte(i) == ';' || text.byte(i) == '$' { return text[..i].trim() }
+    }
+    text
+}
+
+pub fn read_name(raw: str) -> str fails { Fault } {
+    let valid = raw.len() > 0 && raw.len() <= 64
+    for i in 0..raw.len() {
+        let c = raw.byte(i)
+        let mark = c == '_' || c == '.' || c == '-' || c == '+' || c == ':'
+        valid = valid && (mark || std.text.is_ascii_alnum(c))
+    }
+    if !valid { fail Problem.BadName(raw.clone()).fault() }
+    std.text.lower(raw)
+}
+
+pub fn read_node(raw: str) -> str fails { Fault } {
+    let name = read_name(raw)?
+    if name == "gnd" { "0" } else { name }
+}
+
+fn Draft.read_line(mut draft: Draft, line: str, number: u64) fails { Fault } {
+    if draft.ended { fail refused("nothing may follow .end") }
+    let words = line.split_whitespace()
+    if !words[0].starts_with(".") { return draft.read_card(words, number)? }
+    match std.text.lower(words[0]) {
+        ".title" if words.len() > 1 && draft.title == "" && draft.cards.is_empty() => {
+            draft.title = line[words[0].len()..].trim()
+        },
+        ".model" => draft.read_model(line)?,
+        ".op" if words.len() == 1 && !draft.analyzed => { draft.analyzed = true },
+        ".end" if words.len() == 1 => { draft.ended = true },
+        _ => fail refused("unsupported or misplaced directive '$line'"),
+    }
+}
+
+fn Draft.read_card(mut draft: Draft, words: [str], line: u64) fails { Fault } {
+    let name = read_name(words[0])?
+    if draft.cards.len() == MAX_PARTS { fail too_many("elements", MAX_PARTS) }
+    if (draft.cards.find_index { card => card.name == name }) is .Some(k) {
+        fail repeated("element first declared on line ${draft.cards[k].line},", name)
+    }
+    let kind = kind_of(name)?
+    let last = 1 + kind.terminals()
+    if words.len() <= last { fail expected(kind.usage()).at(.Part(name)) }
+    let nodes = [draft.node(word)? for word in words[1..last]]
+    let far = if kind is .Bipolar { 2u64 } else { 1 }
+    if nodes[0] == nodes[far] || (nodes.len() == 4 && nodes[2] == nodes[3]) {
+        fail refused("both terminals connect to the same node").at(.Part(name))
+    }
+    if kind.has_branch() { draft.branches += 1 }
+    let branch = draft.branches
+    if draft.nodes.len() - 1 + branch > MAX_UNKNOWNS {
+        fail too_many("unknown node voltages and branch currents", MAX_UNKNOWNS)
+    }
+    draft.cards.push(Card { line, name, kind, nodes, branch, values: words[last..].to_vec() })
+}
+
+fn Draft.node(mut draft: Draft, raw: str) -> u64 fails { Fault } {
+    let name = read_node(raw)?
+    if name == "0" { draft.grounded = true }
+    if (draft.nodes.find_index { node => node == name }) is .Some(k) { return k }
+    draft.nodes.push(move name)
+    draft.nodes.len() - 1
+}
+
+fn Draft.finish(move draft: Draft) -> Circuit fails { Fault } {
+    let nodes = draft.nodes.len()
+    for card in mut draft.cards { card.branch += nodes - 1 }
+    let parts: Vec<Part> = []
+    for card in draft.cards {
+        let element = draft.element(card) catch { fault => fail fault.at(.Part(card.name.clone())).at(.Line(card.line)) }
+        let port = if card.kind is .Bipolar { Port { p: card.nodes[0], n: card.nodes[2] } } else { card.port(0) }
+        parts.push(Part { name: card.name.clone(), line: card.line, port, element })
+    }
+    Circuit { title: draft.title.clone(), size: nodes + draft.branches, nodes: draft.nodes.clone(), parts }
+}
+
+fn Draft.element(draft: Draft, card: Card) -> Element fails { Fault } {
+    let branch = card.branch
+    match card.kind {
+        .Resistor => .Resistor { ohms: read_resistance(card.value()?)? },
+        .Capacitor => .Capacitor { farads: read_positive(card.value()?, .Farad)? },
+        .Inductor => .Inductor { henries: read_positive(card.value()?, .Henry)?, branch },
+        .VoltageSource => .VoltageSource { source: read_source(card.values, .Volt)?, branch },
+        .CurrentSource => .CurrentSource { source: read_source(card.values, .Ampere)? },
+        .VoltageAmplifier => .VoltageAmplifier { gain: read_quantity(card.value()?, .One)?, input: card.port(2), branch },
+        .Transconductor => .Transconductor { siemens: read_quantity(card.value()?, .Siemens)?, input: card.port(2) },
+        .CurrentAmplifier => .CurrentAmplifier { sensor: draft.sensor(card)?, gain: read_quantity(card.values[1], .One)? },
+        .Transresistor => .Transresistor { sensor: draft.sensor(card)?, ohms: read_quantity(card.values[1], .Ohm)?, branch },
+        .Diode => {
+            let .Diode(junction) = draft.device(card)? else { fail expected("a diode model") }
+            .Diode { junction }
+        },
+        .Bipolar => {
+            let .Bipolar(transistor) = draft.device(card)? else { fail expected("an NPN or PNP model") }
+            .Bipolar { transistor: Transistor { base: card.nodes[1], ..transistor } }
+        },
+    }
+}
+
+fn Draft.sensor(draft: Draft, card: Card) -> u64 fails { Fault } {
+    if card.values.len() != 2 { fail expected(card.kind.usage()) }
+    let name = read_name(card.values[0])?
+    let k = (draft.cards.find_index { other => other.name == name }) ?? fail unknown("sensing source", name)
+    if !(draft.cards[k].kind is .VoltageSource) { fail refused("'$name' must be an independent voltage source") }
+    draft.cards[k].branch
+}
+
+fn Draft.device(draft: Draft, card: Card) -> Device fails { Fault } {
+    let name = read_name(card.value()?)?
+    let k = (draft.models.find_index { model => model.name == name }) ?? fail unknown("model", name)
+    draft.models[k].device.clone()
+}
+
+fn Card.port(card: Card, first: u64) -> Port { Port { p: card.nodes[first], n: card.nodes[first + 1] } }
+
+fn Card.value(card: Card) -> str fails { Fault } {
+    if card.values.len() != 1 { fail expected(card.kind.usage()) }
+    card.values[0].clone()
+}
+
+fn kind_of(name: str) -> Kind fails { Fault } {
+    match name.byte(0) {
+        'r' => .Resistor,
+        'c' => .Capacitor,
+        'l' => .Inductor,
+        'v' => .VoltageSource,
+        'i' => .CurrentSource,
+        'e' => .VoltageAmplifier,
+        'g' => .Transconductor,
+        'f' => .CurrentAmplifier,
+        'h' => .Transresistor,
+        'd' => .Diode,
+        'q' => .Bipolar,
+        _ => fail refused("unsupported element '$name', names start with R C L V I E G F H D or Q"),
+    }
+}
+
+fn Kind.terminals(kind: Kind) -> u64 {
+    match kind {
+        .VoltageAmplifier | .Transconductor => 4,
+        .Bipolar => 3,
+        _ => 2,
+    }
+}
+
+fn Kind.has_branch(kind: Kind) -> bool {
+    kind is .VoltageSource | .Inductor | .VoltageAmplifier | .Transresistor
+}
+
+fn Kind.usage(kind: Kind) -> str {
+    match kind {
+        .Resistor => "Rname p n ohms",
+        .Capacitor => "Cname p n farads",
+        .Inductor => "Lname p n henries",
+        .VoltageSource => "Vname p n [DC volts] [AC volts [degrees]] [waveform]",
+        .CurrentSource => "Iname p n [DC amperes] [AC amperes [degrees]] [waveform]",
+        .VoltageAmplifier => "Ename p n control_p control_n gain",
+        .Transconductor => "Gname p n control_p control_n siemens",
+        .CurrentAmplifier => "Fname p n sensing_source gain",
+        .Transresistor => "Hname p n sensing_source ohms",
+        .Diode => "Dname anode cathode model",
+        .Bipolar => "Qname collector base emitter model",
+    }
+}
+
+fn read_source(words: [str], unit: Unit) -> Source fails { Fault } {
+    let source = Source {}
+    let end = words.len()
+    for k in 0..words.len() {
+        let word = std.text.lower(words[k])
+        if word.contains("(") || word == "pwl" || word == "sin" || word == "pulse" {
+            let wave = read_wave(std.text.join(words[k..].to_vec(), " "), unit)?
+            source.dc = wave.at(0.0)
+            source.wave = .Some(move wave)
+            end = k
+            break
+        }
+    }
+    let at: u64 = 0
+    if end == 0 && source.wave is .Some(_) { return source }
+    if at < end && !is_word(words[at], "ac") {
+        if is_word(words[at], "dc") { at += 1 }
+        if at >= end { fail expected("a value after DC") }
+        source.dc = read_quantity(words[at], unit)?
+        at += 1
+    }
+    if at < end && is_word(words[at], "ac") && (end - at == 2 || end - at == 3) {
+        let amplitude = read_quantity(words[at + 1], unit)?
+        if amplitude < 0.0 { fail refused("an AC amplitude cannot be negative, use a phase of 180 degrees") }
+        let degrees = if end - at == 3 { read_quantity(words[at + 2], .Degree)? } else { 0.0 }
+        if degrees.abs() > 360000.0 { fail refused("the AC phase is out of range") }
+        source.ac = Phasor.polar(amplitude, degrees)
+        at = end
+    }
+    if at == 0 || at != end { fail expected("[DC value] [AC amplitude [degrees]] [waveform]") }
+    source
+}
+
+fn is_word(raw: str, word: str) -> bool { std.text.lower(raw) == word }
+
+fn Draft.read_model(mut draft: Draft, line: str) fails { Fault } {
+    let usage = ".model NAME D, NPN or PNP with (PARAMETER=value ...)"
+    let open = line.find("(") ?? line.len()
+    let head = line[..open].clone().split_whitespace()
+    if head.len() != 3 { fail expected(usage) }
+    let name = read_name(head[1])?
+    if (draft.models.any { model => model.name == name }) { fail repeated("model", name) }
+    if draft.models.len() == MAX_PARTS { fail too_many("models", MAX_PARTS) }
+    let fields: Vec<ModelField> = []
+    if open < line.len() {
+        if !line.ends_with(")") { fail refused("the model parameters are not closed") }
+        fields = read_fields(line[open + 1..line.len() - 1])?
+    }
+    let device = match std.text.lower(head[2]) {
+        "d" => read_diode(fields)?,
+        "npn" => read_bipolar(.Npn, fields)?,
+        "pnp" => read_bipolar(.Pnp, fields)?,
+        _ => fail expected(usage),
+    }
+    draft.models.push(Model { name, device })
+}
+
+struct ModelField {
+    key: str
+    value: str
+}
+
+fn read_fields(text: str) -> Vec<ModelField> fails { Fault } {
+    let words = text.replace("=", " = ").replace(",", " , ").split_whitespace()
+    let fields: Vec<ModelField> = []
+    let at: u64 = 0
+    while at < words.len() {
+        if at + 2 >= words.len() || words[at + 1] != "=" { fail expected("PARAMETER=value in the model") }
+        let key = read_name(words[at])?
+        if (fields.any { field => field.key == key }) { fail repeated("model parameter", key) }
+        fields.push(ModelField { key, value: words[at + 2].clone() })
+        at += 3
+        if at < words.len() && words[at] == "," {
+            at += 1
+            if at == words.len() { fail refused("the model parameters end with a comma") }
+        }
+    }
+    fields
+}
+
+fn read_diode(fields: [ModelField]) -> Device fails { Fault } {
+    let (saturation, ideality) = (1e-14f64, 1.0f64)
+    for field in fields {
+        match field.key {
+            "is" => { saturation = Field.Saturation.read(field.value)? },
+            "n" => { ideality = Field.ForwardIdeality.read(field.value)? },
+            _ => fail refused("unsupported diode parameter '${field.key}', use IS or N"),
+        }
+    }
+    .Diode(.Exponential { saturation, ideality })
+}
+
+fn read_bipolar(polarity: Polarity, fields: [ModelField]) -> Device fails { Fault } {
+    let (saturation, forward_gain, reverse_gain) = (1e-16f64, 100.0f64, 1.0f64)
+    let (forward_ideality, reverse_ideality) = (1.0f64, 1.0f64)
+    for field in fields {
+        match field.key {
+            "is" => { saturation = Field.Saturation.read(field.value)? },
+            "bf" => { forward_gain = Field.ForwardGain.read(field.value)? },
+            "br" => { reverse_gain = Field.ReverseGain.read(field.value)? },
+            "nf" => { forward_ideality = Field.ForwardIdeality.read(field.value)? },
+            "nr" => { reverse_ideality = Field.ReverseIdeality.read(field.value)? },
+            _ => fail refused("unsupported transistor parameter '${field.key}', use IS, BF, BR, NF or NR"),
+        }
+    }
+    .Bipolar(Transistor {
+        polarity, forward_gain, reverse_gain,
+        forward: .Exponential { saturation, ideality: forward_ideality },
+        reverse: .Exponential { saturation, ideality: reverse_ideality },
+    })
+}

@@ -1,0 +1,36 @@
+namespace farad
+
+priv fn volts(times: Vec<f64>, values: Vec<f64>) -> Statistics fails { Fault } {
+    Statistics.of(Signal { name: "v(out)", unit: .Volt }, times, values)?
+}
+
+test "piecewise linear integration respects unequal spacing and the first peak time" {
+    let result = volts([0.0, 1.0, 1.5, 3.0, 5.0], [-2.0, 4.0, 4.0, -2.0, -2.0])?
+    assert result.maximum_s == 1.0 && result.minimum_s == 0.0 && result.peak_to_peak == 6.0
+    assert near(result.integral, 0.5, 1e-14) && near(result.rms, (26.0f64 / 5.0).sqrt(), 1e-14)
+    assert near(result.ac_rms, (26.0f64 / 5.0 - 0.01).sqrt(), 1e-14) && result.integral_unit is .VoltSecond
+    assert (try volts([0.0, 0.0], [1.0, 2.0])) is .Err && (try volts([0.0], [1.0])) is .Err
+}
+
+test "small ripple atop a large offset retains its RMS amplitude" {
+    let stats = volts([0.0, 0.5, 1.0], [1e12, 1e12 + 0.25, 1e12])?
+    assert stats.mean == 1e12 + 0.125 && near(stats.ac_rms, 0.25 / 12.0f64.sqrt(), 1e-15)
+    let constant = volts([0.0, 2.0], [5e200, 5e200])?
+    assert constant.rms == 5e200 && constant.ac_rms == 0.0 && constant.integral == 1e201
+    assert (try volts([0.0, 100.0], [1e307, 1e307])) is .Err
+}
+
+test "source and load energy have opposite signs and charge integrates to current times duration" {
+    let c = read_circuit("Vin in 0 2\nRload in 0 500")?
+    let record = capture(c, Plan { from: 0.0003, step: 0.0002, stop: 0.001 }, ["i(rload)", "p(rload)", "p(vin)"])?
+    let (charge, load, source) = (record.statistics(0)?, record.statistics(1)?, record.statistics(2)?)
+    assert record.times.len() == 5 && charge.integral_unit is .Coulomb && near(charge.integral, 2.8e-6, 1e-18)
+    assert load.integral_unit is .Joule && near(load.integral, 5.6e-6, 1e-18) && load.integral == -source.integral
+}
+
+test "edge captures integrate narrow pulses between requested samples" {
+    let record = capture(read_circuit(PULSE)?, Plan { step: 500e-6, stop: 0.001, edges: true }, ["v(in)"])?
+    let stats = record.statistics(0)?
+    assert near(stats.mean, 3.3 * 252.0 / 500.0, 1e-13)
+    assert near(stats.rms, 3.3 * ((250.0f64 + 4.0 / 3.0) / 500.0).sqrt(), 1e-13)
+}

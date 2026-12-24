@@ -1,0 +1,52 @@
+namespace farad
+
+priv fn capture_of(text: str) -> SpectrumCapture fails { Fault } {
+    let .Spectrum { run } = read_analysis(text)? else { fail refused("not a spectrum") }
+    run.run(read_circuit(TONES)?)?
+}
+
+test "uniform transient FFT recovers three known tones in descending order" {
+    let data = capture_of("spectrum 15.625u 256 v(out) --window rect")?
+    assert data.spectrum.bins.len() == 129 && near(data.spectrum.bins[0].peak, 1.5, 1e-12)
+    let top = data.spectrum.strongest(3)
+    assert top.len() == 3 && top[0].frequency_hz == 1000.0 && top[1].frequency_hz == 3000.0
+    assert near(top[0].peak, 1.0, 1e-12) && near(top[1].peak, 0.04, 1e-12) && near(top[2].peak, 0.03, 1e-12)
+    assert near(top[1].phase_deg ?? 0.0, -45.0, 1e-9) && near(top[2].phase_deg ?? 0.0, 30.0, 1e-9)
+    assert data.curves().x.len() == 129 && data.curves().channels[1].signal.unit is .DecibelVolt
+}
+
+test "from shifts the FFT phase reference and preserves exact count" {
+    let data = capture_of("spectrum 15.625u 256 v(out) --from 250u --remove-dc")?
+    assert near(data.start_s, 0.00025, 1e-15) && data.spectrum.samples == 256
+    assert near(data.spectrum.removed_dc ?? 0.0, 1.5, 1e-12) && near(data.spectrum.bins[4].phase_deg ?? 0.0, 90.0, 1e-10)
+    assert near(data.spectrum.bins[8].peak, 0.03, 1e-13)
+}
+
+test "spectral input rejects nonuniform or ambiguous captures and aliased sine drives" {
+    for text in [
+        "10u 16 v(out) --edges", "10u 16 v(out) --window unknown", "10u 16 v(out) v(b)", "10u 16 v(out) --window",
+        "200u 256 v(out)", "15u 250 v(out)",
+    ] { assert (try capture_of("spectrum $text")) is .Err }
+}
+
+test "a three-four-five harmonic signal has five percent distortion independent of start phase" {
+    let data = capture_of("spectrum 15.625u 256 v(out) --window rect --remove-dc --from 130u")?
+    let result = Distortion.of(data, 4, 5)?
+    assert near(result.thd, 0.05, 1e-13) && near(result.thd_db ?? 0.0, -26.02059991327962, 1e-11)
+    assert near(result.harmonics[1].ratio, 0.03, 1e-13) && near(result.harmonics[2].ratio, 0.04, 1e-13)
+    assert result.residual_ratio < 1e-12 && result.harmonics.len() == 5
+    let limited = Distortion.of(data, 4, 2)?
+    assert near(limited.thd, 0.03, 1e-13) && near(limited.residual_ratio, 0.04, 1e-13)
+}
+
+test "distortion rejects an absent fundamental, bad drive override or aliased order" {
+    let c = read_circuit(TONES)?
+    for words in ["500 v(out)", "1k v(out) --drive vbias 2", "1k v(out) --drive vfund 2A", "1k v(out) --samples 64"] {
+        let harmonics = cli.parse<Harmonics>(words.split_whitespace())?
+        assert (try harmonics.run(c)) is .Err
+    }
+    let driven = cli.parse<Harmonics>("1k v(out) --drive vfund 2 --harmonics 3".split_whitespace())?.run(c)?
+    assert near(driven.thd, 0.025, 1e-12)
+    assert (try check_orders(256, 8, 16)) is .Err
+    check_orders(256, 8, 15)?
+}

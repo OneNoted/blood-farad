@@ -1,0 +1,21 @@
+namespace farad
+
+test "complex division avoids squaring huge or tiny components" {
+    for scale in [1e-250f64, 1e250] {
+        let v = Phasor { re: scale, im: scale }.over(Phasor { re: scale, im: -scale })
+        assert v.re == 0.0 && v.im == 1.0
+    }
+}
+
+test "quarter turns are exact and other angles close" {
+    assert Phasor.polar(2.0, 180.0) == Phasor { re: -2.0 } && Phasor.polar(2.0, -90.0) == Phasor { im: -2.0 }
+    assert Phasor.polar(2.0, 450.0) == Phasor { im: 2.0 }
+    let angle = Phasor.polar(2.0, 390.0)
+    assert near(angle.re, 3.0f64.sqrt(), 1e-14) && near(angle.im, 1.0, 1e-14)
+}
+
+test "a compensated sum keeps what a plain sum loses" {
+    let sum = Sum {}
+    for term in [1e16f64, 1.0, -1e16, 1.0] { sum.add(term) }
+    assert sum.value() == 2.0
+}

@@ -1,0 +1,1599 @@
+namespace farad.cli
+
+pub const PAGE: str = r###"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">
+<title>Circuit lab</title>
+<style>
+:root {
+  color-scheme: light;
+  --paper: #fcfcfa;
+  --mist: #f0f2f1;
+  --ink: #17292d;
+  --secondary: #536368;
+  --faint: #69797e;
+  --rule: #d7dddb;
+  --accent: #006a58;
+  --selected: #dceee7;
+  --display: #101f28;
+  --darkline: #2a3d47;
+  --mono: "SFMono-Regular", "Cascadia Mono", "Adwaita Mono", Consolas, monospace;
+  font: 14px/1.5 "Inter", "Segoe UI", "Adwaita Sans", "Helvetica Neue", Arial, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+* { box-sizing: border-box }
+body, h1, h2, h3, p, pre, dl, dd { margin: 0 }
+button, input, select, summary { font: inherit; color: inherit }
+button, summary, select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 5px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  font-size: 13px;
+  font-weight: 560;
+  cursor: pointer;
+  transition: background-color .13s, border-color .13s;
+}
+button:disabled { cursor: default; opacity: .43 }
+button:not(:disabled):hover, select:hover { background-color: var(--mist) }
+button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 3px solid #0da98d;
+  outline-offset: 3px;
+}
+.plain { border-color: transparent; padding: 5px 8px; background: transparent }
+svg { flex-shrink: 0 }
+button svg, summary svg, .wave {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.symbols, .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+[hidden] { display: none !important }
+.masthead, .mast-title, .actions, .toolbar, .navigation, .screen-header, .cursor-strip, .readout-bar,
+.dialog-head, .code-head, .nav-title, .eyebrow, .mobile-nav { display: flex; align-items: center }
+.masthead, .toolbar, .screen-header, .readout-bar, .dialog-head, .code-head, .nav-title { justify-content: space-between }
+.masthead { min-height: 62px; padding: 0 28px; border-bottom: 1px solid var(--rule); gap: 18px }
+.mast-title { gap: 12px; min-width: 0 }
+.wave { width: 30px; height: 23px; color: var(--accent); stroke-width: 2.45 }
+h1 { font-size: 16px; font-weight: 680; letter-spacing: -.025em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+#lab-summary, #study-count, #version, .eyebrow, #sample-count { font: 11px/1.4 var(--mono); letter-spacing: .015em }
+#lab-summary { margin-left: 5px; padding-left: 18px; border-left: 1px solid var(--rule); color: var(--faint); white-space: nowrap }
+.actions { gap: 9px }
+#help svg { width: 20px; height: 20px }
+#export { position: relative; z-index: 4 }
+summary { background: var(--accent); border-color: var(--accent); color: white; list-style: none }
+summary:hover { background: #085746 }
+summary::-webkit-details-marker { display: none }
+summary .down { width: 14px }
+.menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 225px;
+  display: grid;
+  padding: 5px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  box-shadow: 0 12px 25px #0e222923;
+}
+.menu button { justify-content: space-between; border: 0; min-height: 38px }
+.menu b { font: 11px var(--mono); color: var(--secondary) }
+.layout { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: calc(100dvh - 62px) }
+aside { padding: 23px 12px 14px; background: var(--mist); border-right: 1px solid var(--rule); display: flex; flex-direction: column; min-width: 0 }
+.nav-title { margin: 0 12px 12px; font-size: 11px; text-transform: uppercase; letter-spacing: .13em; color: var(--secondary); font-weight: 660 }
+#studies { display: grid; gap: 2px; overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain }
+@media screen and (min-width: 921px) {
+  .masthead { position: sticky; top: 0; z-index: 3; background: var(--paper) }
+  aside { position: sticky; top: 62px; height: calc(100dvh - 62px) }
+}
+.study {
+  width: 100%; min-width: 0; min-height: 59px; padding: 9px 11px; text-align: left; gap: 8px;
+  display: grid; grid-template-columns: minmax(0, 1fr) 49px;
+  background: transparent; border: 1px solid transparent; border-radius: 7px;
+}
+.study strong, .study small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.study strong { font-size: 13px; font-weight: 600; letter-spacing: -.006em }
+.study small { color: var(--secondary); font-size: 11.5px; margin-top: 2px; font-weight: 440 }
+.study svg { width: 49px; height: 25px; color: #78878a; stroke-width: 1.45; overflow: visible }
+.study:not(:disabled):hover { background: #e4e9e7 }
+.study[aria-current="true"], .study[aria-current="true"]:hover { background: var(--selected); border-color: #b7d9ce; color: #075142 }
+.study[aria-current="true"] small, .study[aria-current="true"] svg { color: var(--accent) }
+.study[aria-current="true"] strong { font-weight: 680 }
+.nav-foot { margin: auto 12px 0; color: var(--faint); padding-top: 20px }
+.mobile-nav { display: none }
+main { width: 100%; max-width: 1600px; min-width: 0; margin: 0 auto; padding: 25px clamp(22px, 3.2vw, 56px) 36px }
+.eyebrow { gap: 11px; text-transform: uppercase; color: var(--accent); font-weight: 650; letter-spacing: .085em }
+#file { text-transform: none; color: var(--secondary); font-weight: 400; letter-spacing: .01em }
+#file::before { content: "/"; margin-right: 11px; color: #849397 }
+.study-intro h2 { font-size: clamp(26px, 2.15vw, 34px); line-height: 1.18; letter-spacing: -.038em; font-weight: 680; margin: 6px 0 7px }
+#note { max-width: 104ch; color: var(--secondary); line-height: 1.5; text-wrap: pretty; overflow-wrap: anywhere }
+.toolbar { margin: 19px 0 11px; gap: 12px; flex-wrap: wrap }
+#views, .tabs, .navigation { display: flex; align-items: center; gap: 4px }
+#views { flex-wrap: wrap; gap: 3px }
+#views button, .tabs button { background: transparent; border-color: transparent; color: var(--secondary); min-height: 31px; padding: 4px 11px; font-size: 12.5px }
+#views button:hover, .tabs button:hover { color: var(--ink); background: var(--mist) }
+#views button[aria-pressed="true"], .tabs button[aria-pressed="true"] { color: #045a4c; background: var(--selected); font-weight: 650 }
+.navigation { gap: 5px; margin-left: auto }
+.navigation button { padding: 4px 8px; min-height: 30px; border-color: transparent; color: var(--secondary); gap: 4px }
+.navigation button:hover { border-color: var(--rule) }
+.navigation #fit { border-color: var(--rule); color: var(--ink) }
+.screen {
+  --marker-a: #b9dffc;
+  --marker-b: #f7c3d7;
+  background: var(--display);
+  border-radius: 9px;
+  color: #f0f7f8;
+  box-shadow: 0 2px 3px #16242914, inset 0 0 0 1px #0c171c;
+  position: relative;
+  color-scheme: dark;
+}
+.screen-header { padding: 12px 18px 4px 15px; gap: 20px }
+#legend { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 8px }
+#legend button {
+  min-height: 28px;
+  padding: 3px 7px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #eef4f5;
+  font: 12px/1.45 var(--mono);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+#legend button:hover, #reset:hover { background: #263d48 }
+#legend button[aria-pressed="false"] { color: #83949d; text-decoration: line-through }
+#legend button[aria-pressed="false"] .swatch { background: transparent; box-shadow: inset 0 0 0 1px var(--swatch) }
+.swatch { display: inline-block; flex: none; background: var(--swatch); width: 15px; height: 3px; border-radius: 3px }
+#sample-count { color: #a4b8c2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46%; text-align: right }
+#legend .swatch.point { width: 8px; height: 8px; margin: 0 3px; border-radius: 1px; transform: rotate(45deg) }
+#stage { width: 100%; position: relative; touch-action: pan-y; cursor: crosshair }
+#stage[data-action="cursor"] { cursor: ew-resize }
+#stage[data-action="pan"] { cursor: grabbing }
+#plot { display: block; width: 100%; height: clamp(300px, 41vh, 560px); user-select: none; overflow: visible }
+#tooltip {
+  position: absolute; pointer-events: none; z-index: 2; background: #07151af7; border: 1px solid #435964;
+  color: #ebf4f6; padding: 8px 11px; border-radius: 5px; box-shadow: 0 4px 12px #0002;
+  max-width: 245px; font: 11.5px/1.65 var(--mono);
+}
+#tooltip strong { display: block; margin-bottom: 2px; font-weight: 650 }
+#tooltip div { display: flex; gap: 9px; align-items: center; justify-content: space-between }
+#tooltip div span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#tooltip div span:last-child { white-space: nowrap }
+.cursor-strip { padding: 12px 20px; min-height: 55px; border-top: 1px solid var(--darkline); gap: 15px; flex-wrap: wrap }
+.cursor-control { display: flex; align-items: center; gap: 6px; --cursor: var(--marker-a) }
+.cursor-control.b { --cursor: var(--marker-b) }
+.cursor-control button, #reset {
+  min-height: 24px; width: 24px; padding: 2px; border: 1px solid #536775; border-radius: 4px;
+  background: transparent; color: var(--cursor); font: 650 12px/1 var(--mono);
+}
+.cursor-control button[aria-pressed="true"], .cursor-control button:hover { background: var(--cursor); color: var(--display); border-color: var(--cursor) }
+.cursor-control input {
+  width: 111px; min-height: 28px; background: #192e39; color: #f5f8fa;
+  border: 1px solid #364d5a; border-radius: 4px; padding: 3px 7px; font: 12.5px/1.35 var(--mono);
+}
+.cursor-control input:focus { border-color: var(--cursor) }
+.cursor-control input:invalid { outline: 2px solid #f09380 }
+#difference { font: 12.5px/1.3 var(--mono); white-space: nowrap; color: #e5eef0 }
+#difference span { color: #a7bbc6; padding-right: 6px }
+#snap-label { display: flex; align-items: center; gap: 6px; margin-left: auto; font-size: 12px; cursor: pointer; color: #c3d2d7 }
+#snap { margin: 0; accent-color: #71d7c6; width: 14px; height: 14px }
+#reset { color: #cddee4; border-color: transparent }
+#reset svg { width: 16px; height: 16px }
+.readouts { margin-top: 18px }
+.readout-bar { margin-bottom: 10px; gap: 10px; flex-wrap: wrap }
+.tabs { flex-wrap: wrap }
+#choice { margin: 0 0 10px 1px; color: var(--secondary); font-size: 13px; overflow-wrap: anywhere }
+#choice strong { color: var(--ink); font-weight: 630 }
+.limit-name small { color: var(--secondary); font-weight: 500; display: block }
+.limit-name button { min-height: 24px; font-size: inherit; padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; text-underline-offset: 3px }
+.limit-status { color: var(--accent); font-family: inherit; font-weight: 600 }
+.limit-status.miss { color: #a12912 }
+.limit-status small { display: block; color: var(--secondary); font-weight: 500 }
+.noise-share { background: linear-gradient(to right,#dbf1e9 var(--portion),transparent var(--portion)) left bottom / 100% 4px no-repeat }
+.noise-share strong { font-weight: 600 }
+.noise-share small, .noise-source small { display: block; color: var(--secondary); font-size: 11px }
+#measurement-note { color: var(--secondary); font-size: 12px; text-align: right }
+.numbers { overflow: auto; border-top: 1px solid var(--rule) }
+table { width: 100%; border-collapse: collapse; text-align: right; white-space: nowrap; font-size: 12.5px; font-variant-numeric: tabular-nums }
+td, th { padding: 9px 12px; border-bottom: 1px solid var(--rule); line-height: 1.5 }
+th { font-weight: 580; color: var(--secondary) }
+thead .swatch { margin: 0 7px 3px 0 }
+thead th { font-size: 11.5px; background: #f2f5f3 }
+th:first-child { text-align: left }
+tbody th { color: var(--ink); max-width: 300px; white-space: normal; overflow-wrap: anywhere }
+tbody tr:hover { background: #f3f8f6 }
+tbody .swatch { margin: 0 9px 2px 0; height: 9px; width: 9px; border-radius: 50%; box-shadow: inset 0 0 0 1px #091a242d }
+td { font-family: var(--mono); color: #1a3039 }
+tbody .empty { color: var(--faint) }
+dialog {
+  width: min(94vw, 620px); max-height: 88vh; border: 1px solid #bcc8c6; background: var(--paper);
+  color: var(--ink); border-radius: 12px; padding: 0; box-shadow: 0 20px 70px #14262838;
+}
+dialog::backdrop { background: #0e1e2863 }
+.dialog-head { padding: 13px 15px 13px 22px; border-bottom: 1px solid var(--rule); background: var(--paper); position: sticky; top: 0 }
+.dialog-head h2 { font-size: 19px; letter-spacing: -.025em }
+.dialog-body { padding: 18px 22px 24px; overflow-wrap: anywhere }
+.dialog-body h3 { font-size: 13px; margin: 18px 0 7px; font-weight: 650 }
+.dialog-body p { color: var(--secondary) }
+.code-head h3 { margin: 0 }
+.code-head { margin: -4px 0 7px }
+pre { background: #12242e; color: #eaf3f3; font: 12.5px/1.6 var(--mono); padding: 13px 16px; border-radius: 7px; overflow-wrap: anywhere; white-space: pre-wrap }
+dl { display: grid; grid-template-columns: minmax(95px, 1fr) 2fr; gap: 6px 16px }
+dt { font-weight: 600 }
+dd { color: var(--secondary) }
+#settings dd { font: 12.5px/1.7 var(--mono) }
+.shortcuts { padding-top: 17px }
+kbd { border: 1px solid var(--rule); border-bottom-width: 2px; font: 12px var(--mono); padding: 1px 5px; border-radius: 4px; background: var(--mist) }
+@media (min-width: 1550px) {
+  .layout { grid-template-columns: 274px minmax(0, 1fr) }
+  .study { min-height: 66px; padding-inline: 14px }
+  .study strong { font-size: 14px }
+  .study small { font-size: 12px }
+}
+@media (max-width: 1140px) {
+  .layout { grid-template-columns: 212px minmax(0, 1fr) }
+  .study { grid-template-columns: minmax(0, 1fr) 35px; padding-inline: 8px }
+  .study svg { width: 35px }
+  .cursor-strip { padding-inline: 15px; gap: 10px }
+  .cursor-control input { width: 97px }
+  #legend { gap: 2px }
+  #sample-count { font-size: 10px }
+}
+@media (max-width: 920px) {
+  .layout { display: block }
+  .masthead { padding-inline: 20px }
+  .mobile-nav { display: flex; gap: 12px; margin-bottom: 20px }
+  .mobile-nav label { font-size: 12px; font-weight: 600; color: var(--secondary) }
+  #picker { flex: 1; min-width: 0 }
+  main { padding: 16px 20px 24px }
+  aside, #lab-summary { display: none }
+}
+@media (max-width: 690px) {
+  .masthead { gap: 7px; padding: 0 12px; min-height: 54px }
+  .mast-title { gap: 7px }
+  .wave { width: 22px }
+  h1 { font-size: 14px }
+  .actions { gap: 5px }
+  .actions button, summary { min-height: 32px; font-size: 12px; padding: 4px 8px; gap: 5px }
+  .actions #help { padding: 4px }
+  #help svg { width: 18px; height: 18px }
+  #circuit svg, summary .down { display: none }
+  main { padding: 14px 12px 30px }
+  .mobile-nav { margin-bottom: 15px }
+  .study-intro h2 { font-size: 24px; margin-block: 4px 6px }
+  #note { font-size: 13px }
+  .toolbar { gap: 7px; margin: 13px 0 8px }
+  #views button, .tabs button { padding-inline: 8px; font-size: 12px }
+  .navigation { gap: 1px }
+  .navigation button { padding-inline: 6px }
+  .screen-header { padding: 8px 9px 2px; gap: 4px }
+  #sample-count { display: none }
+  #legend button { font-size: 11px; padding-inline: 4px; gap: 5px }
+  #legend .swatch { width: 12px }
+  #plot { height: clamp(250px, 37vh, 340px) }
+  .cursor-strip { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 28px; gap: 9px 12px; padding: 10px 12px }
+  .cursor-control { flex: 1; min-width: 0 }
+  .cursor-control input { flex: 1; width: 0; min-width: 0; font-size: 13px }
+  .cursor-control button, #reset { min-height: 28px; width: 28px }
+  #difference { grid-column: 1; grid-row: 2; font-size: 11.5px }
+  #snap-label { grid-column: 2/4; grid-row: 2; font-size: 11.5px }
+  #reset { grid-column: 3; grid-row: 1 }
+  .readout-bar { margin-bottom: 8px }
+  #measurement-note { font-size: 11px }
+  th, td { padding: 8px 6px; font-size: 11.5px }
+  thead th { font-size: 10.5px }
+  tbody th { min-width: 80px }
+  .numbers { scrollbar-width: thin }
+  .dialog-body { padding: 16px }
+}
+@media (max-width: 640px) {
+  .limits, .limits tbody { display: block }
+  .limits thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  .limits tr { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 5px 8px; padding: 10px 0; border-bottom: 1px solid var(--rule) }
+  .limits td, .limits th { padding: 0; border: 0 }
+  .limits td[data-label] { grid-column: 1/3; display: flex; justify-content: space-between; gap: 8px; white-space: normal; overflow-wrap: anywhere }
+  .limits td[data-label]::before { content: attr(data-label); font-family: inherit; color: var(--secondary); white-space: nowrap }
+  .limits .limit-status { grid-column: 2; grid-row: 1 }
+}
+@media (max-width: 410px) {
+  .mast-title svg { display: none }
+  .masthead { padding-inline: 10px }
+  #circuit, summary { padding-inline: 7px }
+  summary svg { display: none }
+  .cursor-strip { gap: 7px; padding-inline: 8px }
+  .cursor-control input { padding-inline: 4px; font-size: 12px }
+  #measurement-note { max-width: 130px }
+}
+@media (max-height: 930px) and (min-width: 921px) {
+  #plot { height: clamp(270px, calc(100dvh - 560px), 370px) }
+  th, td { padding-block: 7px }
+  .readouts { margin-top: 13px }
+  main { padding-bottom: 16px }
+}
+@media (max-height: 785px) and (min-width: 921px) {
+  .study { min-height: 51px; padding-block: 6px }
+  aside { padding-top: 17px }
+  main { padding-top: 18px }
+  .toolbar { margin-block: 13px 9px }
+  .readouts { margin-top: 12px }
+  #plot { height: clamp(254px, 38vh, 320px) }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important }
+}
+@media print {
+  .masthead { padding: 0 }
+  aside, .actions, .mobile-nav, .navigation, #snap-label, #reset, [aria-pressed="false"] { display: none !important }
+  .layout { display: block }
+  main { padding: 15px 0 }
+  .screen { print-color-adjust: exact; break-inside: avoid }
+  #plot { height: 330px }
+  .readouts { break-inside: avoid }
+}
+</style>
+</head>
+<body>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<symbol id="i-wave" viewBox="0 0 32 24"><path d="M1 12h4l3-8 5 16 5-16 5 16 3-8h5"/></symbol>
+<symbol id="i-circuit" viewBox="0 0 24 24"><path d="M3 5h5m8 0h5v14h-7M3 5v14h7M8 3h8v4H8zM10 15v8m4-8v8"/></symbol>
+<symbol id="i-save" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+<symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 2.8c-1 .4-1 1-1 2M12 17v.1"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+<symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+<symbol id="i-fold" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+<symbol id="i-redo" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1.4 7M4 4v6h6"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 5V3H4v13h1"/></symbol>
+<symbol id="i-range" viewBox="0 0 24 24"><path d="M4 4v16m16-16v16M8 12h8m-6-3-3 3 3 3m4-6 3 3-3 3"/></symbol>
+</svg>
+<header class="masthead">
+  <div class="mast-title">
+    <svg aria-hidden="true" class="wave"><use href="#i-wave"/></svg>
+    <h1 id="lab-title">Circuit lab</h1>
+    <span id="lab-summary"></span>
+  </div>
+  <div class="actions">
+    <button id="help" class="plain" aria-label="Keyboard shortcuts and scope help" title="Scope help (?)"><svg><use href="#i-help"/></svg></button>
+    <button id="circuit"><svg><use href="#i-circuit"/></svg>Circuit</button>
+    <details id="export">
+      <summary><svg><use href="#i-save"/></svg>Export<svg class="down"><use href="#i-fold"/></svg></summary>
+      <div class="menu">
+        <button id="csv">Visible traces <b>CSV</b></button>
+        <button id="svg">Current plot <b>SVG</b></button>
+        <button id="raw">Complete session <b>JSON</b></button>
+      </div>
+    </details>
+  </div>
+</header>
+<div class="layout">
+  <aside>
+    <h2 class="nav-title"><span>Studies</span><span id="study-count"></span></h2>
+    <nav id="studies" aria-label="Circuit studies"></nav>
+    <div class="nav-foot" id="version"></div>
+  </aside>
+  <main>
+    <div class="mobile-nav">
+      <label for="picker">Study</label>
+      <select id="picker"></select>
+    </div>
+    <section class="study-intro" aria-labelledby="study-title">
+      <div class="eyebrow"><span id="kind"></span><span id="file"></span></div>
+      <h2 id="study-title" tabindex="-1"></h2>
+      <p id="note"></p>
+    </section>
+    <section id="instrument" aria-label="Signal comparison">
+      <div class="toolbar">
+        <div id="views" role="group" aria-label="Measurement view"></div>
+        <div class="navigation" role="group" aria-label="Plot range">
+          <button id="zoom-out" title="Zoom out (−)" aria-label="Zoom out"><svg><use href="#i-minus"/></svg></button>
+          <button id="zoom-in" title="Zoom in (+)" aria-label="Zoom in"><svg><use href="#i-plus"/></svg></button>
+          <button id="between" title="Show between cursors" aria-label="Show between cursors"><svg><use href="#i-range"/></svg></button>
+          <button id="fit" title="Fit full range (0)" aria-label="Fit full range"><svg><use href="#i-fit"/></svg>Fit</button>
+        </div>
+      </div>
+      <div class="screen">
+        <div class="screen-header">
+          <div id="legend" role="group" aria-label="Trace visibility"></div>
+          <span id="sample-count"></span>
+        </div>
+        <div id="stage">
+          <svg id="plot" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="plot-title plot-desc"></svg>
+          <div id="tooltip" hidden></div>
+        </div>
+        <div class="cursor-strip" id="cursors">
+          <div class="cursor-control a">
+            <button id="select-a" aria-label="Activate cursor A" title="Set cursor A on the plot (A)">A</button>
+            <input id="position-a" aria-label="Cursor A position" spellcheck="false" autocomplete="off">
+          </div>
+          <div class="cursor-control b">
+            <button id="select-b" aria-label="Activate cursor B" title="Set cursor B on the plot (B)">B</button>
+            <input id="position-b" aria-label="Cursor B position" spellcheck="false" autocomplete="off">
+          </div>
+          <div id="difference"></div>
+          <label id="snap-label"><input type="checkbox" id="snap">Snap to sample</label>
+          <button id="reset" title="Reset cursors" aria-label="Reset cursors"><svg><use href="#i-redo"/></svg></button>
+        </div>
+      </div>
+    </section>
+    <section class="readouts" aria-label="Measurements">
+      <div class="readout-bar">
+        <div class="tabs" role="group" aria-label="Measurement table">
+          <button id="read-cursors" aria-pressed="true">Cursors</button>
+          <button id="read-stats" aria-pressed="false">Statistics</button>
+          <button id="read-sources" aria-pressed="false" hidden>Sources</button>
+          <button id="read-limits" aria-pressed="false" hidden>Limits</button>
+        </div>
+        <span id="measurement-note"></span>
+      </div>
+      <p id="choice" hidden></p>
+      <div class="numbers">
+        <table id="readings"><thead></thead><tbody></tbody></table>
+      </div>
+    </section>
+    <div id="sr-status" class="sr" aria-live="polite"></div>
+    <noscript>Enable JavaScript in this file to examine the embedded simulation data.</noscript>
+  </main>
+</div>
+<dialog id="source-dialog">
+  <div class="dialog-head"><h2>Circuit</h2><button class="dismiss plain" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+  <div class="dialog-body">
+    <div class="code-head"><h3 id="sheet-name"></h3><button id="copy" class="plain"><svg><use href="#i-copy"/></svg>Copy</button></div>
+    <pre id="deck"></pre>
+    <h3>Analysis</h3>
+    <pre id="analysis"></pre>
+    <h3>Case settings</h3>
+    <dl id="settings"></dl>
+    <div id="brief" hidden>
+      <h3 id="brief-name"></h3>
+      <pre id="brief-text"></pre>
+    </div>
+  </div>
+</dialog>
+<dialog id="help-dialog">
+  <div class="dialog-head"><h2>Using the scope</h2><button class="dismiss plain" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+  <div class="dialog-body">
+    <p>This file contains saved simulations and any measurement files attached to the studies. Open Circuit to inspect the netlist, command and component changes for the selected study.</p>
+    <h3>Measure</h3>
+    <p>Drag a cursor, tap the plot or type a value with units in the A and B fields. The table shows B minus A. Values between samples follow straight lines on the displayed axes. Spectrum cursors select sampled bins. Diamonds indicate recorded positions. Measurement views snap to those positions and show one standard deviation where supplied. Residuals are model minus measurement.</p>
+    <h3>Compare</h3>
+    <p>Select a trace name to hide or restore it. Double-click to isolate one case. Statistics use the entire record. For noise studies, Sources ranks elements by their share of output variance over the full frequency band. Export saves the visible data, the current plot or the full session.</p>
+    <h3>Check a design</h3>
+    <p>Limits summarizes the selected stock parts at their nominal values and tolerance corners. It always shows the original requirements, even after zooming or hiding traces. Select an underlined frequency to move cursor A to that part of the curve. Between samples the plot interpolates. The table uses exact frequency solves.</p>
+    <h3>Navigate</h3>
+    <p>Drag across the plot to zoom. Shift-drag to pan. Double-click the plot to fit all samples. On touch screens use the range buttons or drag a cursor.</p>
+    <dl class="shortcuts">
+      <dt><kbd>A</kbd> <kbd>B</kbd></dt><dd>Select a cursor</dd>
+      <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Step by one sample, or ten with Shift</dd>
+      <dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Zoom in, zoom out or fit</dd>
+      <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Previous or next study</dd>
+      <dt><kbd>?</kbd> <kbd>Esc</kbd></dt><dd>Show help or close a panel</dd>
+    </dl>
+  </div>
+</dialog>
+<script id="data" type="application/json">{{SCOPE_DATA}}</script>
+<script>
+"use strict";
+
+const Plot = (() => {
+  const svgNS = "http://www.w3.org/2000/svg";
+  const prefixes = new Map([[-15,"f"],[-12,"p"],[-9,"n"],[-6,"µ"],[-3,"m"],[0,""],[3,"k"],[6,"Meg"],[9,"G"],[12,"T"]]);
+  const unitName = unit => ({ohm:"Ω", deg:"°", dBohm:"dBΩ"})[unit] || unit;
+  const finite = Number.isFinite;
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const digits = (x, n) => Number(x.toPrecision(n)).toString().replace("e+", "e");
+  const engineering = (v, unit, n = 5) => {
+    if (!finite(v)) return "—";
+    const text = unitName(unit);
+    if (!unit || unit === "deg" || unit.startsWith("dB")) {
+      return digits(v, n) + (unit === "deg" ? text : text ? " " + text : "");
+    }
+    const magnitude = Math.abs(Number(v.toPrecision(n)));
+    const e = magnitude === 0 ? 0 : clamp(3 * Math.floor(Math.log10(magnitude) / 3), -15, 12);
+    if (magnitude > 1e17 || (magnitude > 0 && magnitude < 1e-17)) return digits(v, n) + " " + text;
+    return digits(v / 10 ** e, n) + " " + prefixes.get(e) + text;
+  };
+
+  function parsePosition(raw, unit) {
+    const input = raw.replace(/\s+/g, "").replace("μ", "µ");
+    const number = input.match(/^[+\-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+\-]?\d+)?/);
+    if (!number) return NaN;
+    let suffix = input.slice(number[0].length);
+    const names = unit ? [...new Set([unitName(unit), unit])] : [];
+    for (const name of names) {
+      if (suffix.endsWith(name)) {
+        suffix = suffix.slice(0, -name.length);
+        break;
+      }
+    }
+    const powers = {"":0, f:-15, p:-12, n:-9, u:-6, "µ":-6, m:-3, k:3, K:3, M:-3, Meg:6, G:9, T:12};
+    if (!Object.hasOwn(powers, suffix)) return NaN;
+    return Number(number[0]) * 10 ** powers[suffix];
+  }
+
+  function el(tag, attrs, value) {
+    const node = document.createElementNS(svgNS, tag);
+    for (const [k,v] of Object.entries(attrs)) node.setAttribute(k, v);
+    if (value !== undefined) node.textContent = value;
+    return node;
+  }
+
+  function lowerBound(xs, x) {
+    let a = 0, b = xs.length;
+    while (a < b) {
+      const m = (a + b) >>> 1;
+      if (xs[m] < x) a = m + 1;
+      else b = m;
+    }
+    return a;
+  }
+
+  function nearest(xs, x, log) {
+    const i = lowerBound(xs, x);
+    if (i === 0) return 0;
+    if (i === xs.length) return i - 1;
+    const midpoint = log ? Math.sqrt(xs[i-1]) * Math.sqrt(xs[i]) : xs[i-1] / 2 + xs[i] / 2;
+    return x < midpoint ? i - 1 : i;
+  }
+
+  function at(trace, x, log, snap) {
+    const xs = trace.x, ys = trace.y;
+    if (trace.exact?.has(x)) return trace.exact.get(x);
+    if (trace.points) {
+      const i = lowerBound(xs,x);
+      return xs[i] === x ? ys[i] : null;
+    }
+    if (x < xs[0] || x > xs.at(-1)) return null;
+    if (snap) return ys[nearest(xs, x, log)];
+    const i = lowerBound(xs, x);
+    if (xs[i] === x || i === 0) return ys[i];
+    if (!finite(ys[i]) || !finite(ys[i-1])) return null;
+    const project = log ? Math.log : v => v;
+    const t = (project(x) - project(xs[i-1])) / (project(xs[i]) - project(xs[i-1]));
+    return (1-t) * ys[i-1] + t * ys[i];
+  }
+
+  function ticks(start, stop, count) {
+    const raw = (stop - start) / count;
+    if (!finite(raw) || raw <= 0) return [start, stop];
+    const power = 10 ** Math.floor(Math.log10(raw));
+    const step = ([1, 2, 2.5, 5, 10].find(v => v >= raw / power - 1e-10) || 10) * power;
+    if (step === 0 || !finite(step)) return [start, stop];
+    const first = Math.ceil(start / step - 1e-9);
+    const result = [];
+    for (let i = 0; i < 80; i++) {
+      const v = (first + i) * step;
+      if (v > stop + 1e-8 * step) break;
+      if (result.at(-1) !== v) result.push(v);
+    }
+    return result;
+  }
+
+  function logTicks(lo, hi, count) {
+    const decades = Math.log10(hi) - Math.log10(lo);
+    if (decades < .6) return ticks(lo, hi, count);
+    const stride = Math.max(1, Math.ceil(decades / count));
+    const mult = decades * 3 <= count ? [1,2,5] : decades * 2 <= count ? [1,3] : [1];
+    const result = [];
+    for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e += stride) {
+      for (const m of mult) {
+        const value = m * 10 ** e;
+        if (value >= lo * (1-1e-12) && value <= hi * (1+1e-12)) result.push(value);
+      }
+    }
+    return result.length > 1 ? result : ticks(lo, hi, count);
+  }
+
+  function extent(series, range, log, spectrum) {
+    let lo = Infinity, hi = -Infinity;
+    function add(v) {
+      if (finite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    }
+    for (const trace of series) {
+      const a = lowerBound(trace.x, range[0]), b = lowerBound(trace.x, range[1]);
+      for (let i = a; i < trace.x.length && i <= b && trace.x[i] <= range[1]; i++) {
+        add(trace.y[i]);
+        if (trace.sigma?.length) { add(trace.y[i] - trace.sigma[i]); add(trace.y[i] + trace.sigma[i]); }
+      }
+      if (trace.view === "residual" && finite(lo)) add(0);
+      if (!spectrum) for (const x of range) add(at(trace, x, log, false));
+    }
+    if (!finite(lo)) return null;
+    if (spectrum && series[0].view === "peak") lo = 0;
+    const span = hi === lo ? Math.abs(hi) || 1 : hi-lo;
+    if (lo === hi) return [lo - span * .1, hi + span * .1];
+    return [lo - span * .055, hi + span * .075];
+  }
+
+  function scale(range, px0, px1, log) {
+    const project = log ? Math.log : x => x;
+    const inverse = log ? Math.exp : x => x;
+    const a = project(range[0]), b = project(range[1]);
+    const convert = value => px0 + ((project(value) - a) / (b - a)) * (px1 - px0);
+    convert.inverse = px => inverse(a + (px-px0) / (px1-px0) * (b-a));
+    return convert;
+  }
+
+  function tracePath(trace, x, y, range, stem, zeroAt) {
+    const a = Math.max(0, lowerBound(trace.x, range[0]) - 1);
+    const b = Math.min(trace.x.length - 1, lowerBound(trace.x, range[1]));
+    let line = "", lift = true;
+    for (let i = a; i <= b; i++) {
+      const value = trace.y[i];
+      if (!finite(value)) { lift = true; continue; }
+      const xx = clamp(x(trace.x[i]), -1e6, 1e6).toFixed(2);
+      const yy = clamp(y(value), -1e6, 1e6).toFixed(2);
+      if (stem && Math.abs(Number(yy)-Number(zeroAt)) > .2) line += "M" + xx + "," + zeroAt + "V" + yy;
+      else if (stem) continue;
+      else {
+        line += (lift ? "M" : "L") + xx + "," + yy;
+        lift = false;
+      }
+    }
+    return line;
+  }
+
+  function plotPoints(traces, trace, x, y, range) {
+    let markers = "", bars = "";
+    for (let i = lowerBound(trace.x,range[0]); i < trace.x.length && trace.x[i] <= range[1]; i++) {
+      const px = x(trace.x[i]).toFixed(2), py = y(trace.y[i]).toFixed(2);
+      markers += "M" + px + "," + py + "m0,-4l4,4l-4,4l-4,-4Z";
+      if (!trace.sigma?.length) continue;
+      const lo = y(trace.y[i]-trace.sigma[i]).toFixed(2), hi = y(trace.y[i]+trace.sigma[i]).toFixed(2);
+      bars += "M" + px + "," + lo + "m-4,0h8m-4,0V" + hi + "m-4,0h8";
+    }
+    if (bars) traces.append(el("path", {d:bars, stroke:trace.color,"stroke-width":1.3,"data-uncertainty":"1"}));
+    if (markers) traces.append(el("path", {d:markers, fill:trace.color,stroke:"#101f28","stroke-width":1.1,"data-points":"1"}));
+  }
+
+  function spark(trace, log, stem) {
+    const svg = el("svg", {viewBox:"0 0 49 25", "aria-hidden":"true"});
+    const range = [trace.x[0], trace.x.at(-1)];
+    const span = extent([trace], range, log, stem);
+    if (!span) return svg;
+    const x = scale(range, 1, 48, log), y = scale(span, 23, 2, false);
+    const d = tracePath(trace, x, y, range, stem, "23");
+    svg.append(el("path", {d, fill:"none", stroke:"currentColor", "stroke-linecap":"round", "stroke-linejoin":"round"}));
+    return svg;
+  }
+
+  function render(svg, model, width = svg.clientWidth, height = svg.clientHeight) {
+    const w = Math.max(240, width), h = Math.max(180, height);
+    const {series, range, log, spectrum, unit, axis, title} = model;
+    const compact = w < 580;
+    const right = w - (compact ? 17 : 30);
+    const top = 33, bottom = h - (compact ? 35 : 40);
+    const domain = extent(series, range, log, spectrum);
+    const span = domain || [-1, 1];
+    const font = compact ? 10 : 11.5;
+    const yticks = ticks(...span, Math.max(4, Math.floor((bottom-top) / 44)));
+    const longest = Math.max(0,...yticks.map(v => engineering(v,unit,4).length));
+    const left = clamp(Math.ceil(longest * font * .63) + 15, compact ? 56 : 76, w * .46);
+    const x = scale(range, left, right, log), y = scale(span, bottom, top, false);
+    const spacing = compact ? 88 : 105;
+    const count = Math.max(2, Math.floor((right-left) / spacing));
+    const xticks = log ? logTicks(...range, count) : ticks(...range, count);
+    const background = "#101f28", grid = "#344952", minor = "#233943";
+    svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    svg.setAttribute("width", w);
+    svg.setAttribute("height", h);
+    svg.setAttribute("font-family", "'SFMono-Regular','Adwaita Mono',Consolas,monospace");
+    svg.setAttribute("font-size", font);
+    svg.replaceChildren(
+      el("title", {id:"plot-title"}, title),
+      el("desc", {id:"plot-desc"}, `${series.map(t => t.label).join(", ")} across ${axis.name}. Use the cursor table for exact values.`),
+      el("rect", {width:w, height:h, fill:background})
+    );
+    const defs = el("defs", {});
+    const clip = el("clipPath", {id:"trace-clip"});
+    clip.append(el("rect", {x:left, y:top, width:right-left, height:bottom-top}));
+    defs.append(clip);
+    svg.append(defs);
+    const graticule = el("g", {"shape-rendering":"crispEdges", "aria-hidden":"true"});
+    const labels = el("g", {fill:"#a9bec9", "aria-hidden":"true"});
+    const line = (x1,y1,x2,y2,stroke) => graticule.append(el("line", {x1,y1,x2,y2,stroke,"stroke-width":1}));
+    const text = (xx,yy,label,anchor) => labels.append(el("text", {x:xx,y:yy,"text-anchor":anchor},label));
+    for (let i = 1; i < yticks.length; i++) {
+      for (const f of [.25, .5, .75]) {
+        const py = y(yticks[i-1] * (1-f) + yticks[i] * f);
+        line(left, py, right, py, minor);
+      }
+    }
+    for (let i = 1; i < xticks.length; i++) {
+      for (const f of [.25, .5, .75]) {
+        const px = x(xticks[i-1]) * (1-f) + x(xticks[i]) * f;
+        line(px, top, px, bottom, minor);
+      }
+    }
+    for (const v of yticks) {
+      const py = y(v);
+      line(left,py,right,py,v === 0 ? "#57727c" : grid);
+      text(left-10,py+4,engineering(v, unit, 4),"end");
+    }
+    let previous = -Infinity;
+    for (const v of xticks) {
+      const px = x(v);
+      line(px,top,px,bottom,grid);
+      const label = engineering(v, axis.unit, 5);
+      const width = label.length * font * .61;
+      const center = clamp(px, width/2+6, w-width/2-6);
+      if (center - width/2 > previous + 8) {
+        text(center,bottom+22,label,"middle");
+        previous = center + width/2;
+      }
+    }
+    line(left,bottom,right,bottom,"#57717c");
+    line(left,top,left,bottom,"#57717c");
+    svg.append(graticule,labels);
+    const traces = el("g", {"clip-path":"url(#trace-clip)", fill:"none", "stroke-linejoin":"round"});
+    const stems = spectrum;
+    const zero = clamp(y(0), top, bottom).toFixed(2);
+    for (let i = series.length - 1; i >= 0; i--) {
+      const trace = series[i];
+      if (trace.points) continue;
+      const width = Math.min(5, Math.max(1.2, (right-left) / (Math.max(1, lowerBound(trace.x,range[1])-lowerBound(trace.x,range[0])) * (series.length+1))));
+      const position = stems ? v => x(v) + (i-(series.length-1)/2)*width : x;
+      const d = tracePath(trace,position,y,range,stems,zero);
+      if (!d) continue;
+      const attrs = {d, stroke:trace.color,"stroke-width":stems ? width * .85 : i === 0 ? 2.2 : 1.85, "stroke-linecap":"round"};
+      if (trace.dash && !stems) attrs["stroke-dasharray"] = trace.dash;
+      traces.append(el("path", attrs));
+    }
+    for (const trace of series) if (trace.points) plotPoints(traces,trace,x,y,range);
+    svg.append(traces);
+    if (!domain) svg.append(el("text", {x:(left+right)/2, y:(top+bottom)/2, "text-anchor":"middle", fill:"#cddee4"}, "No finite readings in range"));
+    const overlay = el("g", {"pointer-events":"none", id:"overlay"});
+    const crosshair = el("g", {"pointer-events":"none", id:"hover"});
+    svg.append(overlay, crosshair);
+    return {svg, model, left, right, top, bottom, x, y, overlay, crosshair, w, h};
+  }
+
+  function cursors(g, positions, active, snap) {
+    const {model, overlay, left, right, top, bottom, x, y} = g;
+    overlay.replaceChildren();
+    const markers = ["#b9dffc","#f7c3d7"];
+    const px = positions.map(v => x(v));
+    for (const i of [1-active,active]) {
+      const v = positions[i], color = markers[i];
+      if (px[i] < left-.01 || px[i] > right+.01) continue;
+      const flag = clamp(px[i] + (Math.abs(px[0]-px[1]) < 26 ? (i ? 12 : -12) : 0), left-2, right+2);
+      overlay.append(
+        el("path", {d:`M${flag} 24L${px[i]} ${top}V${bottom}`,fill:"none",stroke:color,"stroke-width":1.2,"stroke-dasharray":"5 4"}),
+        el("rect", {x:flag-11,y:3,width:22,height:21,rx:4,fill:i===active ? color : "#172b36",stroke:color}),
+        el("text", {x:flag,y:17,"font-size":12,"font-weight":700,"text-anchor":"middle",fill:i===active ? "#101f28" : color},i ? "B" : "A")
+      );
+      for (const trace of model.series) {
+        const value = at(trace,v,model.log,snap);
+        if (!finite(value)) continue;
+        const py = y(value);
+        if (py < top || py > bottom) continue;
+        overlay.append(el("circle", {cx:px[i],cy:py,r:3.7,fill:trace.color,stroke:"#0b1c25","stroke-width":1.6}));
+      }
+    }
+  }
+
+  return {at, clamp, digits, el, engineering, lowerBound, nearest, parsePosition, render, cursors, scale, spark, unitName};
+})();
+</script>
+<script>
+"use strict";
+
+(() => {
+  const $ = id => document.getElementById(id);
+  const lab = JSON.parse($("data").textContent);
+  const {engineering: fmt, clamp, at, nearest, lowerBound, el} = Plot;
+  const modeName = {tran:"Transient", ac:"Frequency response", dc:"DC sweep", vary:"AC variation", spectrum:"Spectrum", impedance:"Port impedance", noise:"Noise"};
+  const palette = ["#55ebc7","#ffb65c","#c3a2ff","#71c9ff","#ff8c8f","#e7e787","#c4dbe6","#f596cb"];
+  const seriesColors = index => palette[index] || `hsl(${(index * 137.5) % 360} 80% 75%)`;
+  const readouts = ["cursors","stats","sources","limits"];
+  const state = {
+    index: 0, views: [], view: 0, hidden: new Set(), cursors: [], range: [], domain: [],
+    active: 0, snap: false, readout: "cursors", gesture: null, graph: null,
+  };
+  const study = () => lab.studies[state.index];
+  const base = () => study().runs[0];
+  const view = () => state.views[state.view];
+  const visible = () => view().traces.filter((_,i) => !state.hidden.has(i));
+  const locked = () => study().kind === "spectrum" || Boolean(view().samples);
+  const snapped = () => state.snap || locked();
+  const xValues = () => view().samples || view().traces[0].x;
+  const project = x => base().log ? Math.log(x) : x;
+  const unproject = x => base().log ? Math.exp(x) : x;
+  const axisValue = x => fmt(x,base().axis.unit,6);
+  const status = text => { $("sr-status").textContent = text; };
+
+  function node(tag, label, cls) {
+    const n = document.createElement(tag);
+    if (label !== undefined) n.textContent = label;
+    if (cls) n.className = cls;
+    return n;
+  }
+
+  function swatch(trace) {
+    const mark = node("span", "", trace.points ? "swatch point" : "swatch");
+    mark.style.setProperty("--swatch", trace.color);
+    return mark;
+  }
+
+  function friendly(channel) {
+    const {view, signal} = channel;
+    const label = {V:"Voltage", A:"Current", W:"Power", S:"Conductance", ohm:"Resistance"}[signal.unit];
+    if (view === "value") return label || "Gain";
+    if (view === "magnitude") return signal.unit ? "Magnitude" : "Gain";
+    return {
+      db:"Decibels", delay:"Group delay", phase:"Phase", peak:"Peak amplitude",
+      impedance:"Magnitude", resistance:"Resistance", reactance:"Reactance", gain:"Gain",
+      output_density:"Output density", output_rms:"Output RMS", input_density:"Input density", input_rms:"Input RMS",
+    }[view];
+  }
+
+  function summary(values, xs) {
+    let lo = -1, hi = -1;
+    values.forEach((v,i) => {
+      if (!Number.isFinite(v)) return;
+      if (lo === -1 || v < values[lo]) lo = i;
+      if (hi === -1 || v > values[hi]) hi = i;
+    });
+    return {min:values[lo], max:values[hi], lowAt:xs[lo], highAt:xs[hi]};
+  }
+
+  function addMeasurements(views,item) {
+    const record = item.measured;
+    const channel = record.channel;
+    const panel = views.find(v => v.columns.includes(channel));
+    const reverse = record.x[0] > record.x.at(-1);
+    const sorted = a => reverse ? a.slice().reverse() : a;
+    const x = sorted(record.x), y = sorted(record.y), sigma = sorted(record.sigma);
+    const signal = item.runs[0].channels[channel].signal.name;
+    panel.samples = x;
+    const errorView = {
+      key:"residual", name:"Residuals", unit:panel.unit, samples:x, columns:[channel], traces:[],
+      title:signal + " · Model − measured",
+    };
+    for (const [i,r] of record.residuals.entries()) {
+      const errors = sorted(r.errors), predictions = sorted(r.predictions);
+      const simulated = panel.traces.find(t => t.channel === channel && t.run === i);
+      if (simulated) simulated.exact = new Map(x.map((v,k) => [v,predictions[k]]));
+      errorView.traces.push({
+        signal:"residual(" + signal + ")", label:item.runs[i].label, view:"residual", x, y:errors, sigma,
+        points:true, stats:r.stats, color:simulated?.color || seriesColors(i),
+      });
+    }
+    panel.traces.push({
+      signal, label:record.label, view:"measurement", x, y, sigma, points:true, color:"#e0b0ff", summary:summary(y,x),
+    });
+    views.push(errorView);
+  }
+
+  function buildViews(item) {
+    const groups = new Map();
+    for (const [j,channel] of item.runs[0].channels.entries()) {
+      const key = channel.view + "/" + channel.signal.unit;
+      if (!groups.has(key)) groups.set(key, {key, name:friendly(channel), unit:channel.signal.unit, traces:[], columns:[]});
+      groups.get(key).columns.push(j);
+    }
+    const views = Array.from(groups.values());
+    if (item.kind === "impedance") views.unshift(views.splice(2,1)[0]);
+    const names = views.map(v => v.name);
+    const reverse = item.runs[0].x[0] > item.runs[0].x.at(-1);
+    const sorted = a => reverse ? a.slice().reverse() : a;
+    for (const panel of views) {
+      if (names.filter(n => n === panel.name).length > 1) panel.name += " · " + (Plot.unitName(panel.unit) || "ratio");
+      for (const j of panel.columns) {
+        const first = item.runs[0].channels[j];
+        const same = item.kind !== "noise" && item.runs.length > 1 && item.runs.every(r =>
+          r.x.length === item.runs[0].x.length && r.x.every((x,k) =>
+            x === item.runs[0].x[k] && r.channels[j].values[k] === first.values[k]));
+        for (const [i,run] of item.runs.entries()) {
+          if (same && i !== 0) continue;
+          const channel = run.channels[j];
+          const x = sorted(run.x), y = sorted(channel.values);
+          const title = channel.signal.name;
+          const label = same || item.runs.length === 1 ? title : panel.columns.length > 1 ? run.label + " · " + title : run.label;
+          panel.traces.push({
+            channel:j, run:i, signal:title, label, x, y, stats:channel.stats, view:channel.view, summary:summary(y,x),
+            color:same ? "#acc6d8" : seriesColors(panel.traces.length), dash:same ? "5 4" : "",
+          });
+        }
+      }
+      panel.title = panel.columns.map(k => item.runs[0].channels[k].signal.name).join(" · ");
+    }
+    if (item.measured) addMeasurements(views,item);
+    return views;
+  }
+
+  function initialize() {
+    document.title = lab.title;
+    $("lab-title").textContent = lab.title;
+    $("lab-title").title = lab.title;
+    $("lab-summary").textContent = lab.studies.length + (lab.studies.length === 1 ? " study" : " studies") + " / " + lab.runs + (lab.runs === 1 ? " run" : " runs");
+    $("study-count").textContent = lab.studies.length;
+    $("version").textContent = "Farad " + lab.version + " · Offline";
+    for (const [i,item] of lab.studies.entries()) {
+      const b = node("button", undefined, "study");
+      const desc = node("span");
+      const count = item.runs.length;
+      const name = item.kind === "ac" ? "AC sweep" : modeName[item.kind];
+      desc.append(node("strong", item.title), node("small", name + " · " + count + (count === 1 ? " case" : " cases")));
+      const trace = buildViews(item)[0].traces[0];
+      b.append(desc, Plot.spark(trace,item.runs[0].log,item.kind === "spectrum"));
+      b.title = item.title;
+      b.addEventListener("click", () => selectStudy(i));
+      $("studies").append(b);
+      $("picker").append(new Option((i+1) + ". " + item.title, i));
+    }
+    $("picker").addEventListener("change", () => selectStudy(Number($("picker").value)));
+    $("circuit").addEventListener("click", showCircuit);
+    $("help").addEventListener("click", () => $("help-dialog").showModal());
+    document.querySelectorAll("dialog").forEach(d => {
+      d.querySelector(".dismiss").addEventListener("click", () => d.close());
+      d.addEventListener("click", e => {
+        if (e.target !== d) return;
+        const r = d.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
+      });
+    });
+    document.addEventListener("click", e => { if (!$("export").contains(e.target)) $("export").open = false; });
+    $("copy").addEventListener("click", copyDeck);
+    $("csv").addEventListener("click", saveCSV);
+    $("svg").addEventListener("click", savePlot);
+    $("raw").addEventListener("click", () => save(JSON.stringify(lab),"application/json","session.json"));
+    for (const mode of readouts) {
+      $("read-" + mode).addEventListener("click", () => {
+        state.readout = mode;
+        renderTable();
+        remember();
+      });
+    }
+    $("snap").addEventListener("change", () => {
+      state.snap = $("snap").checked;
+      setPositions(state.cursors);
+    });
+    $("fit").addEventListener("click", fit);
+    $("zoom-in").addEventListener("click", () => zoom(.5));
+    $("zoom-out").addEventListener("click", () => zoom(2));
+    $("between").addEventListener("click", () => setRange(...state.cursors));
+    $("reset").addEventListener("click", () => {
+      state.active = 0;
+      state.range = [...study().viewport];
+      state.cursors = study().cursors.map(resolveX);
+      redraw();
+    });
+    for (const [i,key] of ["a","b"].entries()) {
+      const input = $("position-" + key);
+      $("select-" + key).addEventListener("click", () => { state.active = i; markers(); });
+      input.addEventListener("change", () => applyPosition(i,input));
+      input.addEventListener("input", () => input.setCustomValidity(""));
+      input.addEventListener("focus", () => { state.active = i; input.select(); markers(); });
+      input.addEventListener("keydown", e => {
+        if (e.key === "Enter") { e.preventDefault(); if (applyPosition(i,input)) input.blur(); }
+        if (e.key === "Escape") { input.setCustomValidity(""); input.value = axisValue(state.cursors[i]); input.blur(); }
+      });
+    }
+    const stage = $("stage");
+    stage.addEventListener("pointerdown", beginGesture);
+    stage.addEventListener("pointermove", movePointer);
+    stage.addEventListener("pointerup", endGesture);
+    stage.addEventListener("pointercancel", cancelGesture);
+    stage.addEventListener("pointerleave", clearHover);
+    stage.addEventListener("dblclick", fit);
+    document.addEventListener("keydown", shortcuts);
+    window.addEventListener("hashchange", restoreHash);
+    window.addEventListener("beforeprint", redraw);
+    window.addEventListener("afterprint", redraw);
+    restoreHash();
+    new ResizeObserver(redraw).observe(stage);
+  }
+
+  function selectStudy(index, params = new URLSearchParams()) {
+    if (index < 0 || index >= lab.studies.length) return;
+    state.index = index;
+    state.views = buildViews(study());
+    state.view = clamp(parseInt(params.get("view"),10) || 0, 0, state.views.length-1);
+    state.hidden = new Set();
+    state.active = 0;
+    const showSources = study().kind === "noise" && base().noise.length > 0;
+    $("read-sources").hidden = !showSources;
+    $("read-limits").hidden = !study().design;
+    state.readout = readouts.find(name => params.has(name) && !$("read-" + name).hidden) || "cursors";
+    state.snap = params.has("snap");
+    const xs = base().x;
+    state.domain = [Math.min(xs[0],xs.at(-1)),Math.max(xs[0],xs.at(-1))];
+    state.range = [...study().viewport];
+    state.cursors = [...study().cursors];
+    for (const [i,key] of ["a","b"].entries()) {
+      const n = Number(params.get(key));
+      if (params.has(key) && Number.isFinite(n)) state.cursors[i] = resolveX(n);
+    }
+    if (params.has("lo") && params.has("hi")) {
+      const lo = Number(params.get("lo")), hi = Number(params.get("hi"));
+      if (validRange(lo,hi)) state.range = [lo,hi];
+    }
+    if (params.has("hide")) {
+      const hidden = params.get("hide").split(",").map(Number);
+      view().traces.forEach((_,i) => { if (hidden.includes(i)) state.hidden.add(i); });
+      if (!visible().length) state.hidden.clear();
+    }
+    $("picker").value = String(index);
+    const studies = $("studies");
+    [...studies.children].forEach((b,i) => b.setAttribute("aria-current",String(i === index)));
+    const region = studies.getBoundingClientRect();
+    const active = studies.children[index].getBoundingClientRect();
+    if (active.bottom > region.bottom) studies.scrollTop += active.bottom - region.bottom;
+    if (active.top < region.top) studies.scrollTop -= region.top - active.top;
+    $("study-title").textContent = study().title;
+    $("kind").textContent = modeName[study().kind];
+    $("note").textContent = study().note;
+    $("note").hidden = !study().note;
+    $("file").textContent = study().file;
+    $("views").replaceChildren();
+    for (const [i,panel] of state.views.entries()) {
+      const button = node("button",panel.name);
+      button.addEventListener("click", () => {
+        state.view = i;
+        state.hidden.clear();
+        chooseView();
+      });
+      $("views").append(button);
+    }
+    chooseView();
+    status(study().title);
+  }
+
+  function restoreHash() {
+    const [key,search] = location.hash.slice(1).split("?");
+    const index = lab.studies.findIndex(s => s.key === key);
+    selectStudy(index < 0 ? 0 : index,new URLSearchParams(search));
+  }
+
+  let pendingLink;
+  function remember() {
+    clearTimeout(pendingLink);
+    if (!state.gesture) pendingLink = setTimeout(saveViewLink,120);
+  }
+
+  function saveViewLink() {
+    const p = new URLSearchParams();
+    if (state.view) p.set("view", state.view);
+    if (state.snap) p.set("snap","1");
+    if (state.readout !== "cursors") p.set(state.readout,"1");
+    if (state.hidden.size) p.set("hide", [...state.hidden].join(","));
+    if (!study().viewport.every((v,i) => v === state.range[i])) {
+      p.set("lo", state.range[0]); p.set("hi", state.range[1]);
+    }
+    state.cursors.forEach((v,i) => { if (v !== study().cursors[i]) p.set(i ? "b" : "a",v); });
+    const hash = "#" + study().key + (p.size ? "?" + p.toString() : "");
+    if (hash !== location.hash) {
+      try { history.replaceState(null,"",hash); } catch { status("This browser does not support saved view links."); }
+    }
+  }
+
+  function chooseView() {
+    $("snap").checked = snapped();
+    $("snap").disabled = locked();
+    [...$("views").children].forEach((b,i) => b.setAttribute("aria-pressed",String(i === state.view)));
+    $("legend").replaceChildren();
+    view().traces.forEach((trace,i) => {
+      const button = node("button");
+      button.append(swatch(trace),document.createTextNode(trace.label));
+      button.setAttribute("aria-label", trace.label);
+      button.title = "Toggle " + trace.label + " · Double-click to isolate";
+      button.addEventListener("click", e => {
+        if (e.detail === 2 || e.shiftKey) {
+          state.hidden = new Set(view().traces.map((_,k) => k).filter(k => k !== i));
+        } else if (state.hidden.has(i)) state.hidden.delete(i);
+        else if (visible().length > 1) state.hidden.add(i);
+        else state.hidden.clear();
+        drawSelection();
+      });
+      $("legend").append(button);
+    });
+    drawSelection();
+  }
+
+  function drawSelection() {
+    [...$("legend").children].forEach((b,i) => b.setAttribute("aria-pressed",String(!state.hidden.has(i))));
+    state.cursors = state.cursors.map(resolveX);
+    redraw();
+  }
+
+  function redraw() {
+    clearHover();
+    state.graph = Plot.render($("plot"), {
+      series:visible(), range:state.range, log:base().log, spectrum:study().kind === "spectrum",
+      unit:view().unit, axis:base().axis, title:study().title + " · " + view().title,
+    });
+    const isFull = state.domain.every((v,i) => v === state.range[i]);
+    const xs = xValues();
+    const last = lowerBound(xs,state.range[1]);
+    const n = last - lowerBound(xs,state.range[0]) + Number(xs[last] === state.range[1]);
+    const count = (isFull ? "" : n + " of ") + xs.length;
+    const suffix = view().samples ? " readings" : study().kind === "spectrum" ? " bins" : " samples";
+    $("sample-count").textContent = view().title + " · " + count + suffix;
+    $("zoom-out").disabled = isFull;
+    $("fit").disabled = isFull;
+    markers();
+  }
+
+  function resolveX(x) {
+    const v = clamp(x,...state.domain);
+    return snapped() ? xValues()[nearest(xValues(),v,base().log)] : v;
+  }
+
+  function applyPosition(index,input) {
+    const value = Plot.parsePosition(input.value,base().axis.unit);
+    const [lo,hi] = state.domain;
+    if (!Number.isFinite(value) || value < lo - Math.abs(lo)*1e-12 || value > hi + Math.abs(hi)*1e-12) {
+      input.setCustomValidity("Enter a position from " + axisValue(lo) + " to " + axisValue(hi));
+      input.reportValidity();
+      return false;
+    }
+    state.cursors[index] = resolveX(value);
+    input.value = axisValue(state.cursors[index]);
+    input.setCustomValidity("");
+    if (value < state.range[0] || value > state.range[1]) fit();
+    else markers();
+    return true;
+  }
+
+  function setPositions(positions) {
+    state.cursors = positions.map(resolveX);
+    markers();
+  }
+
+  function markers() {
+    const [a,b] = state.cursors;
+    Plot.cursors(state.graph,state.cursors,state.active,snapped());
+    for (const [i,key] of ["a","b"].entries()) {
+      const input = $("position-" + key);
+      if (document.activeElement !== input) {
+        input.setCustomValidity("");
+        input.value = axisValue(state.cursors[i]);
+      }
+      $("select-" + key).setAttribute("aria-pressed",String(i === state.active));
+    }
+    const label = base().axis.unit === "s" ? "Δt" : base().axis.unit === "Hz" ? "Δf" : "Δx";
+    $("difference").replaceChildren(node("span", label),document.createTextNode(axisValue(b-a)));
+    $("between").disabled = !validRange(Math.min(a,b),Math.max(a,b));
+    renderTable();
+    remember();
+  }
+
+  function renderSources() {
+    $("measurement-note").textContent = "Output RMS · share of full-band variance";
+    const header = node("tr"), body = node("tbody");
+    header.append(node("th","Source"));
+    const traces = visible();
+    const entries = new Map();
+    for (const trace of traces) {
+      const run = study().runs[trace.run];
+      const th = node("th");
+      th.append(swatch(trace),document.createTextNode(run.label));
+      header.append(th);
+      for (const source of run.noise) {
+        const key = source.name + "/" + source.mechanism;
+        if (!entries.has(key)) entries.set(key,{name:source.name, type:source.mechanism, max:0, cases:[]});
+        const entry = entries.get(key);
+        entry.max = Math.max(entry.max,source.variance_share);
+        entry.cases.push(source);
+      }
+    }
+    for (const entry of [...entries.values()].sort((a,b) => b.max-a.max)) {
+      const tr = node("tr"), name = node("th",entry.name,"noise-source");
+      name.scope = "row";
+      name.append(node("small",entry.type));
+      tr.append(name);
+      for (const source of entry.cases) {
+        const td = node("td",undefined,"noise-share");
+        const percent = 100 * source.variance_share;
+        td.style.setProperty("--portion",percent + "%");
+        td.title = fmt(source.amps_per_root_hz,"A/√Hz");
+        const label = percent > 0 && percent < 0.001 ? "<0.001%" : fmt(percent,"",5) + "%";
+        td.append(node("strong",fmt(source.output_rms,"V")),node("small",label));
+        tr.append(td);
+      }
+      body.append(tr);
+    }
+    $("readings").tHead.replaceChildren(header);
+    $("readings").tBodies[0].replaceWith(body);
+  }
+
+  function limitLabel(goal) {
+    const name = node("th",undefined,"limit-name");
+    name.scope = "row";
+    if (goal.hz === null) {
+      name.append(document.createTextNode(goal.signal.name),node("small","DC"));
+      return name;
+    }
+    const label = fmt(goal.hz,"Hz");
+    const index = base().channels.findIndex(c => c.view === "magnitude" && "mag(" + c.signal.name + ")" === goal.signal.name);
+    const panel = state.views.findIndex(v => v.columns.includes(index));
+    if (study().kind === "ac" && panel >= 0 && !state.views[panel].samples &&
+        goal.hz >= state.domain[0] && goal.hz <= state.domain[1]) {
+      const button = node("button",label);
+      button.title = "Set cursor A at " + label;
+      button.addEventListener("click", () => {
+        state.readout = "cursors";
+        state.view = panel;
+        state.active = 0;
+        state.snap = false;
+        state.hidden.clear();
+        if (goal.hz < state.range[0] || goal.hz > state.range[1]) state.range = [...state.domain];
+        state.cursors[0] = goal.hz;
+        chooseView();
+        $("select-a").focus();
+        status("Cursor A at " + label);
+      });
+      name.append(button);
+    } else name.append(document.createTextNode(label));
+    name.append(node("small",goal.signal.name));
+    return name;
+  }
+
+  function renderLimits() {
+    const {report,selected_run} = study().design;
+    const item = report.results[0], run = study().runs[selected_run];
+    const parts = report.stock.map((part,i) => part.name + " " + fmt(item.values[i],part.unit));
+    $("measurement-note").textContent = report.passed + " of " + report.combinations + " combinations pass";
+    $("choice").replaceChildren(node("strong",run.label + " · " + parts.join(" · ")),
+      document.createTextNode("  /  Nominal + " + report.corners_per_combination + " corners"));
+    const header = node("tr"), body = node("tbody");
+    for (const text of ["Target","Nominal","Tested range","Required range","Result"]) header.append(node("th",text));
+    report.goals.forEach((goal,i) => {
+      const tr = node("tr");
+      const format = n => fmt(n,goal.signal.unit,6);
+      const pass = item.minimum[i] >= goal.low && item.maximum[i] <= goal.high;
+      const result = node("td",pass ? "Pass" : "Miss","limit-status" + (pass ? "" : " miss"));
+      if (item.limiting.goal === i) result.append(node("small","Limiting"));
+      tr.append(limitLabel(goal),node("td",format(item.nominal[i])),
+        node("td",format(item.minimum[i]) + " – " + format(item.maximum[i])),
+        node("td",format(goal.low) + " – " + format(goal.high)),result);
+      for (let column = 1; column < 4; column++) tr.cells[column].dataset.label = header.cells[column].textContent;
+      body.append(tr);
+    });
+    $("readings").tHead.replaceChildren(header);
+    $("readings").tBodies[0].replaceWith(body);
+  }
+
+  function renderTable() {
+    for (const mode of readouts) {
+      $("read-" + mode).setAttribute("aria-pressed",String(state.readout === mode));
+    }
+    $("readings").classList.toggle("limits",state.readout === "limits");
+    $("choice").hidden = state.readout !== "limits";
+    if (state.readout === "limits") { renderLimits(); return; }
+    if (state.readout === "sources") { renderSources(); return; }
+    const statistics = state.readout === "stats";
+    const [a,b] = state.cursors;
+    const unit = view().unit;
+    const time = study().kind === "tran";
+    const value = n => fmt(n,unit,5);
+    const errors = view().key === "residual";
+    const first = errors ? "Model − measured" : study().runs.length === 1 ? "Signal" : view().columns.length === 1 ? view().title : "Case";
+    const statsHeads = errors ? [first,"Bias","RMS","Max |error|","Position","RMS / σ"]
+      : time ? [first,"Low","High","Mean","RMS","AC RMS","Integral"] : [first,"Low","Position","High","Position"];
+    const heads = statistics ? statsHeads : [first,"A","B","Δ (B − A)"];
+    const measured = study().measured?.sigma.length ? "Recorded grid · ±1σ" : "Recorded grid";
+    $("measurement-note").textContent = statistics ? "Full record" : view().samples ? measured : snapped() ? "Sampled values" : "Interpolated values";
+    const header = node("tr");
+    for (const name of heads) header.append(node("th",name));
+    const body = node("tbody");
+    for (const trace of visible()) {
+      const tr = node("tr"), name = node("th");
+      name.scope = "row";
+      name.append(swatch(trace),document.createTextNode(trace.label));
+      tr.append(name);
+      const stats = trace.stats, s = trace.summary;
+      let cells;
+      if (statistics) {
+        cells = errors ? [value(stats.bias),value(stats.rms),value(stats.max_abs),axisValue(stats.worst_at),fmt(stats.standardized_rms,"")]
+          : time ? [value(stats.minimum),value(stats.maximum),value(stats.mean),value(stats.rms),value(stats.ac_rms),fmt(stats.integral,stats.integral_unit)]
+          : [value(s.min),axisValue(s.lowAt),value(s.max),axisValue(s.highAt)];
+      } else {
+        const va = at(trace,a,base().log,snapped()), vb = at(trace,b,base().log,snapped());
+        cells = [value(va),value(vb),value(va === null || vb === null ? null : vb-va)];
+      }
+      for (const cell of cells) tr.append(node("td",cell,cell === "—" ? "empty" : ""));
+      body.append(tr);
+    }
+    const table = $("readings");
+    table.tHead.replaceChildren(header);
+    table.tBodies[0].replaceWith(body);
+  }
+
+  function validRange(lo,hi) {
+    if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo < state.domain[0] || hi > state.domain[1]) return false;
+    const minSpan = (project(state.domain[1]) - project(state.domain[0])) / (base().x.length * 2);
+    return project(hi) - project(lo) > minSpan;
+  }
+
+  function setRange(a,b) {
+    const lo = clamp(Math.min(a,b), ...state.domain), hi = clamp(Math.max(a,b), ...state.domain);
+    if (!validRange(lo,hi)) return;
+    if (snapped() && lowerBound(xValues(),lo) === lowerBound(xValues(),hi) && !xValues().includes(hi)) return;
+    state.range = [lo,hi];
+    redraw();
+  }
+
+  function fit() {
+    state.range = [...state.domain];
+    redraw();
+  }
+
+  function slideRange(start,end) {
+    const low = project(state.domain[0]), high = project(state.domain[1]);
+    if (end-start >= high-low) { fit(); return; }
+    if (start < low) { end += low-start; start = low; }
+    if (end > high) { start -= end-high; end = high; }
+    setRange(start <= low ? state.domain[0] : unproject(start), end >= high ? state.domain[1] : unproject(end));
+  }
+
+  function zoom(factor) {
+    const [a,b] = state.range.map(project);
+    const center = (a+b)/2;
+    slideRange(center - (b-a)*factor/2, center + (b-a)*factor/2);
+  }
+
+  function pointer(e) {
+    const rect = $("plot").getBoundingClientRect();
+    const g = state.graph;
+    return {
+      x:clamp((e.clientX-rect.left)*g.w/rect.width,g.left,g.right),
+      y:clamp((e.clientY-rect.top)*g.h/rect.height,g.top,g.bottom),
+    };
+  }
+
+  function beginGesture(e) {
+    if (e.button !== 0 || !e.isPrimary || state.gesture) return;
+    if (document.activeElement?.tagName === "INPUT") document.activeElement.blur();
+    const {x} = pointer(e), g = state.graph;
+    const distance = state.cursors.map(v => Math.abs(g.x(v)-x));
+    const onMarker = Math.min(...distance) < (e.pointerType === "touch" ? 22 : 12);
+    const action = e.shiftKey ? "pan" : onMarker ? "cursor" : "zoom";
+    if (action === "cursor" && distance[0] !== distance[1]) state.active = distance[1] < distance[0] ? 1 : 0;
+    state.gesture = {action,id:e.pointerId,x,range:state.range.map(project),moved:false};
+    $("stage").dataset.action = action;
+    $("stage").setPointerCapture(e.pointerId);
+    clearHover();
+  }
+
+  function cancelGesture() {
+    if (!state.gesture) return;
+    const id = state.gesture.id;
+    if ($("stage").hasPointerCapture(id)) $("stage").releasePointerCapture(id);
+    state.gesture = null;
+    delete $("stage").dataset.action;
+    clearHover();
+    remember();
+  }
+
+  function movePointer(e) {
+    if (!e.isPrimary) return;
+    const {x,y} = pointer(e), g = state.graph;
+    const drag = state.gesture;
+    if (!drag) {
+      if (e.pointerType !== "touch") hover(x,y);
+      return;
+    }
+    if (drag.id !== e.pointerId) return;
+    if (Math.abs(x-drag.x) > 4) drag.moved = true;
+    if (drag.action === "cursor") {
+      state.cursors[state.active] = resolveX(g.x.inverse(x));
+      markers();
+    } else if (drag.action === "pan") {
+      const [a,b] = drag.range;
+      const delta = (drag.x-x) / (g.right-g.left) * (b-a);
+      slideRange(a+delta,b+delta);
+    } else if (drag.moved) {
+      g.crosshair.replaceChildren(el("rect", {
+        x:Math.min(x,drag.x),y:g.top,width:Math.abs(x-drag.x),height:g.bottom-g.top,
+        fill:"#75e1ce", "fill-opacity":.12,stroke:"#75e1ce","stroke-dasharray":"4 4",
+      }));
+    }
+  }
+
+  function endGesture(e) {
+    const drag = state.gesture;
+    if (!drag || drag.id !== e.pointerId) return;
+    const {x} = pointer(e), g = state.graph;
+    if (drag.action === "zoom" && drag.moved) setRange(g.x.inverse(drag.x),g.x.inverse(x));
+    else if (drag.action !== "pan") {
+      state.cursors[state.active] = resolveX(g.x.inverse(x));
+      markers();
+    }
+    cancelGesture();
+  }
+
+  function clearHover() {
+    state.graph?.crosshair.replaceChildren();
+    $("tooltip").hidden = true;
+  }
+
+  function hover(x,y) {
+    const g = state.graph;
+    const v = resolveX(g.x.inverse(x)), px = g.x(v);
+    const tip = $("tooltip");
+    tip.replaceChildren(node("strong",axisValue(v)));
+    g.crosshair.replaceChildren(el("path",{
+      d:`M${px} ${g.top}V${g.bottom}`,stroke:"#a1bbc7","stroke-width":1,"stroke-dasharray":"2 3",
+    }));
+    for (const trace of visible()) {
+      const reading = at(trace,v,base().log,snapped());
+      const row = node("div"), name = node("span",trace.label);
+      name.style.color = trace.color;
+      row.append(name, node("span",fmt(reading,view().unit)));
+      tip.append(row);
+      if (Number.isFinite(reading)) {
+        const py = g.y(reading);
+        if (py >= g.top && py <= g.bottom) g.crosshair.append(el("circle", {cx:px,cy:py,r:3.3,fill:trace.color,stroke:"#101f28"}));
+      }
+    }
+    tip.hidden = false;
+    const left = px + tip.offsetWidth + 26 > g.w ? px-tip.offsetWidth-15 : px+15;
+    tip.style.left = clamp(left,3,g.w-tip.offsetWidth-3) + "px";
+    tip.style.top = clamp(y-16,2,g.h-tip.offsetHeight-2) + "px";
+  }
+
+  function shortcuts(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
+    if (e.key === "Escape") { $("export").open = false; cancelGesture(); return; }
+    if (e.target.closest("input,select,textarea,[contenteditable]")) return;
+    const key = e.key.toLowerCase();
+    if (key === "a" || key === "b") { state.active = key === "b" ? 1 : 0; markers(); }
+    else if (key === "+" || key === "=") zoom(.5);
+    else if (key === "-") zoom(2);
+    else if (key === "0") fit();
+    else if (key === "[" || key === "]") {
+      const index = (state.index + (key === "]" ? 1 : -1) + lab.studies.length) % lab.studies.length;
+      selectStudy(index);
+    } else if (key === "?") $("help-dialog").showModal();
+    else if (key === "arrowleft" || key === "arrowright") {
+      const xs = xValues(), active = state.active, old = state.cursors[active];
+      const direction = key === "arrowright" ? 1 : -1;
+      let i = lowerBound(xs,old);
+      if (direction === -1) i--;
+      else if (xs[i] === old) i++;
+      if (e.shiftKey) i += direction*9;
+      const x = xs[clamp(i,0,xs.length-1)];
+      state.cursors[active] = x;
+      if (x < state.range[0] || x > state.range[1]) fit();
+      else markers();
+      status((active ? "B " : "A ") + axisValue(x));
+    } else return;
+    e.preventDefault();
+  }
+
+  function showCircuit() {
+    $("copy").lastChild.textContent = "Copy";
+    $("sheet-name").textContent = study().file;
+    $("deck").textContent = study().source.trimEnd();
+    $("analysis").textContent = study().analysis;
+    const design = study().design;
+    $("brief").hidden = !design;
+    $("brief-name").textContent = design?.file || "";
+    $("brief-text").textContent = design?.source.trimEnd() || "";
+    const settings = $("settings");
+    settings.replaceChildren();
+    for (const run of study().runs) {
+      const changes = run.changes.map(c => {
+        const col = design && study().runs.indexOf(run) >= design.selected_run &&
+          [...design.report.stock,...design.report.varied].find(part => part.name === c.key);
+        return c.key + "=" + (col ? fmt(Number(c.raw),col.unit,8) : c.raw);
+      }).join("  ") || "As listed";
+      settings.append(node("dt",run.label),node("dd",changes));
+    }
+    if (study().measured) {
+      const input = study().measured;
+      settings.append(node("dt",input.label),node("dd",input.file + " · " + input.x.length + " recorded points"));
+    }
+    $("source-dialog").showModal();
+  }
+
+  async function copyDeck() {
+    try {
+      await navigator.clipboard.writeText(study().source);
+      $("copy").lastChild.textContent = "Copied";
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents($("deck"));
+      const sel = getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      $("copy").lastChild.textContent = "Selected";
+    }
+  }
+
+  function save(content,type,name) {
+    const link = node("a");
+    const url = URL.createObjectURL(new Blob([content], {type:type + ";charset=utf-8"}));
+    link.href = url;
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url),2000);
+    $("export").open = false;
+    status("Exported " + name);
+  }
+
+  function saveCSV() {
+    const quote = text => '"' + text.replaceAll('"','""') + '"';
+    const series = visible(), unit = view().unit;
+    const recorded = series.find(trace => trace.sigma?.length);
+    if (recorded) series.push({signal:"sigma",label:study().measured.label,x:recorded.x,y:recorded.sigma});
+    const label = (name,unit) => name + (unit ? " [" + unit + "]" : "");
+    const header = [label(base().axis.name,base().axis.unit), ...series.map(trace =>
+      label(trace.signal + " / " + trace.label,unit))];
+    const rows = [header.map(quote).join(",")];
+    const times = new Set();
+    for (const trace of series) for (const x of trace.x) {
+      if (x >= state.range[0] && x <= state.range[1]) times.add(x);
+    }
+    for (const trace of series) if (trace.exact) {
+      for (const x of trace.exact.keys()) if (x >= state.range[0] && x <= state.range[1]) times.add(x);
+    }
+    for (const x of Array.from(times).sort((a,b) => a-b)) {
+      rows.push([x,...series.map(trace => {
+        if (trace.exact?.has(x)) return trace.exact.get(x);
+        const k = lowerBound(trace.x,x);
+        return trace.x[k] === x ? trace.y[k] : null;
+      })].join(","));
+    }
+    save(rows.join("\r\n") + "\r\n","text/csv",study().key + ".csv");
+  }
+
+  function savePlot() {
+    const figure = el("svg", {});
+    const g = Plot.render(figure, state.graph.model, 1280, 480);
+    Plot.cursors(g,state.cursors,state.active,snapped());
+    const lines = [];
+    let line = "";
+    for (const column of view().columns) {
+      const label = base().channels[column].signal.name;
+      if (line && line.length + label.length > 150) { lines.push(line); line = ""; }
+      line += (line ? " · " : "") + label;
+    }
+    lines.push(line);
+    const top = 32 + 20*lines.length, padding = 22;
+    const height = top + g.h + 54 + visible().length*20;
+    const output = el("svg", {
+      xmlns:"http://www.w3.org/2000/svg",width:g.w,height,viewBox:`0 0 ${g.w} ${height}`,
+      "font-family":"ui-monospace,monospace","font-size":12,fill:"#f1f8fb",
+    });
+    output.append(el("rect",{width:g.w,height,fill:"#101f28"}));
+    output.append(el("text",{x:padding,y:25,"font-size":14},study().title + " / " + view().name));
+    lines.forEach((text,i) => output.append(el("text",{x:padding,y:45+i*20,fill:"#bacdd7"},text)));
+    figure.setAttribute("y",top);
+    output.append(figure);
+    visible().forEach((trace,i) => {
+      const va = fmt(at(trace,state.cursors[0],base().log,snapped()),view().unit);
+      const vb = fmt(at(trace,state.cursors[1],base().log,snapped()),view().unit);
+      output.append(el("text",{x:padding,y:top+g.h+19+i*20,fill:trace.color},trace.label + "   A " + va + "   B " + vb));
+    });
+    output.append(el("text",{x:padding,y:height-10,fill:"#bacdd7"},"A " + axisValue(state.cursors[0]) + "   B " + axisValue(state.cursors[1])));
+    save(new XMLSerializer().serializeToString(output),"image/svg+xml",study().key + ".svg");
+  }
+
+  initialize();
+})();
+</script>
+</body>
+</html>
+"###

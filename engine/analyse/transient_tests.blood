@@ -1,0 +1,173 @@
+namespace farad
+
+priv fn ramp_response(time: f64, rise: f64, tau: f64) -> f64 {
+    let reached = 1.0 - tau / rise * (1.0 - (-rise / tau).exp())
+    if time <= rise { return (time - tau * (1.0 - (-time / tau).exp())) / rise }
+    1.0 + (reached - 1.0) * (-(time - rise) / tau).exp()
+}
+
+priv fn ramp_error(record: Record) -> f64 {
+    let peak: f64 = 0.0
+    for k in 0..record.times.len() {
+        peak = peak.max((sample(record, k, 1) - ramp_response(record.times[k], 1e-5, 1e-4)).abs())
+    }
+    peak
+}
+
+test "RC charging uses the previous capacitor current for trapezoidal integration" {
+    let c = read_circuit("Vin a 0 DC 3 PWL(0 0 1m 1)\nR1 a b 1k\nC1 b 0 1u")?
+    let stepper = Stepper.new(c)
+    let zero = stepper.start()?
+    assert zero.x == [0.0, 0.0, 0.0, 0.0] && c.operate()?.nodes[1].volts == 3.0
+    let first = stepper.advance(zero, 0.001, .Euler)?
+    assert near(first.x[2], 0.5, 1e-14) && near(first.charging[2], 0.0005, 1e-14)
+    let second = stepper.advance(first, 0.002, .Trapezoid)?
+    assert near(second.x[2], 5.0 / 6.0, 1e-14) && near(second.charging[2], 1.0 / 6000.0, 1e-14)
+    let row = [stepper.read(second, probe)? for probe in c.probes(["v(a,b)", "i(c1)", "p(c1)", "p(vin)", "p(r1)"])?]
+    assert near(row[0], 1.0 / 6.0, 1e-14) && near(row[1], second.charging[2], 1e-14)
+    assert near(row[2] + row[3] + row[4], 0.0, 1e-14)
+}
+
+test "series RL flux follows the same time constant and signed power law" {
+    let c = read_circuit("Vin a 0 PWL(0 0 1m 1)\nR1 a b 10\nL1 b 0 10m")?
+    let stepper = Stepper.new(c)
+    let first = stepper.advance(stepper.start()?, 0.001, .Euler)?
+    let second = stepper.advance(first, 0.002, .Trapezoid)?
+    let current = c.probe("i(l1)")?
+    assert near(stepper.read(first, current)?, 0.05, 1e-14) && near(stepper.read(second, current)?, 1.0 / 12.0, 1e-14)
+    assert near(second.x[2], 1.0 / 6.0, 1e-14)
+}
+
+test "repeated steps reuse factors while a forced ramp gives constant capacitor current" {
+    let stepper = Stepper.new(read_circuit("Vx p 0 PWL(0 0 1 1)\nC1 p 0 2u")?)
+    let moment = stepper.start()?
+    for i in 1..101 {
+        moment = stepper.advance(moment, i.to_f64() / 100.0, if i == 1 { .Euler } else { .Trapezoid })?
+        assert near(moment.charging[1], 2e-6, 1e-16) && near(moment.x[2], -2e-6, 1e-16)
+    }
+    assert stepper.effort.factorizations == 2 && moment.time == 1.0
+    assert (try stepper.advance(moment, 1.0, .Euler)) is .Err
+}
+
+test "time-varying current source probes follow the excitation and initial errors name DC" {
+    let c = read_circuit("I1 0 x PWL(0 0 2 4m)\nR1 x 0 1k")?
+    let stepper = Stepper.new(c)
+    let moment = stepper.advance(stepper.start()?, 0.5, .Euler)?
+    assert near(stepper.read(moment, c.probe("i(i1)")?)?, 0.001, 1e-14)
+    assert near(stepper.read(moment, c.probe("p(i1)")?)?, -0.001, 1e-14)
+    assert message(try Stepper.new(read_circuit("C1 x 0 1n")?).start()).contains("at 0 s: node x")
+}
+
+test "adaptive RC integration rejects coarse trials and converges on a finite ramp" {
+    let c = read_circuit("Vin a 0 PWL(0 0 10u 1)\nR1 a b 1k\nC1 b 0 100n")?
+    let plan = Plan { step: 5e-5, stop: 5e-4, tolerance: .Some(0.001) }
+    let rough = capture(c, plan, ["v(b)"])?
+    let fine = capture(c, Plan { tolerance: .Some(1e-6), ..plan }, ["v(b)"])?
+    assert fine.times.len() == 11 && rough.times.len() == 11 && fine.effort.rejected > 0
+    assert fine.effort.accepted > rough.effort.accepted && fine.effort.max_local_error <= 1e-6
+    assert ramp_error(fine) < ramp_error(rough) && ramp_error(fine) < 5e-5
+}
+
+test "a rejected inductor trial has no effect on the accepted history" {
+    let c = read_circuit("Vin a 0 PWL(0 0 10u 1)\nR1 a b 100\nL1 b 0 10m")?
+    let record = capture(c, Plan { step: 5e-5, stop: 5e-4, tolerance: .Some(1e-6) }, ["i(l1)"])?
+    assert record.effort.rejected > 0 && record.effort.breaks == 1
+    for k in 0..record.times.len() {
+        assert near(sample(record, k, 1) * 100.0, ramp_response(record.times[k], 1e-5, 1e-4), 5e-5)
+    }
+}
+
+test "a voltage-forced ramp restarts without trapezoidal current chatter" {
+    let c = read_circuit("Vin a 0 PWL(0 0 10u 1 30u 1 40u 0)\nC1 a 0 1u")?
+    let record = capture(c, Plan { step: 5e-6, stop: 5e-5, tolerance: .Some(1e-7) }, ["i(c1)"])?
+    assert record.effort.rejected == 0
+    for k in 1..record.times.len() {
+        let expected = if k <= 2 { 0.1 } else if k <= 6 || k > 8 { 0.0 } else { -0.1 }
+        assert near(sample(record, k, 1), expected, 1e-12)
+    }
+}
+
+test "an input pulse narrower than the output grid still charges a capacitor" {
+    let c = read_circuit("Vin a 0 PULSE(0 1 1m 10u 10u 100u 5m)\nR1 a b 1k\nC1 b 0 1u")?
+    let plan = Plan { step: 0.002, stop: 0.002, max_step: .Some(2e-6), tolerance: .None }
+    let sampled = capture(c, plan, ["v(b)"])?
+    assert sampled.times.len() == 2 && sampled.effort.breaks == 4 && sampled.effort.factorizations <= 3
+    assert sample(sampled, 1, 1) > 0.04 && sample(sampled, 1, 1) < 0.05
+    let edges = capture(c, Plan { edges: true, ..plan }, ["v(b)"])?
+    assert edges.times.len() == 6 && near(edges.times[2], 0.00101, 1e-16)
+    assert near(sample(edges, 5, 1), sample(sampled, 1, 1), 1e-14)
+}
+
+test "the final output sample lands exactly on a nonintegral stop time" {
+    let plan = Plan { step: 0.1, stop: 0.35 }
+    assert plan.times()?.len() == 5 && plan.times()?[4] == 0.35
+    let c = read_circuit("Vx x 0 PWL(0 0 0.2 1 0.3 1)\nR1 x 0 1k")?
+    let result = capture(c, Plan { edges: true, ..plan }, ["v(x)"])?
+    assert result.times.len() == 5 && result.effort.breaks == 2 && sample(result, 4, 1) == 1.0
+}
+
+test "late capture still contains the startup history" {
+    let c = read_circuit(RING)?
+    let plan = Plan { step: 1e-4, stop: 1e-3, max_step: .Some(2e-6), tolerance: .None }
+    let full = capture(c, plan, ["v(out)"])?
+    let late = capture(c, Plan { from: 4e-4, ..plan }, ["v(out)"])?
+    assert late.times.len() == 7 && near(sample(late, 0, 1), sample(full, 4, 1), 1e-11)
+    assert sample(late, 0, 1) > 1.5 && near(sample(late, 6, 1), sample(full, 10, 1), 1e-11)
+}
+
+test "sine sources bound the internal step even on a sparse output grid" {
+    let c = read_circuit("Vin a 0 SIN(0 1 1k)\nR1 a 0 1k")?
+    let result = capture(c, Plan { step: 0.001, stop: 0.002 }, ["i(r1)"])?
+    assert result.effort.accepted == 64 && result.effort.largest_step_s < 0.000032 && near(sample(result, 2, 1), 0.0, 1e-14)
+}
+
+test "guard step counts, capture limits and conflicting options before solving" {
+    assert (try Plan { step: 1e-9, stop: 1.0 }.times()) is .Err && (try Plan { step: 1.0, from: 5.0, stop: 5.0 }.times()) is .Err
+    let c = read_circuit(PULSE)?
+    assert (try capture(c, Plan { step: 0.1, stop: 1.0, max_step: .Some(1e-12) }, ["v(out)"])) is .Err
+    for options in [
+        "--method bad", "--fixed --tol 0.001", "--tol 1e-20", "--tol 0.1", "--from", "--max-step 0",
+        "--from 3m",
+    ] { assert (try analyse(c, "tran 1m 2m v(in) $options")) is .Err }
+}
+
+test "peak detector charges forward and discharges through its bleed resistor" {
+    let c = read_circuit(DETECTOR)?
+    let record = capture(c, Plan { step: 1e-4, stop: 0.0012 }, ["v(input)", "v(envelope)", "i(dcharge)", "i(chold)", "i(rbleed)"])?
+    assert record.effort.newton_steps > record.effort.accepted && record.effort.hardest_solve <= NEWTON_LIMIT
+    assert record.effort.factorizations == record.effort.newton_steps
+    assert sample(record, 2, 3) > 0.001 && sample(record, 8, 3) < 0.0 && sample(record, 12, 3) > 0.001
+    assert sample(record, 8, 1) < -1.8 && sample(record, 8, 2) > 1.0
+    assert near(sample(record, 10, 2) / sample(record, 5, 2), (-0.0005f64 / 0.0022).exp(), 1e-5)
+    for k in 0..13 { assert near(sample(record, k, 3), sample(record, k, 4) + sample(record, k, 5), 1e-12) }
+}
+
+test "a memoryless nonlinear transient agrees with the same DC bias sweep" {
+    let c = read_circuit("Vin a 0 PWL(0 -2 1m 2)\nR1 a b 1k\nDp b 0 m\nDn 0 b m\n.model m D")?
+    let record = capture(c, Plan { step: 1e-4, stop: 0.001 }, ["v(b)", "i(dp)", "p(dn)"])?
+    let dc = analyse(c, "dc vin -2 2 11 v(b) i(dp) p(dn)")?
+    for i in 0..11 { for j in 1..4 { assert near(sample(record, i, j), cell(dc, i, j), 1e-11) } }
+    let linear = capture(read_circuit(PULSE)?, Plan { step: 1e-4, stop: 2e-4 }, ["v(out)"])?
+    assert linear.effort.newton_steps == 0 && linear.effort.hardest_solve == 0
+}
+
+test "floating rectifier reservoir converges as the high impedance readout takes over" {
+    let c = read_circuit(RECTIFIER)?
+    let plan = Plan { step: 2e-5, stop: 0.0009, tolerance: .Some(1e-6) }
+    let result = capture(c, plan, ["v(high,low)", "i(d1)", "i(d2)", "i(chold)", "i(rload)"])?
+    assert result.times.len() == 46 && result.effort.hardest_solve < 20
+    assert sample(result, 40, 1) > 1.8 && sample(result, 45, 1) < sample(result, 40, 1)
+    for k in 0..46 { assert near(sample(result, k, 2) + sample(result, k, 3), sample(result, k, 4) + sample(result, k, 5), 1e-11) }
+}
+
+test "DC and switching traces include base-input power with consistent signed terminal currents" {
+    let c = read_circuit(SWITCH)?
+    let signals: Vec<str> = ["ic(qswitch)", "ib(qswitch)", "ie(qswitch)", "v(base)", "v(out)", "p(qswitch)"]
+    let record = capture(c, Plan { step: 1e-5, stop: 1e-4, edges: true }, signals)?
+    let sweep = c.sweep(c.find_parameter("vlogic")?, [0.0, 0.25, 0.65, 1.0, 3.3], false, c.probes(signals)?)?
+    let rows = [[sample(record, k, j) for j in 0..7] for k in 0..record.times.len()]
+    for k in 0..5 { rows.push([cell(sweep, k, j) for j in 0..7]) }
+    for row in rows {
+        assert near(row[1] + row[2] + row[3], 0.0, 1e-14) && near(row[1] * row[5] + row[2] * row[4], row[6], 1e-14)
+    }
+}

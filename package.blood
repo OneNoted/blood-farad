@@ -1,6 +1,8 @@
 Package {
-    name: "farad"
-    version: "0.12.0"
-    src: "src"
+    name: "farad.cli"
+    version: "0.13.0"
+    src: "cli"
     entry: "farad.main"
+    deps: [Dep { name: "farad" }]
+    caps: [.Env, .Fs, .Stdio]
 }

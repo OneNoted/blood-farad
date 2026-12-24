@@ -1,0 +1,241 @@
+namespace farad
+
+priv const MAX_READINGS: u64 = 100_000
+
+pub struct Network {
+    pub circuit: Circuit
+    pub bias: Vec<f64>
+    conductance: Matrix<f64>
+    storage: Matrix<f64>
+}
+
+pub struct Harmonic {
+    pub omega: f64
+    pub re: Vec<f64>
+    pub im: Vec<f64>
+}
+
+pub fn Circuit.network(circuit: Circuit) -> Network fails { Fault } {
+    let bias = if circuit.is_linear() { Vec.filled(circuit.size, 0.0f64) } else { circuit.bias()?.x }
+    let flat = circuit.linearized(bias)
+    Network { conductance: flat.assemble().matrix, storage: flat.storage(), circuit: flat, bias }
+}
+
+pub fn Network.drive(network: Network) -> Vec<Phasor> fails { Fault } {
+    let rhs = Vec.filled(network.circuit.size, Phasor {})
+    let quiet = true
+    for part in network.circuit.parts {
+        match part.element {
+            .VoltageSource { source, branch } => {
+                rhs[branch] = source.ac
+                quiet = quiet && source.ac.is_zero()
+            },
+            .CurrentSource { source } => {
+                part.port.inject(mut rhs, source.ac)
+                quiet = quiet && source.ac.is_zero()
+            },
+            _ => {},
+        }
+    }
+    if quiet { fail refused("no source has an AC amplitude, write for example Vin in 0 AC 1") }
+    rhs
+}
+
+pub fn Network.factor(network: Network, hz: f64) -> Factor<Phasor> fails { Fault } {
+    let omega = std.f64.TAU * hz
+    if hz <= 0.0 || !omega.is_finite() { fail refused("the frequency must be positive and finite") }
+    let g = network.conductance
+    let c = network.storage
+    let m = Matrix { size: g.size, cells: [Phasor { re: g.cells[k], im: omega * c.cells[k] } for k in 0..g.cells.len()] }
+    m.factor() catch { why => fail network.explain(why, hz) }
+}
+
+priv fn Network.explain(network: Network, why: Unsolvable, hz: f64) -> Fault {
+    let fault = match why {
+        .TooLarge => overflow("the response"),
+        .Singular { unknown } => Problem.Singular { near: network.circuit.unknown_name(unknown) }.fault(),
+    }
+    fault.at(.Frequency(hz))
+}
+
+pub fn Network.solve(network: Network, factor: Factor<Phasor>, drive: [Phasor], hz: f64) -> Harmonic fails { Fault } {
+    let solution = factor.solve(drive) catch { why => fail network.explain(why, hz) }
+    Harmonic.new(std.f64.TAU * hz, solution.x)
+}
+
+pub fn Network.respond(network: Network, drive: [Phasor], hz: f64) -> Harmonic fails { Fault } {
+    network.solve(network.factor(hz)?, drive, hz)?
+}
+
+pub fn Network.weigh(network: Network, output: Port, hz: f64) -> Harmonic fails { Fault } {
+    let selector = Vec.filled(network.circuit.size, Phasor {})
+    output.inject(mut selector, Phasor { re: -1.0 })
+    let factor = network.factor(hz)?
+    let solution = factor.solve_transposed(selector) catch { why => fail network.explain(why, hz) }
+    Harmonic.new(std.f64.TAU * hz, solution.x)
+}
+
+pub fn Harmonic.new(omega: f64, x: [Phasor]) -> Harmonic {
+    Harmonic { omega, re: [z.re for z in x], im: [z.im for z in x] }
+}
+
+pub fn Harmonic.drop(state: Harmonic, port: Port) -> Phasor {
+    Phasor { re: port.drop(state.re), im: port.drop(state.im) }
+}
+
+pub fn Harmonic.read(state: Harmonic, circuit: Circuit, probe: Probe) -> Phasor fails { Fault } {
+    let value = match probe.what {
+        .Voltage(port) => state.drop(port),
+        .Current { part, pin } => state.current(circuit.parts[part], pin),
+        .Power(_) => fail refused("an AC analysis measures voltages and currents, not power"),
+    }
+    let _ = finite(value.size(), probe.signal.name)?
+    value
+}
+
+pub fn Harmonic.current(state: Harmonic, part: Part, pin: Pin) -> Phasor {
+    match part.element {
+        .CurrentSource { source } => source.ac,
+        .Capacitor { farads } => state.drop(part.port).turned(state.omega * farads),
+        _ => Phasor { re: part.pin_current(pin, state.re), im: part.pin_current(pin, state.im) },
+    }
+}
+
+pub fn Harmonic.ratio(
+    state: Harmonic,
+    circuit: Circuit,
+    probe: Probe,
+    reference: Option<Probe>,
+) -> Phasor fails { Fault } {
+    let value = state.read(circuit, probe)?
+    let .Some(base) = reference else { return value }
+    let bottom = state.read(circuit, base)?
+    if bottom.is_zero() { fail refused("the reference ${base.signal.name} is zero") }
+    let ratio = value.over(bottom)
+    let _ = finite(ratio.size(), "the ratio to ${base.signal.name}")?
+    ratio
+}
+
+pub fn ratio_signal(probe: Probe, reference: Option<Probe>) -> Signal {
+    let .Some(base) = reference else { return probe.signal.clone() }
+    Signal { name: "${probe.signal.name}/${base.signal.name}", unit: probe.signal.unit.per(base.signal.unit) }
+}
+
+@derive(cli.Command)
+pub struct Response {
+    pub span: Span
+    @cli.Command(positional: true, help: "Signals such as 'v(out)', 'v(p,n)', 'i(part)' or 'ic(q1)'")
+    pub signals: Vec<str>
+    @cli.Command(long: "ref", help: "Divide every signal by this one") pub reference: Option<str>
+    @cli.Command(help: "Follow the phase past 180 degrees") pub unwrap: bool
+    @cli.Command(help: "Add the group delay") pub delay: bool
+}
+
+pub fn Response.run(response: Response, circuit: Circuit) -> Curves fails { Fault } {
+    let probes = circuit.probes(response.signals)?
+    let reference = circuit.reference(response.reference)?
+    let hz = response.span.values()?
+    if hz.len() * probes.len() > MAX_READINGS { fail too_many("pairs of frequency and signal", MAX_READINGS) }
+    let network = circuit.network()?
+    let drive = network.drive()?
+    let curves = Curves { title: circuit.title.clone(), axis: frequency_axis(), log: !response.span.linear }
+    for probe in probes {
+        let signal = ratio_signal(probe, reference)
+        curves.channels.push(Channel.new(signal, .Magnitude, signal.unit))
+        curves.channels.push(Channel.new(signal, .Decibels, signal.unit.level()))
+        curves.channels.push(Channel.new(signal, .Phase, .Degree))
+        if response.delay { curves.channels.push(Channel.new(signal, .Delay, .Second)) }
+    }
+    let width = if response.delay { 4u64 } else { 3 }
+    let angles: Vec<Option<f64>> = Vec.filled(probes.len(), .None)
+    for frequency in hz {
+        let factor = network.factor(frequency)?
+        let state = network.solve(factor, drive, frequency)?
+        curves.x.push(frequency)
+        for k in 0..probes.len() {
+            let value = state.ratio(network.circuit, probes[k], reference) catch {
+                fault => fail fault.at(.Frequency(frequency)),
+            }
+            let size = finite(value.magnitude(), probes[k].signal.name)?
+            let previous: Option<f64> = if response.unwrap { angles[k] } else { .None }
+            angles[k] = if size == 0.0 { .None } else { .Some(nearest_turn(value.degrees(), previous)) }
+            curves.channels[width * k].values.push(.Some(size))
+            curves.channels[width * k + 1].values.push(decibels(size))
+            curves.channels[width * k + 2].values.push(angles[k])
+        }
+        if response.delay {
+            let slope = network.slope(factor, state)?
+            for k in 0..probes.len() {
+                let delay = slope.delay(state, network.circuit, probes[k], reference) catch {
+                    fault => fail fault.at(.Frequency(frequency)),
+                }
+                curves.channels[width * k + 3].values.push(delay)
+            }
+        }
+    }
+    curves
+}
+
+pub fn Circuit.reference(circuit: Circuit, expression: Option<str>) -> Option<Probe> fails { Fault } {
+    if expression is .Some(text) { .Some(circuit.probe(text)?) } else { .None }
+}
+
+pub fn decibels(size: f64) -> Option<f64> { if size == 0.0 { .None } else { .Some(20.0 * size.log10()) } }
+
+priv fn nearest_turn(degrees: f64, previous: Option<f64>) -> f64 {
+    let .Some(last) = previous else { return degrees }
+    degrees + 360.0 * ((last - degrees) / 360.0).round()
+}
+
+priv fn Network.slope(network: Network, factor: Factor<Phasor>, state: Harmonic) -> Harmonic fails { Fault } {
+    let n = network.circuit.size
+    let rhs = Vec.filled(n, Phasor {})
+    for i in 1..n {
+        for j in 1..n {
+            let stored = network.storage.at(i, j)
+            rhs[i] = rhs[i].plus(Phasor { re: stored * state.im[j], im: -stored * state.re[j] })
+        }
+    }
+    network.solve(factor, rhs, state.omega / std.f64.TAU)?
+}
+
+priv fn Harmonic.delay(
+    slope: Harmonic,
+    state: Harmonic,
+    circuit: Circuit,
+    probe: Probe,
+    reference: Option<Probe>,
+) -> Option<f64> fails { Fault } {
+    let value = state.read(circuit, probe)?
+    if value.is_zero() { return .None }
+    let seconds = -slope.change(state, circuit, probe)?.over(value).im
+    if reference is .Some(base) {
+        seconds += slope.change(state, circuit, base)?.over(state.read(circuit, base)?).im
+    }
+    .Some(finite(seconds, "the group delay of ${probe.signal.name}")?)
+}
+
+priv fn Harmonic.change(slope: Harmonic, state: Harmonic, circuit: Circuit, probe: Probe) -> Phasor fails { Fault } {
+    let change = slope.read(circuit, probe)?
+    let .Current { part, .. } = probe.what else { return change }
+    match circuit.parts[part].element {
+        .CurrentSource { .. } => Phasor {},
+        .Capacitor { farads } => change.plus(state.drop(circuit.parts[part].port).turned(farads)),
+        _ => change,
+    }
+}
+
+pub fn Circuit.phasors(circuit: Circuit, hz: f64, probes: [Probe]) -> Curves fails { Fault } {
+    let network = circuit.network()?
+    let state = network.respond(network.drive()?, hz)?
+    let curves = Curves { title: circuit.title.clone(), axis: frequency_axis(), x: [hz] }
+    for probe in probes {
+        let value = state.read(network.circuit, probe)?
+        for (view, part) in [(View.Real, value.re), (View.Imaginary, value.im)] {
+            let channel = Channel.new(probe.signal, view, probe.signal.unit)
+            channel.values.push(.Some(part))
+            curves.channels.push(move channel)
+        }
+    }
+    curves
+}

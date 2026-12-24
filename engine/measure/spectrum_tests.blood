@@ -1,0 +1,47 @@
+namespace farad
+
+test "bit-reversed FFT agrees with a direct complex DFT at every bin" {
+    let input = [
+        Phasor { re: (k.to_f64() * 0.372).sin() + 0.15 * k.to_f64(), im: (k.to_f64() * 0.612).cos() } for k in 0u64..32
+    ]
+    let bins = input.clone()
+    transform(mut bins)?
+    for k in 0..32 {
+        let sum = Phasor {}
+        for i in 0..32 {
+            let angle = -std.f64.TAU * (i * k).to_f64() / 32.0
+            sum = sum.plus(input[i].times(Phasor { re: angle.cos(), im: angle.sin() }))
+        }
+        assert near(bins[k].re, sum.re, 5e-13) && near(bins[k].im, sum.im, 5e-13)
+    }
+}
+
+test "all coherent-gain corrections preserve an isolated sinusoid and its cosine phase" {
+    let data = [4.0 + 0.25 * (std.f64.TAU * k.to_f64() / 128.0 * 15.0 + std.f64.TAU / 6.0).cos() for k in 0u64..128]
+    for window in [Window.Rectangular, Window.Hann, Window.BlackmanHarris] {
+        let result = Spectrum.of(data, 1.0 / 12800.0, window, true)?
+        let peak = result.bins[15]
+        assert near(result.removed_dc ?? 0.0, 4.0, 1e-14) && peak.frequency_hz == 1500.0 && near(peak.peak, 0.25, 1e-14)
+        assert near(peak.phase_deg ?? 0.0, 60.0, 1e-11) && near(peak.db ?? 0.0, -12.041199826559248, 1e-12)
+    }
+}
+
+test "DC and Nyquist keep their original amplitudes and Parseval accounts for both" {
+    let data = [
+        -2.0 + (if k % 2 == 0 { 0.75 } else { -0.75 }) + (std.f64.TAU * 3.0 * k.to_f64() / 64.0).sin() for k in 0u64..64
+    ]
+    let bins = Spectrum.of(data, 0.01, .Rectangular, false)?.bins
+    let (sum, energy) = (0.0f64, 0.0f64)
+    for k in 0..bins.len() { sum += bins[k].peak * bins[k].peak * if k == 0 || k == 32 { 1.0 } else { 0.5 } }
+    for x in data { energy += x * x }
+    assert near(sum, energy / 64.0, 1e-13) && near(bins[0].peak, 2.0, 1e-14) && near(bins[32].peak, 0.75, 1e-14)
+    assert near(bins[3].phase_deg ?? 0.0, -90.0, 1e-12)
+}
+
+test "constant traces, huge offsets and invalid spectrum sizes have explicit behavior" {
+    let data = Vec.filled(8, 1e12f64)
+    for bin in Spectrum.of(data, 0.1, .Hann, true)?.bins { assert bin.peak == 0.0 && bin.db is .None && bin.phase_deg is .None }
+    for k in 0..4 { data[2 * k] += 0.25 }
+    assert Spectrum.of(data, 0.1, .Rectangular, true)?.bins[4].peak == 0.125
+    for n in [0u64, 4, 9, 320, 32768] { assert (try check_transform(n)) is .Err }
+}

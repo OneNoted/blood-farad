@@ -1,0 +1,97 @@
+namespace farad
+
+@derive(cli.Command)
+pub struct Spectral {
+    @cli.Command(positional: true, help: "Time between two samples, such as 10u") pub step: Time
+    @cli.Command(positional: true, help: "Number of samples, a power of two from 8 to 16384") pub count: u64
+    @cli.Command(positional: true, help: "Signal such as 'v(out)'") pub signal: str
+    @cli.Command(default: "hann", help: "Weighting of the samples") pub window: Window
+    @cli.Command(help: "Subtract the mean first") pub remove_dc: bool
+    pub stepping: Stepping
+}
+
+@derive(std.Json)
+pub struct SpectrumCapture {
+    pub title: str
+    pub signal: Signal
+    pub start_s: f64
+    pub spectrum: Spectrum
+}
+
+pub fn Spectral.run(spectral: Spectral, circuit: Circuit) -> SpectrumCapture fails { Fault } {
+    let probe = circuit.probe(spectral.signal)?
+    let plan = spectral.stepping.plan(spectral.step.seconds, 0.0)?
+    circuit.capture_spectrum(plan, spectral.count, probe, spectral.window, spectral.remove_dc)?
+}
+
+priv fn Circuit.capture_spectrum(
+    circuit: Circuit,
+    base: Plan,
+    count: u64,
+    probe: Probe,
+    window: Window,
+    remove_dc: bool,
+) -> SpectrumCapture fails { Fault } {
+    check_transform(count)?
+    if base.edges { fail refused("--edges would break the even spacing a spectrum needs") }
+    let plan = Plan { stop: base.from + (count - 1).to_f64() * base.step, ..base }
+    if plan.stop >= std.f64.MAX || plan.stop <= plan.from { fail refused("the capture window is out of range") }
+    circuit.check_sampling(plan)?
+    let record = circuit.record(plan, [probe.clone()])?
+    let times = record.times
+    if times.len() != count { fail refused("the samples are too close together at this time") }
+    for i in 1..count {
+        if ((times[i] - times[i - 1]) / plan.step - 1.0).abs() > 1e-8 {
+            fail refused("the samples lose their even spacing this late, shorten --from")
+        }
+    }
+    SpectrumCapture {
+        title: circuit.title.clone(), signal: probe.signal.clone(), start_s: plan.from,
+        spectrum: Spectrum.of(record.values[0], plan.step, window, remove_dc)?,
+    }
+}
+
+priv fn Circuit.check_sampling(circuit: Circuit, plan: Plan) fails { Fault } {
+    for part in circuit.parts {
+        let .Some(source) = part.element.source() else { continue }
+        let .Some(.Sine { amplitude, hz, delay, .. }) = source.wave else { continue }
+        if delay < plan.stop && amplitude != 0.0 && hz >= 0.5 / plan.step {
+            fail refused("${part.name} is faster than half the sample rate, use a shorter step")
+        }
+    }
+}
+
+pub fn SpectrumCapture.curves(capture: SpectrumCapture) -> Curves {
+    let bins = capture.spectrum.bins
+    let (peak, level) = (Channel.new(capture.signal, .Peak, capture.signal.unit), Channel.new(capture.signal, .Decibels, capture.signal.unit.level()))
+    let phase = Channel.new(capture.signal, .Phase, .Degree)
+    peak.values = [.Some(bin.peak) for bin in bins]
+    level.values = [bin.db for bin in bins]
+    phase.values = [bin.phase_deg for bin in bins]
+    Curves { title: capture.title.clone(), axis: frequency_axis(), x: [bin.frequency_hz for bin in bins], channels: [peak, level, phase] }
+}
+
+@derive(cli.Command)
+pub struct Harmonics {
+    @cli.Command(positional: true, help: "Fundamental frequency, such as 1k") pub fundamental: Frequency
+    @cli.Command(positional: true, help: "Signal such as 'v(out)'") pub signal: str
+    @cli.Command(default: "4", help: "Whole periods to record") pub cycles: u64
+    @cli.Command(default: "512", help: "Samples to record, a power of two") pub samples: u64
+    @cli.Command(default: "8", help: "Highest harmonic, 2 to 64") pub harmonics: u64
+    @cli.Command(arity: 2, value_name: "SOURCE PEAK", help: "Change the peak of a SIN source, such as Vin 200mV")
+    pub drive: Option<(str, str)>
+    pub stepping: Stepping
+}
+
+pub fn Harmonics.run(harmonics: Harmonics, circuit: Circuit) -> Distortion fails { Fault } {
+    check_transform(harmonics.samples)?
+    check_orders(harmonics.samples, harmonics.cycles, harmonics.harmonics)?
+    if harmonics.fundamental.hertz <= 0.0 { fail refused("the fundamental must be positive") }
+    let driven = circuit.clone()
+    if harmonics.drive is .Some(drive) { driven.set_amplitude(drive.0, drive.1)? }
+    let step = (harmonics.cycles.to_f64() / harmonics.samples.to_f64()) / harmonics.fundamental.hertz
+    let probe = circuit.probe(harmonics.signal)?
+    let plan = harmonics.stepping.plan(step, 0.0)?
+    let capture = driven.capture_spectrum(plan, harmonics.samples, probe, .Rectangular, true)?
+    Distortion.of(capture, harmonics.cycles, harmonics.harmonics)?
+}

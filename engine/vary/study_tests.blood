@@ -1,0 +1,65 @@
+namespace farad
+
+priv const LOOSE: str = "Rbias 1%\nRprobe 2%\nRtop 1%\nRbottom 1%\nVrail 50mV"
+priv const MATCHED: str = "Rbias 1%\nRprobe 2%\nRtop 1% pair\nRbottom 1% pair\nVrail 50mV"
+
+priv fn steady(circuit: Circuit, signal: str) -> Measurement fails { Fault } { Measurement { probe: circuit.probe(signal)? } }
+
+priv fn study(circuit: Circuit, signal: str, spec: str, sampling: Sampling, limits: Limits) -> Study fails { Fault } {
+    let item = steady(circuit, signal)?
+    let tolerances = circuit.read_tolerances(spec, .Steady)?
+    Study.of(circuit, item, tolerances, sampling, limits, circuit.try_all(item, tolerances, sampling)?)?
+}
+
+test "interpolated percentiles and population deviation sort values without squaring huge voltages" {
+    let stats = Distribution.of([10.0, -2.0, -3.0, 7.0])?
+    assert near(stats.mean, 3.0, 1e-14) && near(stats.deviation, 31.5f64.sqrt(), 1e-14)
+    assert near(stats.p05, -2.85, 1e-14) && stats.median == 2.5 && near(stats.p95, 9.55, 1e-14)
+    let large = Distribution.of([1e300, -1e300])?
+    assert large.mean == 0.0 && large.deviation == 1e300
+    assert near(Distribution.of([1e-200, 2e-200])?.deviation, 5e-201, 1e-215) && (try Distribution.of([])) is .Err
+}
+
+test "matching a reference pair removes sensitivity to its common resistance" {
+    let c = read_circuit(THERMISTOR)?
+    let limits = Limits { low: .Some(0.12), high: .Some(0.18) }
+    for (spec, passes, ratio) in [(LOOSE, 28u64, 0.505f64), (MATCHED, 16, 0.5)] {
+        let result = study(c, "v(sense,ref)", spec, .Corners, limits)?
+        assert near(result.nominal, 0.15, 1e-14) && result.passed == .Some(passes)
+        assert near(result.minimum.value, 3.25 * (11760.0 / 21860.0 - ratio), 1e-14)
+        assert near(result.maximum.value, 3.35 * (12240.0 / 22140.0 - 1.0 + ratio), 1e-14)
+        for witness in [result.minimum.clone(), result.maximum.clone()] {
+            let copy = c.clone()
+            copy.apply(c.read_tolerances(spec, .Steady)?, witness.settings)?
+            assert copy.measure([steady(c, "v(sense,ref)")?])?[0] == witness.value
+        }
+    }
+}
+
+test "seeded trials repeat and count only against stated limits" {
+    let c = read_circuit("Vin in 0 2\nR1 in 0 1k")?
+    let bounded = study(c, "v(in)", "Vin 1V", .Corners, Limits { low: .Some(1.0), high: .Some(3.0) })?
+    assert bounded.passed == .Some(2) && bounded.minimum.trial == 1 && bounded.maximum.settings == [3.0]
+    let sampling = Sampling.Uniform { count: 9, seed: 124 }
+    let samples = study(c, "v(in)", "Vin 1V", sampling, Limits {})?
+    assert samples.passed is .None && samples.seed == .Some(124) && samples.count == 9
+    assert study(c, "v(in)", "Vin 1V", sampling, Limits {})?.minimum.value == samples.minimum.value
+}
+
+test "a singular tolerance corner aborts with the trial and exact setting" {
+    let c = read_circuit("Eloop x 0 x 0 0\nR1 x 0 1k")?
+    let why = message(try study(c, "v(x)", "Eloop 1", .Corners, Limits {}))
+    assert why.contains("trial 2") && why.contains("eloop=1")
+}
+
+test "limits are read in the unit of the measurement" {
+    let words = "v(out) --at 1k --ref v(input) --min"
+    let trials = cli.parse<Trials>("$words 0.7".split_whitespace())?
+    let unit = trials.observation.measurement(read_circuit(ACTIVE_LOWPASS)?)?.signal().unit
+    assert unit is .One && trials.limits(unit)?.low == .Some(0.7)
+    assert (try cli.parse<Trials>("$words 0.7V".split_whitespace())?.limits(unit)) is .Err
+    assert (try cli.parse<Trials>("$words 0.9 --max 0.8".split_whitespace())?.limits(unit)) is .Err
+    for bad in ["v(out) --ref v(in)", "v(out) --seed 3", "v(out) --at 1k --at 2k"] {
+        assert (try cli.parse<Trials>(bad.split_whitespace())) is .Err
+    }
+}

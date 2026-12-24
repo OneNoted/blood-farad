@@ -1,0 +1,93 @@
+namespace farad
+
+test "loaded tap reproduces the closed form, including source sign" {
+    let point = operate("Vdc rail 0 6\nRa rail tap 1k\nRb tap 0 1k\nRc tap 0 1k")?
+    assert point.nodes[0].name == "0" && point.nodes[1].volts == 6.0 && near(point.nodes[2].volts, 2.0, 1e-14)
+    assert near(point.parts[0].amps, -0.004, 1e-14) && near(point.parts[0].watts, -0.024, 1e-14)
+    assert near(point.parts[1].watts, 0.016, 1e-14) && point.max_kcl_amps < 1e-15
+    assert point.balance_watts.abs() < 1e-15 && point.residual < 1e-14
+}
+
+test "an ungrounded voltage source may sit between two biased nodes" {
+    let point = operate("Iup 0 a 4m\nR1 a 0 1k\nVmid a b 2\nR2 b 0 1k")?
+    assert near(point.nodes[1].volts, 3.0, 1e-14) && near(point.nodes[2].volts, 1.0, 1e-14)
+    assert near(point.parts[2].amps, 0.001, 1e-14) && near(point.parts[0].watts, -0.012, 1e-14)
+}
+
+test "the loaded bridge has its Thevenin differential across the meter" {
+    let point = operate(BRIDGE)?
+    let expected = 0.15 / (100000.0 + parallel(10000.0, 12000.0) + 5000.0)
+    assert near(point.parts[5].amps, expected, 1e-16) && near(point.parts[5].volts, expected * 100000.0, 1e-14)
+    assert point.parts[0].watts < 0.0 && point.parts[5].watts > 0.0
+}
+
+test "floating islands, current source cutsets and voltage loops name a useful repair" {
+    assert solve_error("V1 a 0 3\nR1 b c 1k").contains("b has no DC path")
+    assert solve_error("Is a 0 10u").contains("a has no DC path")
+    assert solve_error("V1 a 0 1\nV2 b a 2\nV3 0 b -3").contains("line 3")
+    assert solve_error("V1 a 0 1\nV2 0 a 2").contains("loop of ideal voltages")
+    assert solve_error("V1 a 0 1e250\nR1 a 0 1").contains("power")
+    assert solve_error("C1 out 0 1u").contains("no DC path")
+    assert solve_error("V1 a 0 1\nL1 a 0 1m").contains("loop of ideal voltages")
+}
+
+test "passive networks settle at zero and reversed supplies retain polarity" {
+    let rest = operate("R1 node 0 2M")?
+    assert rest.nodes[1].volts == 0.0 && rest.parts[0].watts == 0.0
+    let flipped = operate("V1 0 low 3\nR1 0 low 1k")?
+    assert flipped.nodes[1].volts == -3.0 && near(flipped.parts[1].amps, 0.003, 1e-16)
+}
+
+test "DC opens a capacitor and shorts an inductor while preserving winding current" {
+    let point = operate(RESONATOR)?
+    let amps = 1.0 / 10012.0
+    assert near(point.parts[2].amps, amps, 1e-14)
+    assert near(point.parts[2].volts, 0.0, 1e-14) && near(point.parts[3].volts, 10000.0 * amps, 1e-13)
+    assert point.parts[3].amps == 0.0 && point.parts[3].watts == 0.0
+    assert point.max_kcl_amps < 1e-14 && point.balance_watts.abs() < 1e-14
+}
+
+test "storage coefficients retain opposite capacitor currents and negative flux in the voltage equation" {
+    let m = read_circuit("C1 a b 2uF\nC2 0 a 1u\nL1 b 0 4m\nR1 a 0 1k")?.storage()
+    assert m.size == 4 && near(m.at(1, 1), 3e-6, 1e-20)
+    assert m.at(1, 2) == -2e-6 && m.at(2, 1) == -2e-6 && m.at(2, 2) == 2e-6 && m.at(3, 3) == -0.004
+    assert m.at(2, 3) == 0.0 && m.at(3, 2) == 0.0
+}
+
+test "a finite gain feedback loop includes output resistance and input loading" {
+    let c = read_circuit(FEEDBACK)?
+    let point = c.operate()?
+    let gain: f64 = 1e5
+    assert near(point.parts[5].volts, 0.2 * gain / (1.0 + 50.0 / 5000.0 + gain * 0.1), 1e-12)
+    assert point.parts[0].amps == 0.0 && point.parts[1].watts < 0.0 && point.balance_watts.abs() < 1e-14
+    let port = c.equivalent(c.find_port("out", "0")?, .None)?
+    assert near(port.source_ohms, 50.0 / (1.01 + gain * 0.1), 1e-13)
+}
+
+test "a transconductance source senses a differential voltage without input current" {
+    let point = operate("Va a 0 2\nVb b 0 1\nG1 out 0 a b -2mS\nR1 out 0 3k")?
+    assert near(point.parts[3].volts, 6.0, 1e-14) && near(point.parts[2].amps, -0.002, 1e-15)
+    assert point.parts[1].amps == 0.0 && point.parts[0].amps == 0.0
+}
+
+test "current gain and transresistance share a forward-declared sensing source" {
+    let point = operate("F1 x 0 Vs -2\nH1 y 0 vs 1k\nIin 0 a 1m\nVs a 0 0\nRx x 0 2k\nRy y 0 4k")?
+    assert near(point.parts[0].amps, -0.002, 1e-15) && near(point.parts[0].volts, 4.0, 1e-14)
+    assert near(point.parts[1].volts, 1.0, 1e-15) && near(point.parts[1].amps, -0.00025, 1e-15)
+    assert point.balance_watts.abs() < 1e-14
+}
+
+test "random resistor networks conserve current and power" {
+    verify.property(seed: 3, trials: 80) { mut t =>
+        let deck = "V1 n0 0 ${t.uint_span(1, 20)}\n"
+        let nodes = t.uint_span(1, 12)
+        for k in 0..nodes { deck.push("Rg$k n$k 0 ${t.uint_span(1, 100_000)}\n") }
+        for k in 0..t.uint_span(0, 20) {
+            let (a, b) = (t.pick(nodes), t.pick(nodes))
+            if a != b { deck.push("Rx$k n$a n$b ${t.uint_span(1, 100_000)}\n") }
+        }
+        let point = operate(deck)?
+        let supplied = point.parts[0].watts.abs()
+        point.max_kcl_amps <= 1e-12 * point.parts[0].amps.abs() && point.balance_watts.abs() <= 1e-12 * supplied
+    }
+}

@@ -1,0 +1,428 @@
+namespace farad
+
+pub const MAX_STEPS: u64 = 100_000
+priv const MAX_SAMPLES: u64 = 200_000
+
+@derive(Copy, Eq, cli.Value)
+pub enum Rule {
+    @cli.Value(name: "be") Euler
+    @cli.Value(name: "trap") Trapezoid
+}
+
+@derive(Copy, cli.Command)
+pub struct Stepping {
+    @cli.Command(help: "First recorded time") pub from: Option<Time>
+    @cli.Command(help: "Longest internal step, the output step if left out") pub max_step: Option<Time>
+    @cli.Command(default: "trap", help: "Integration rule: trapezoidal or backward Euler") pub method: Rule
+    @cli.Command(long: "tol", help: "Local error of a step, 1e-8 to 0.01 [default: 0.0001]", conflicts: "fixed")
+    pub tolerance: Option<f64>
+    @cli.Command(help: "Take steps of constant length") pub fixed: bool
+    @cli.Command(help: "Also record the corners of every waveform") pub edges: bool
+}
+
+@derive(cli.Command)
+pub struct Transient {
+    @cli.Command(positional: true, help: "Time between two recorded samples, such as 10u") pub step: Time
+    @cli.Command(positional: true, help: "Last recorded time") pub stop: Time
+    @cli.Command(positional: true, help: "Signals such as 'v(out)', 'v(p,n)', 'i(part)' or 'p(part)'")
+    pub signals: Vec<str>
+    pub stepping: Stepping
+}
+
+@derive(Copy)
+pub struct Plan {
+    pub step: f64
+    pub stop: f64
+    pub from: f64 = 0.0
+    pub max_step: Option<f64> = .None
+    pub rule: Rule = .Trapezoid
+    pub tolerance: Option<f64> = .Some(1e-4)
+    pub edges: bool = false
+}
+
+@derive(std.Json)
+pub struct Effort {
+    pub accepted: u64 = 0
+    pub rejected: u64 = 0
+    pub max_local_error: f64 = 0.0
+    pub breaks: u64 = 0
+    pub factorizations: u64 = 0
+    pub newton_steps: u64 = 0
+    pub hardest_solve: u64 = 0
+    pub largest_step_s: f64 = 0.0
+    pub smallest_step_s: f64 = 0.0
+}
+
+pub struct Record {
+    pub title: str
+    pub times: Vec<f64> = []
+    pub signals: Vec<Signal>
+    pub values: Vec<Vec<f64>>
+    pub effort: Effort = Effort {}
+}
+
+pub fn Stepping.plan(stepping: Stepping, step: f64, stop: f64) -> Plan fails { Fault } {
+    let tolerance = stepping.tolerance ?? 1e-4
+    if !(tolerance >= 1e-8 && tolerance <= 0.01) { fail refused("choose --tol between 1e-8 and 0.01") }
+    let max_step = stepping.max_step.map { move time => time.seconds }
+    if max_step == .Some(0.0) { fail refused("--max-step must be positive") }
+    Plan {
+        step, stop, max_step, rule: stepping.method, edges: stepping.edges,
+        from: if stepping.from is .Some(time) { time.seconds } else { 0.0 },
+        tolerance: if stepping.fixed { .None } else { .Some(tolerance) },
+    }
+}
+
+pub fn Transient.plan(transient: Transient) -> Plan fails { Fault } {
+    transient.stepping.plan(transient.step.seconds, transient.stop.seconds)?
+}
+
+pub fn Transient.run(transient: Transient, circuit: Circuit) -> Record fails { Fault } {
+    circuit.record(transient.plan()?, circuit.probes(transient.signals)?)?
+}
+
+pub fn Record.curves(record: Record) -> Curves fails { Fault } {
+    let curves = Curves {
+        title: record.title.clone(), axis: Signal { name: "time", unit: .Second }, x: record.times.clone(),
+    }
+    for k in 0..record.signals.len() {
+        let channel = Channel.new(record.signals[k], .Value, record.signals[k].unit)
+        channel.values = [.Some(value) for value in record.values[k]]
+        channel.stats = .Some(record.statistics(k)?)
+        curves.channels.push(move channel)
+    }
+    curves
+}
+
+pub fn Record.statistics(record: Record, k: u64) -> Statistics fails { Fault } {
+    Statistics.of(record.signals[k], record.times, record.values[k])?
+}
+
+pub fn Plan.times(plan: Plan) -> Vec<f64> fails { Fault } {
+    if !(plan.from < plan.stop && plan.step > 0.0) { fail refused("expected a positive step and a start before the stop") }
+    let times: Vec<f64> = [plan.from]
+    while times.len() < MAX_POINTS {
+        let next = plan.from + plan.step * times.len().to_f64()
+        if next >= plan.stop || coincident(next, plan.stop) {
+            times.push(plan.stop)
+            return times
+        }
+        if next <= times[times.len() - 1] { fail refused("the output step is too short at this time") }
+        times.push(next)
+    }
+    fail too_many("recorded samples, use a longer step or --from", MAX_POINTS)
+}
+
+pub fn coincident(a: f64, b: f64) -> bool { (a - b).abs() <= 2e-14 * a.abs().max(b.abs()) }
+
+struct Moment {
+    time: f64
+    x: Vec<f64>
+    charging: Vec<f64>
+}
+
+struct Alarm {
+    part: u64
+    wave: Wave
+}
+
+struct StepFactor {
+    alpha: f64
+    factor: Factor<f64>
+}
+
+struct Stepper {
+    circuit: Circuit
+    system: System
+    storage: Matrix<f64>
+    linear: bool
+    reactive: Vec<u64>
+    alarms: Vec<Alarm>
+    factors: Vec<StepFactor> = []
+    oldest: u64 = 0
+    effort: Effort = Effort {}
+}
+
+fn Stepper.new(circuit: Circuit) -> Stepper {
+    let quiet = circuit.clone()
+    let (reactive, alarms) = (Vec.new<u64>(), Vec.new<Alarm>())
+    for k in 0..circuit.parts.len() {
+        let element = circuit.parts[k].element
+        if element is .Capacitor { .. } | .Inductor { .. } { reactive.push(k) }
+        let .Some(source) = element.source() else { continue }
+        let .Some(wave) = source.wave else { continue }
+        alarms.push(Alarm { part: k, wave: wave.clone() })
+        quiet.parts[k].element = element.with(.SourceVoltage, 0.0)
+    }
+    Stepper {
+        system: quiet.assemble(), storage: circuit.storage(), linear: circuit.is_linear(), circuit: circuit.clone(),
+        reactive, alarms,
+    }
+}
+
+priv fn Stepper.level(stepper: Stepper, alarm: Alarm, time: f64) -> f64 fails { Fault } {
+    finite(alarm.wave.at(time), stepper.circuit.parts[alarm.part].name)?
+}
+
+fn Stepper.start(stepper: Stepper) -> Moment fails { Fault } {
+    let circuit = stepper.circuit.clone()
+    for alarm in stepper.alarms {
+        let element = circuit.parts[alarm.part].element.with(.SourceVoltage, stepper.level(alarm, 0.0)?)
+        circuit.parts[alarm.part].element = move element
+    }
+    let bias = circuit.bias() catch { fault => fail fault.at(.Time(0.0)) }
+    Moment { time: 0.0, x: bias.x, charging: Vec.filled(circuit.parts.len(), 0.0f64) }
+}
+
+fn Stepper.advance(mut stepper: Stepper, from: Moment, end: f64, rule: Rule) -> Moment fails { Fault } {
+    let span = end - from.time
+    let alpha = if rule is .Euler { 1.0 / span } else { 2.0 / span }
+    if !(span > 0.0 && alpha.is_finite()) { fail refused("the time step is too short") }
+    let x = if stepper.linear { stepper.solve_linear(from, end, mut alpha, rule)? }
+            else { stepper.solve_devices(from, end, alpha, rule)? }
+    let charging = from.charging.clone()
+    for k in stepper.reactive {
+        let part = stepper.circuit.parts[k]
+        let .Capacitor { farads } = part.element else { continue }
+        let change = part.port.drop(x) - part.port.drop(from.x)
+        let history = if rule is .Trapezoid { from.charging[k] } else { 0.0 }
+        charging[k] = finite(alpha * farads * change - history, "the current of ${part.name}")?
+    }
+    Moment { time: end, x, charging }
+}
+
+priv fn Stepper.solve_linear(
+    mut stepper: Stepper,
+    from: Moment,
+    end: f64,
+    mut alpha: f64,
+    rule: Rule,
+) -> Vec<f64> fails { Fault } {
+    let slot = stepper.factor_for(alpha)?
+    alpha = stepper.factors[slot].alpha
+    let rhs = stepper.history(from, end, alpha, rule)?
+    let solution = stepper.factors[slot].factor.solve(rhs) catch { why => fail stepper.circuit.explain(why) }
+    solution.x
+}
+
+priv fn Stepper.solve_devices(
+    mut stepper: Stepper,
+    from: Moment,
+    end: f64,
+    alpha: f64,
+    rule: Rule,
+) -> Vec<f64> fails { Fault } {
+    let system = System { matrix: stepper.companion(alpha), rhs: stepper.history(from, end, alpha, rule)? }
+    let bias = stepper.circuit.settle(system, from.x)?
+    stepper.effort.factorizations += bias.steps
+    stepper.effort.newton_steps += bias.steps
+    stepper.effort.hardest_solve = std.num.max(stepper.effort.hardest_solve, bias.steps)
+    bias.x
+}
+
+priv fn Stepper.companion(stepper: Stepper, alpha: f64) -> Matrix<f64> {
+    let m = stepper.system.matrix.clone()
+    for k in 0..m.cells.len() { m.cells[k] += alpha * stepper.storage.cells[k] }
+    m
+}
+
+priv fn Stepper.factor_for(mut stepper: Stepper, alpha: f64) -> u64 fails { Fault } {
+    let known = stepper.factors.find_index { entry => (entry.alpha - alpha).abs() <= alpha * 1e-12 }
+    if known is .Some(slot) { return slot }
+    let factor = stepper.companion(alpha).factor() catch { why => fail stepper.circuit.explain(why) }
+    let entry = StepFactor { alpha, factor }
+    stepper.effort.factorizations += 1
+    if stepper.factors.len() < 4 {
+        stepper.factors.push(move entry)
+        return stepper.factors.len() - 1
+    }
+    let slot = stepper.oldest
+    stepper.factors[slot] = move entry
+    stepper.oldest = (slot + 1) % 4
+    slot
+}
+
+priv fn Stepper.history(stepper: Stepper, from: Moment, end: f64, alpha: f64, rule: Rule) -> Vec<f64> fails { Fault } {
+    let rhs = stepper.system.rhs.clone()
+    for alarm in stepper.alarms {
+        let part = stepper.circuit.parts[alarm.part]
+        let level = stepper.level(alarm, end)?
+        if part.element.branch() is .Some(branch) { rhs[branch] = level } else { part.port.inject(mut rhs, level) }
+    }
+    let trapezoid = rule is .Trapezoid
+    for k in stepper.reactive {
+        let part = stepper.circuit.parts[k]
+        let drop = part.port.drop(from.x)
+        match part.element {
+            .Capacitor { farads } => {
+                let history = if trapezoid { from.charging[k] } else { 0.0 }
+                part.port.inject(mut rhs, -alpha * farads * drop - history)
+            },
+            .Inductor { henries, branch } => {
+                rhs[branch] -= alpha * henries * from.x[branch] + if trapezoid { drop } else { 0.0 }
+            },
+            _ => {},
+        }
+    }
+    rhs
+}
+
+priv struct Attempt {
+    moment: Moment
+    error: f64 = 0.0
+}
+
+priv fn Stepper.attempt(mut stepper: Stepper, from: Moment, end: f64, rule: Rule, adaptive: bool) -> Attempt fails { Fault } {
+    let coarse = stepper.advance(from, end, rule)?
+    if !adaptive { return Attempt { moment: coarse } }
+    let half = from.time + (end - from.time) * 0.5
+    if half <= from.time || half >= end { fail refused("the time step is too short") }
+    let middle = stepper.advance(from, half, rule)?
+    let fine = stepper.advance(middle, end, rule)?
+    let error = stepper.local_error(from, coarse, fine)
+    Attempt { moment: fine, error: if rule is .Euler { error } else { error / 3.0 } }
+}
+
+priv fn Stepper.local_error(stepper: Stepper, from: Moment, coarse: Moment, fine: Moment) -> f64 {
+    let peak: f64 = 0.0
+    for k in stepper.reactive {
+        let part = stepper.circuit.parts[k]
+        let (a, b, c, floor) = match part.element {
+            .Inductor { branch, .. } => (from.x[branch], coarse.x[branch], fine.x[branch], 1e-6f64),
+            _ => (part.port.drop(from.x), part.port.drop(coarse.x), part.port.drop(fine.x), 1e-3f64),
+        }
+        peak = peak.max((b - c).abs() / a.abs().max(b.abs()).max(c.abs()).max(floor))
+    }
+    peak
+}
+
+fn Stepper.read(stepper: Stepper, moment: Moment, probe: Probe) -> f64 fails { Fault } {
+    let value = match probe.what {
+        .Voltage(port) => port.drop(moment.x),
+        .Current { part, pin } => stepper.current(moment, part, pin),
+        .Power(part) => stepper.circuit.parts[part].power(moment.x, stepper.current(moment, part, .Main)),
+    }
+    finite(value, probe.signal.name) catch { fault => fail fault.at(.Time(moment.time)) }
+}
+
+priv fn Stepper.current(stepper: Stepper, moment: Moment, part: u64, pin: Pin) -> f64 {
+    match stepper.circuit.parts[part].element {
+        .Capacitor { .. } => moment.charging[part],
+        .CurrentSource { source } => if source.wave is .Some(wave) { wave.at(moment.time) } else { source.dc },
+        _ => stepper.circuit.parts[part].pin_current(pin, moment.x),
+    }
+}
+
+priv fn Stepper.next_break(stepper: Stepper, after: f64, stop: f64) -> f64 {
+    let limit = stop + stop.max(1.0)
+    for alarm in stepper.alarms { limit = alarm.wave.next_break(after + after * 2e-14, limit) }
+    limit
+}
+
+priv fn Stepper.longest_step(stepper: Stepper, plan: Plan) -> f64 fails { Fault } {
+    let longest = plan.max_step ?? plan.step
+    for alarm in stepper.alarms {
+        match alarm.wave {
+            .Sine { hz, delay, .. } => if delay < plan.stop { longest = longest.min(1.0 / (32.0 * hz)) },
+            .Pulse { delay, period, .. } => if (plan.stop - delay) / period > MAX_STEPS.to_f64() / 3.0 {
+                fail too_many("pulse edges", MAX_STEPS).at(.Part(stepper.circuit.parts[alarm.part].name.clone()))
+            },
+            .Piecewise { .. } => {},
+        }
+    }
+    if longest <= 0.0 || plan.stop / longest > MAX_STEPS.to_f64() {
+        fail too_many("internal steps, record a shorter time or allow longer steps", MAX_STEPS)
+    }
+    longest
+}
+
+@derive(Copy)
+priv struct Pace {
+    anchor: f64
+    ticks: u64 = 0
+    step: f64
+    longest: f64
+}
+
+priv fn Pace.next(mut pace: Pace, cut: f64, target: f64) -> f64 {
+    pace.ticks += 1
+    let end = (pace.anchor + pace.ticks.to_f64() * pace.step).min(cut).min(target)
+    if coincident(end, cut) && cut < target { end = cut }
+    if coincident(end, target) { target } else { end }
+}
+
+priv fn Pace.restart(mut pace: Pace, time: f64) {
+    pace.anchor = time
+    pace.ticks = 0
+}
+
+priv fn Pace.shorten(mut pace: Pace, tried: f64) {
+    pace.step *= 0.5
+    while pace.step > tried * 0.500000000001 { pace.step *= 0.5 }
+}
+
+pub fn Circuit.record(circuit: Circuit, plan: Plan, probes: [Probe]) -> Record fails { Fault } {
+    let targets = plan.times()?
+    let stepper = Stepper.new(circuit)
+    let longest = stepper.longest_step(plan)?
+    let record = Record {
+        title: circuit.title.clone(), signals: [probe.signal.clone() for probe in probes],
+        values: [[] for _ in probes],
+    }
+    let moment = stepper.start()?
+    let cut = stepper.next_break(0.0, plan.stop)
+    let adaptive = plan.tolerance is .Some(_) && !stepper.reactive.is_empty()
+    let tolerance = plan.tolerance ?? 0.0
+    let fresh = true
+    let pace = Pace { anchor: 0.0, step: longest, longest }
+    for target in targets {
+        pace.restart(moment.time)
+        while moment.time < target {
+            if stepper.effort.accepted + stepper.effort.rejected >= MAX_STEPS {
+                fail too_many("simulation steps", MAX_STEPS).at(.Time(moment.time))
+            }
+            let end = pace.next(cut, target)
+            if end <= moment.time { fail refused("the time step is too short").at(.Time(moment.time)) }
+            let edge = coincident(end, cut)
+            let rule = if fresh { Rule.Euler } else { plan.rule }
+            let attempt = stepper.attempt(moment, end, rule, adaptive) catch { fault => fail fault.at(.Time(end)) }
+            let span = end - moment.time
+            if adaptive && attempt.error > tolerance {
+                stepper.effort.rejected += 1
+                pace.shorten(span)
+                pace.restart(moment.time)
+                continue
+            }
+            stepper.effort.accept(span, edge, attempt.error)
+            moment = attempt.moment
+            fresh = edge
+            let grow = adaptive && pace.step < longest && span > pace.step * 0.95 && attempt.error < tolerance * 0.08
+            if grow { pace.step = (pace.step * 2.0).min(longest) }
+            if edge || grow { pace.restart(moment.time) }
+            if edge {
+                cut = stepper.next_break(moment.time, plan.stop)
+                if plan.edges && moment.time >= plan.from && moment.time < target {
+                    record.push(stepper, moment, probes)?
+                }
+            }
+        }
+        record.push(stepper, moment, probes)?
+    }
+    record.effort = stepper.effort.clone()
+    record
+}
+
+priv fn Effort.accept(mut effort: Effort, span: f64, edge: bool, error: f64) {
+    effort.accepted += 1
+    if edge { effort.breaks += 1 }
+    effort.max_local_error = effort.max_local_error.max(error)
+    effort.largest_step_s = effort.largest_step_s.max(span)
+    effort.smallest_step_s = if effort.accepted == 1 { span } else { effort.smallest_step_s.min(span) }
+}
+
+priv fn Record.push(mut record: Record, stepper: Stepper, moment: Moment, probes: [Probe]) fails { Fault } {
+    let count = record.times.len() + 1
+    if count > MAX_POINTS || count * probes.len() > MAX_SAMPLES { fail too_many("recorded values", MAX_SAMPLES) }
+    record.times.push(moment.time)
+    for k in 0..probes.len() { record.values[k].push(stepper.read(moment, probes[k])?) }
+}

@@ -1,0 +1,115 @@
+namespace farad
+
+pub struct System {
+    pub matrix: Matrix<f64>
+    pub rhs: Vec<f64>
+}
+
+pub fn Port.inject<T: Scalar + Copy>(port: Port, mut rhs: Vec<T>, amps: T) {
+    rhs[port.p] = rhs[port.p].minus(amps)
+    rhs[port.n] = rhs[port.n].plus(amps)
+}
+
+pub fn Matrix.conduct(mut m: Matrix<f64>, out: Port, gate: Port, siemens: f64) {
+    m.add(out.p, gate.p, siemens)
+    m.add(out.p, gate.n, -siemens)
+    m.add(out.n, gate.p, -siemens)
+    m.add(out.n, gate.n, siemens)
+}
+
+priv fn Matrix.tie(mut m: Matrix<f64>, port: Port, branch: u64) {
+    m.add(port.p, branch, 1.0)
+    m.add(port.n, branch, -1.0)
+    m.add(branch, port.p, 1.0)
+    m.add(branch, port.n, -1.0)
+}
+
+pub fn Path.conduct(path: Path, mut m: Matrix<f64>, siemens: f64) {
+    m.conduct(path.through, path.gate, siemens)
+    if path.base_share != 0.0 { m.conduct(path.gate, path.gate, siemens * path.base_share) }
+}
+
+pub fn Path.inject(path: Path, mut rhs: Vec<f64>, amps: f64) {
+    path.through.inject(mut rhs, amps)
+    if path.base_share != 0.0 { path.gate.inject(mut rhs, amps * path.base_share) }
+}
+
+pub fn Circuit.assemble(circuit: Circuit) -> System {
+    let (m, rhs) = (Matrix.new<f64>(circuit.size), Vec.filled(circuit.size, 0.0f64))
+    for part in circuit.parts {
+        let port = part.port
+        if part.element.branch() is .Some(branch) { m.tie(port, branch) }
+        match part.element {
+            .Resistor { ohms } => m.conduct(port, port, 1.0 / ohms),
+            .VoltageSource { source, branch } => { rhs[branch] = source.dc },
+            .CurrentSource { source } => port.inject(mut rhs, source.dc),
+            .Transconductor { siemens, input } => m.conduct(port, input, siemens),
+            .VoltageAmplifier { gain, input, branch } => {
+                m.add(branch, input.p, -gain)
+                m.add(branch, input.n, gain)
+            },
+            .CurrentAmplifier { gain, sensor } => {
+                m.add(port.p, sensor, gain)
+                m.add(port.n, sensor, -gain)
+            },
+            .Transresistor { ohms, sensor, branch } => m.add(branch, sensor, -ohms),
+            .Capacitor { .. } | .Inductor { .. } | .Diode { .. } | .Bipolar { .. } => {},
+        }
+    }
+    for path in circuit.paths() {
+        if path.junction is .Linear { siemens } { path.conduct(mut m, siemens) }
+    }
+    System { matrix: m, rhs }
+}
+
+pub fn Circuit.storage(circuit: Circuit) -> Matrix<f64> {
+    let m = Matrix.new<f64>(circuit.size)
+    for part in circuit.parts {
+        match part.element {
+            .Capacitor { farads } => m.conduct(part.port, part.port, farads),
+            .Inductor { henries, branch } => m.add(branch, branch, -henries),
+            _ => {},
+        }
+    }
+    m
+}
+
+pub fn Circuit.explain(circuit: Circuit, why: Unsolvable) -> Fault {
+    match why {
+        .TooLarge => overflow("the solution"),
+        .Singular { unknown } => circuit.explain_topology() ?? Problem.Singular { near: circuit.unknown_name(unknown) }.fault(),
+    }
+}
+
+fn Circuit.explain_topology(circuit: Circuit) -> Option<Fault> {
+    let links = Islands { parent: [i for i in 0..circuit.nodes.len()] }
+    let returns = links.clone()
+    for part in circuit.parts {
+        let ideal = part.element is .VoltageSource { .. } | .Inductor { .. }
+        if ideal && !links.join(part.port) {
+            return .Some(Problem.VoltageLoop { part: part.name.clone(), line: part.line }.fault())
+        }
+        if part.element is .Resistor { .. } || part.element.branch() is .Some(_) { let _ = returns.join(part.port) }
+    }
+    for path in circuit.paths() { let _ = returns.join(path.gate) }
+    for node in 1..circuit.nodes.len() {
+        if returns.root(node) != returns.root(0) {
+            return .Some(Problem.Floating { node: circuit.nodes[node].clone() }.fault())
+        }
+    }
+    .None
+}
+
+priv struct Islands { parent: Vec<u64> }
+
+priv fn Islands.root(islands: Islands, node: u64) -> u64 {
+    let at = node
+    while islands.parent[at] != at { at = islands.parent[at] }
+    at
+}
+
+priv fn Islands.join(mut islands: Islands, port: Port) -> bool {
+    let (first, second) = (islands.root(port.p), islands.root(port.n))
+    islands.parent[first] = second
+    first != second
+}

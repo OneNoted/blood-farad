@@ -1,0 +1,198 @@
+namespace farad
+
+priv const MOST_STEPS: u64 = 60
+priv const MOST_RETRIES: u64 = 16
+
+pub struct Knob {
+    pub parameter: Parameter
+    pub low: f64
+    pub high: f64
+    start: f64
+    log: bool
+    span: f64
+}
+
+pub struct Fit {
+    pub circuit: Circuit
+    pub readings: Readings
+    pub knobs: Vec<Knob>
+}
+
+struct State {
+    positions: Vec<f64>
+    predictions: Vec<f64>
+    errors: Vec<f64>
+    norm: f64
+}
+
+pub struct Fitted {
+    pub estimates: Vec<Estimate>
+    pub weighted: bool
+    pub correlation: Option<f64> = .None
+    pub iterations: u64
+    pub evaluations: u64
+    pub initial: Errors
+    pub result: Comparison
+}
+
+@derive(std.Json)
+pub struct Estimate {
+    pub parameter: Signal
+    pub nominal: f64
+    pub fitted: f64
+    pub low: f64
+    pub high: f64
+    pub bound: Option<Bound> = .None
+    pub standard_error: Option<f64> = .None
+}
+
+@derive(Copy, Eq, std.Name, std.Json)
+pub enum Bound {
+    @std.Name(text: "lower") @std.Json(rename: "lower") Lower
+    @std.Name(text: "upper") @std.Json(rename: "upper") Upper
+}
+
+pub fn Fit.new(circuit: Circuit, readings: Readings, words: [str]) -> Fit fails { Fault } {
+    if words.len() != 3 && words.len() != 6 { fail expected("one or two groups of PART MIN MAX") }
+    let knobs = [Knob.read(circuit, readings, words[3 * k..3 * k + 3])? for k in 0..words.len() / 3]
+    if knobs.len() == 2 && knobs[0].parameter.signal == knobs[1].parameter.signal {
+        fail repeated("fit parameter", knobs[0].parameter.signal.name)
+    }
+    if readings.x.len() < knobs.len() { fail refused("there are fewer readings than fit parameters") }
+    Fit { circuit: circuit.clone(), readings: readings.clone(), knobs }
+}
+
+priv fn Knob.read(circuit: Circuit, readings: Readings, words: [str]) -> Knob fails { Fault } {
+    let parameter = circuit.find_parameter(words[0])?
+    let name = parameter.signal.name.clone()
+    if readings.swept is .Some(axis) {
+        if axis.signal.name == name { fail refused("'$name' is the axis of the readings and cannot be fitted") }
+        parameter.needs_dc_effect()?
+    } else if circuit.is_linear() && parameter.field.is_bias() {
+        fail refused("the DC value '$name' has no effect on a linear frequency response")
+    }
+    let (low, high, nominal) = (parameter.read(words[1])?, parameter.read(words[2])?, parameter.nominal)
+    if low >= high { fail refused("the bounds of '$name' must increase") }
+    if nominal < low || nominal > high { fail refused("the value of '$name' in the circuit lies outside its bounds") }
+    let log = low > 0.0
+    let (a, b, middle) = if log { (low.ln(), high.ln(), nominal.ln()) } else { (low, high, nominal) }
+    if !(b > a && (b - a).is_finite()) { fail refused("the bounds of '$name' are too close or too far apart") }
+    Knob { parameter, low, high, log, span: b - a, start: (middle - a) / (b - a) }
+}
+
+fn Knob.value(knob: Knob, position: f64) -> f64 {
+    if position <= 0.0 { return knob.low }
+    if position >= 1.0 { return knob.high }
+    if position == knob.start { return knob.parameter.nominal }
+    let value = if knob.log { (knob.low.ln() * (1.0 - position) + knob.high.ln() * position).exp() }
+                else { knob.low * (1.0 - position) + knob.high * position }
+    value.max(knob.low).min(knob.high)
+}
+
+priv fn Knob.slope(knob: Knob, value: f64) -> f64 { if knob.log { knob.span * value } else { knob.span } }
+
+fn Fit.circuit_at(fit: Fit, positions: [f64]) -> Circuit fails { Fault } {
+    let circuit = fit.circuit.clone()
+    for k in 0..positions.len() { circuit.set(fit.knobs[k].parameter, fit.knobs[k].value(positions[k]))? }
+    circuit
+}
+
+fn Fit.evaluate(fit: Fit, move positions: Vec<f64>) -> State fails { Fault } {
+    let predictions = fit.circuit_at(positions)?.predict(fit.readings)?
+    let errors = fit.readings.standardized(predictions)?
+    State { norm: norm(errors)?, positions, predictions, errors }
+}
+
+fn Fit.columns(fit: Fit, positions: [f64]) -> Vec<Vec<f64>> fails { Fault } {
+    let circuit = fit.circuit_at(positions)?
+    let directions = Tolerances {}
+    for knob in fit.knobs {
+        let parameter = circuit.find_parameter(knob.parameter.signal.name)?
+        let radius = knob.slope(parameter.nominal)
+        directions.add(parameter, radius, parameter.signal.name)
+    }
+    let columns: Vec<Vec<f64>> = [[] for _ in fit.knobs]
+    let readings = fit.readings
+    let swing: Option<Swing> = if readings.swept is .None { .Some(circuit.swing(directions)?) } else { .None }
+    for i in 0..readings.x.len() {
+        let slopes = if swing is .Some(moving) {
+            moving.slopes(readings.probe, Spot { hz: readings.x[i], reference: readings.reference.clone() })?
+        } else {
+            if readings.swept is .Some(axis) { circuit.set(axis, readings.x[i])? }
+            circuit.steady_slopes(readings.probe, directions)?
+        }
+        for k in 0..slopes.len() { columns[k].push(if readings.weighted { slopes[k] / readings.sigma[i] } else { slopes[k] }) }
+    }
+    columns
+}
+
+pub fn Fit.run(fit: Fit) -> Fitted fails { Fault } {
+    let names = [knob.parameter.signal.name.clone() for knob in fit.knobs]
+    let state = fit.evaluate([knob.start for knob in fit.knobs])?
+    let initial = Errors.of(fit.readings, state.predictions)?
+    let (damping, evaluations) = (1e-4f64, 1u64)
+    for iterations in 0..MOST_STEPS {
+        let geometry = Geometry.of(fit.columns(state.positions)?, state.errors, names)?
+        if state.is_stationary(geometry.propose(state.positions, 0.0)) {
+            return fit.report(state, geometry, initial, iterations, evaluations)?
+        }
+        let next: Option<State> = .None
+        for _ in 0..MOST_RETRIES {
+            let trial = geometry.propose(state.positions, damping)
+            if trial.positions == state.positions || trial.predicted <= 0.0 { break }
+            evaluations += 1
+            if (try fit.evaluate(trial.positions.clone())) is .Ok(candidate) && candidate.norm < state.norm {
+                let ratio = candidate.norm / state.norm
+                let agreement = (1.0 - ratio) * (1.0 + ratio) / trial.predicted
+                if agreement > 0.75 { damping = (damping * 0.25).max(1e-12) }
+                if agreement < 0.25 { damping *= 4.0 }
+                next = .Some(candidate)
+                break
+            }
+            damping *= 8.0
+        }
+        state = next ?? fail refused("the fit found no smaller error after $iterations steps, check the bounds and the starting values")
+    }
+    fail refused("the fit is still moving after $MOST_STEPS steps, start closer to the answer")
+}
+
+priv fn State.is_stationary(state: State, step: Proposal) -> bool {
+    let moved = false
+    for k in 0..state.positions.len() { moved = moved || (state.positions[k] - step.positions[k]).abs() > 1e-12 }
+    !moved || step.predicted <= 1e-14
+}
+
+fn Fit.report(
+    fit: Fit,
+    state: State,
+    geometry: Geometry,
+    move initial: Errors,
+    iterations: u64,
+    evaluations: u64,
+) -> Fitted fails { Fault } {
+    let readings = fit.readings
+    let estimates = [fit.knobs[k].estimate(state.positions[k]) for k in 0..fit.knobs.len()]
+    let bounded = estimates.any { estimate => estimate.bound is .Some(_) }
+    let fitted = Fitted {
+        estimates, weighted: readings.weighted, iterations, evaluations, initial,
+        result: readings.compare(fit.circuit.title, state.predictions)?,
+    }
+    let freedom = readings.x.len() - fit.knobs.len()
+    if bounded || (freedom == 0 && !readings.weighted) { return fitted }
+    let noise = if readings.weighted { 1.0 } else { state.norm / freedom.to_f64().sqrt() }
+    if fit.knobs.len() == 2 { fitted.correlation = .Some((-geometry.cosine).min(1.0).max(-1.0)) }
+    for k in 0..fit.knobs.len() {
+        let slope = fit.knobs[k].slope(fitted.estimates[k].fitted)
+        let error = (noise / geometry.norms[k]) * (slope / geometry.sine)
+        if error.is_finite() { fitted.estimates[k].standard_error = .Some(error) }
+    }
+    fitted
+}
+
+priv fn Knob.estimate(knob: Knob, position: f64) -> Estimate {
+    let fitted = knob.value(position)
+    Estimate {
+        parameter: knob.parameter.signal.clone(), nominal: knob.parameter.nominal, fitted, low: knob.low, high: knob.high,
+        bound: if fitted == knob.low { .Some(.Lower) } else if fitted == knob.high { .Some(.Upper) } else { .None },
+    }
+}

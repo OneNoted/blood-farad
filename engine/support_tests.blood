@@ -1,0 +1,142 @@
+namespace farad
+
+priv const LOWPASS: str = "Vsig in 0 DC 1.65 AC 1\nR1 in out 1k\nC1 out 0 100nF"
+priv const RESONATOR: str = "Vdrive in 0 DC 1 AC 1\nRw in coil 12\nL1 coil out 10mH\nC1 out 0 1uF\nRload out 0 10k"
+priv const BANDPASS: str = "Vin input 0 AC 1\nLs input mid 10m\nCs mid out 1u\nRs out 0 2"
+priv const NOTCH: str = "Vin input 0 AC 1\nRdrive input out 1k\nLtrap out junction 10m\nCtrap junction 0 1u\nRload out 0 100k"
+priv const RING: str = "Vin input 0 PWL(0 0 100u 0 110u 1)\nRcoil input tap 30\nLcoil tap out 10m\nCout out 0 1u"
+priv const PULSE: str = "Vdrive in 0 PULSE(0 3.3 50u 2u 2u 250u 500u)\nRin in out 1k\nCout out 0 100n"
+priv const TONES: str = "Vbias bias 0 1.5\nVfund a bias SIN(0 1 1k 0 0 90)\nVsecond b a SIN(0 30m 2k 0 0 120)\nVthird out b SIN(0 40m 3k 0 0 45)\nRload out 0 10k"
+priv const FEEDBACK: str = "Vin signal 0 200m\nEamp driver 0 signal fb 100k\nRout driver out 50\nRfeedback out fb 9k\nRg fb 0 1k\nRload out 0 10k"
+priv const CLAMP: str = "Vdrive in 0 DC 1.2 AC 1\nRin in out 2.2k\nDpos out 0 junction\nDneg 0 out junction\nRload out 0 47k\n.model junction D(IS=2p N=1.1)"
+priv const INDICATOR: str = "Vin rail 0 DC 3.3\nRlimit rail led 330\nDlight led 0 indicator\n.model indicator D(IS=2e-20 N=1.8)"
+priv const MIRROR: str = "Vrail rail 0 5\nRset ref 0 4.7k\nQref ref ref rail pair\nQcopy out ref rail pair\nRload out 0 2.2k\n.model pair PNP(IS=1e-15 BF=120 BR=2)"
+priv const FOLLOWER: str = "Vcc rail 0 5\nVsense input 0 1.65\nQbuffer rail input out signal\nRe out 0 1k\n.model signal NPN(IS=5e-15 BF=120)"
+priv const BIAS: str = "Vrail rail 0 3.3\nRupper rail tap 10k\nRlower tap 0 10k\nRinput tap 0 100k"
+priv const THERMISTOR: str = "Vrail rail 0 3.3\nRbias rail sense 10k\nRprobe sense 0 12k\nRtop rail ref 10k\nRbottom ref 0 10k"
+priv const BRIDGE: str = "Vrail rail 0 DC 3.3\nRbias rail sense 10k\nRprobe sense 0 12k\nRtop rail ref 10k\nRbottom ref 0 10k\nRmeter sense ref 100k"
+priv const DETECTOR: str = "Vin input 0 SIN(0 2 1k)\nRs input anode 100\nDcharge anode envelope detect\nChold envelope 0 220n\nRbleed envelope 0 10k\n.model detect D(Is=10p N=1.1)"
+priv const SENSOR: str = "Ilight 0 raw PWL(0 2u 100u 2u 150u 24u 350u 24u 370u 8u 600u 8u)\nRbias raw 0 100k\nCinput raw 0 330p\nEbuffer out 0 raw out 100k\nRload out 0 10k"
+
+priv const RECEIVER: str = """
+Isense tap 0 DC 3u AC 1
+Rshunt tap 0 22Meg
+Cin tap 0 80p
+Eopen gain 0 0 tap 100k
+Rpole gain pole 1k
+Cpole pole 0 15.9u
+Ebuffer out 0 pole 0 1
+Rf out tap 100k
+Cf out tap 18p
+"""
+
+priv const BYPASS: str = """
+Vreg supply 0 3.3
+Rwire supply r 0.18
+Lwire r load 1.5u
+Rload load 0 150
+Rbulk load b 0.09
+Cbulk b 0 22u
+Rfast load f 0.025
+Llead f pad 4n
+Cfast pad 0 100n
+"""
+
+priv const ACTIVE_LOWPASS: str = """
+Vin input 0 DC 0.5 AC 0.1 20
+R1 input tap 10k
+R2 tap sense 10k
+Cfeedback tap out 22n
+Cground sense 0 10n
+Ebuffer out 0 sense out 100k
+Rload out 0 47k
+"""
+
+priv const SWITCH: str = """
+Vrail rail 0 5
+Vlogic drive 0 DC 3.3 PULSE(0 3.3 25u 1u 1u 40u 100u)
+Rbase drive base 10k
+Rload rail out 1k
+Qswitch out base 0 small
+.model small NPN(IS=5e-15 BF=150 BR=3)
+"""
+
+priv const PREAMP: str = """
+Vrail rail 0 5
+Vin signal 0 AC 1 SIN(0 10m 1k)
+Cin signal base 1u
+Rtop rail base 47k
+Rbias base 0 15k
+Rc rail collector 3.3k
+Re emitter 0 680
+Qgain collector base emitter small
+Cout collector out 2.2u
+Rload out 0 22k
+.model small NPN(IS=5e-15 BF=150 BR=3)
+"""
+
+priv const RECTIFIER: str = """
+Vin source 0 SIN(0 3 500)
+Rsource source a 33
+D1 a high rect
+D2 0 high rect
+D3 low a rect
+D4 low 0 rect
+Chold high low 1u
+Rload high low 2.2k
+Rmeter low 0 10Meg
+.model rect D(IS=2n N=1.35)
+"""
+
+priv const BRIDGE_READINGS: str = """
+"rprobe [ohm]","v(sense,ref) [V]","sigma [V]"
+6800,-0.29082,0.00010
+8100,-0.16174,0.00010
+9000,-0.08301,0.00010
+9700,-0.02720,0.00008
+10000,-0.00438,0.00008
+10500,0.03193,0.00008
+12000,0.13045,0.00010
+13700,0.22659,0.00010
+15000,0.29102,0.00015
+18000,0.41589,0.00015
+"""
+
+priv const LOWPASS_READINGS: str = """
+"frequency [Hz]","mag(v(out)/v(in))","sigma"
+50,0.9998,0.001
+200,0.9902,0.001
+400,0.9663,0.001
+850,0.8671,0.001
+1200,0.7780,0.001
+1640,0.6724,0.001
+2200,0.5610,0.001
+3100,0.4315,0.001
+5000,0.2856,0.001
+8200,0.1781,0.0005
+12000,0.1233,0.0005
+"""
+
+priv fn near(actual: f64, expected: f64, tolerance: f64) -> bool { (actual - expected).abs() <= tolerance }
+
+priv fn message<T>(result: Result<T, Fault>) -> str { if result is .Err(fault) { fault.text() } else { "" } }
+
+priv fn netlist_error(text: str) -> str { message(try read_circuit(text)) }
+
+priv fn solve_error(text: str) -> str { message(try { read_circuit(text)?.operate()? }) }
+
+priv fn operate(text: str) -> Operating fails { Fault } { read_circuit(text)?.operate()? }
+
+priv fn analyse(circuit: Circuit, text: str) -> Curves fails { Fault } { read_analysis(text)?.run(circuit)?.curves }
+
+priv fn cell(curves: Curves, row: u64, column: u64) -> f64 {
+    if column == 0 { curves.x[row] } else { curves.channels[column - 1].values[row] ?? std.f64.NAN }
+}
+
+priv fn sample(record: Record, row: u64, column: u64) -> f64 {
+    if column == 0 { record.times[row] } else { record.values[column - 1][row] }
+}
+
+priv fn capture(circuit: Circuit, plan: Plan, signals: Vec<str>) -> Record fails { Fault } {
+    circuit.record(plan, circuit.probes(signals)?)?
+}

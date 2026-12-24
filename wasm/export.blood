@@ -1,0 +1,8 @@
+namespace farad.wasm
+
+@export("farad_answer")
+pub fn c_answer(request: [u8], mut reply: [u8]) -> u32 {
+    let text = answer(request)
+    if text.len() <= reply.len() { let _ = reply.copy_bytes(text) }
+    text.len().to_u32()
+}

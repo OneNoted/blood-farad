@@ -1,0 +1,33 @@
+namespace farad.wasm
+
+priv const DIVIDER: str = "Vin in 0 10\\nR1 in out 1k\\nR2 out 0 1k"
+
+test "a run answers with the traces" {
+    let reply = answer("{\"ask\":\"run\",\"netlist\":\"$DIVIDER\",\"analysis\":\"dc Vin 0 10 3 v(out)\"}")
+    assert reply == "{\"value\":{\"curves\":{\"title\":\"\",\"axis\":{\"name\":\"vin\",\"unit\":\"V\"},\"log\":false,\"x\":[0.0,5.0,10.0],\"channels\":[{\"signal\":{\"name\":\"v(out)\",\"unit\":\"V\"},\"view\":\"value\",\"values\":[0.0,2.5,5.0],\"stats\":null}]},\"noise\":[]},\"error\":null}"
+}
+
+test "changed values take effect without a new netlist" {
+    let run = "{\"ask\":\"run\",\"netlist\":\"$DIVIDER\",\"analysis\":\"dc Vin 0 10 2 v(out)\",\"changes\":\"R2=3k\"}"
+    assert answer(run).contains("\"values\":[0.0,7.5]")
+    let operate = "{\"ask\":\"operate\",\"netlist\":\"$DIVIDER\",\"changes\":\"Vin=4\"}"
+    assert answer(operate).contains("{\"name\":\"out\",\"volts\":2.0}")
+}
+
+test "a description lists every value a page can edit" {
+    let reply = answer("{\"ask\":\"describe\",\"netlist\":\"$DIVIDER\\nD1 out 0 m\\n.model m D(N=2)\"}")
+    assert reply.contains("{\"name\":\"r1\",\"line\":2,\"positive\":\"in\",\"negative\":\"out\",\"values\":[{\"name\":\"r1\",\"unit\":\"ohm\",\"value\":1000.0}]}")
+    assert reply.contains("[{\"name\":\"d1[is]\",\"unit\":\"A\",\"value\":1e-14},{\"name\":\"d1[n]\",\"unit\":\"\",\"value\":2.0}]")
+}
+
+test "a session answers with the data of its page" {
+    let reply = answer("{\"ask\":\"session\",\"session\":\"title T\\nstudy a A\\ncircuit d.cir\\ndc Vin 0 10 3 v(out)\",\"files\":[{\"name\":\"d.cir\",\"text\":\"$DIVIDER\"}]}")
+    assert reply.starts_with("{\"value\":{\"schema\":1,") && reply.contains("\"viewport\":[0.0,10.0]")
+}
+
+test "mistakes come back with their line and never stop the module" {
+    assert answer("{\"ask\":\"operate\",\"netlist\":\"V1 a 0 1\\nR1 a 0 x\"}") ==
+        "{\"value\":null,\"error\":{\"message\":\"line 2: r1: 'x' is not a number\",\"line\":2}}"
+    assert answer("{\"ask\":\"run\",\"netlist\":\"$DIVIDER\",\"analysis\":\"dc Vin 0\"}").contains("\"line\":null")
+    assert answer("{\"ask\":\"dance\"}").contains("cannot be read") && answer("").contains("cannot be read")
+}

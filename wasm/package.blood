@@ -1,0 +1,7 @@
+Package {
+    name: "farad.wasm"
+    version: "0.13.0"
+    deps: [Dep { name: "farad" }]
+    caps: []
+    ffi: Ffi { symbols: ["farad_*"] }
+}

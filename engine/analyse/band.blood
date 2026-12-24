@@ -29,6 +29,19 @@ pub struct BandReport {
     pub bands: Vec<Passband> = []
 }
 
+@derive(cli.Command)
+pub struct Passbands {
+    pub span: Span
+    @cli.Command(positional: true, help: "Signal such as 'v(out)'") pub signal: str
+    @cli.Command(long: "ref", help: "Divide the signal by this one") pub reference: Option<str>
+    @cli.Command(help: "Edge of a band in dB below the peak [default: half power]") pub drop: Option<f64>
+}
+
+pub fn Passbands.run(request: Passbands, circuit: Circuit) -> BandReport fails { Fault } {
+    let reference = circuit.reference(request.reference)?
+    circuit.passbands(circuit.probe(request.signal)?, reference, request.span.values()?, request.drop ?? HALF_POWER)?
+}
+
 struct Scan {
     network: Network
     drive: Vec<Phasor>

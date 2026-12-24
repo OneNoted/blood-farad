@@ -464,8 +464,8 @@ Options:
       --tol <TOLERANCE>      Local error of a step, 1e-8 to 0.01 [default: 0.0001]
       --fixed                Take steps of constant length
       --edges                Also record the corners of every waveform
-      --json                 Print JSON with every digit
       --band <BAND>          Settling band, as a part of the step [default: 2%]
+      --json                 Print JSON with every digit
   -h, --help                 Print help
 $ farad timing examples/pulse.cir 2u 1m 'v(in)' 0 3.3 --edges --json
 {"signal":{"name":"v(in)","unit":"V"},"low":0.0,"high":3.3,"edges":[{"rising":true,"start_s":0.000050199999999999994,"midpoint_s":0.00005099999999999999,"end_s":0.0000518,"duration_s":1.600000000000005e-6},{"rising":false,"start_s":0.0003022,"midpoint_s":0.000303,"end_s":0.00030379999999999996,"duration_s":1.5999999999999847e-6},{"rising":true,"start_s":0.0005501999999999999,"midpoint_s":0.000551,"end_s":0.0005518,"duration_s":1.6000000000000389e-6},{"rising":false,"start_s":0.0008022,"midpoint_s":0.000803,"end_s":0.0008038,"duration_s":1.6000000000000389e-6}],"cycles":[{"start_s":0.00005099999999999999,"period_s":0.0005,"high_s":0.000252,"low_s":0.000248,"duty":0.504}],"mean_rise_s":1.600000000000022e-6,"mean_fall_s":1.6000000000000118e-6,"period_s":0.0005,"frequency_hz":2000.0,"duty":0.504}

@@ -29,6 +29,11 @@ pub fn read_tolerances(
     circuit.read_tolerances(text, regime) catch { fault => fail fault.at(.File(path.clone())) }
 }
 
+pub fn read_brief(circuit: farad.Circuit, path: str) -> farad.Brief needs { std.sys.Fs } fails { farad.Fault } {
+    let text = read_file(path)?
+    circuit.read_brief(text) catch { fault => fail fault.at(.File(path.clone())) }
+}
+
 pub fn run_session(path: str) -> farad.Lab needs { std.sys.Fs } fails { farad.Fault } {
     let text = read_file(path)?
     let session = farad.read_session(text) catch { fault => fail fault.at(.File(path.clone())) }

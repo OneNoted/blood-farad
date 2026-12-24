@@ -3,6 +3,7 @@ import json
 import math
 import os
 import random
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -94,6 +95,16 @@ def check_transient(name, step, stop, signals, relative, settings="reltol=1e-9 a
     return len(record) * len(signals)
 
 
+def check_impedance(name, port, drive):
+    deck = example(name)
+    quiet = re.sub(r" AC \S+(?: [+-]?[0-9.]+)?", "", deck)
+    rows = farad("impedance", deck, 10, "10Meg", 61, f"v({port})", "--inject", f"v({drive})")["rows"]
+    reference = ngspice(f"{quiet}\nItest 0 {drive} DC 0 AC 1", "ac dec 10 10 10Meg", [f"v({port})"])
+    for row, (hz, real, imaginary) in zip(rows, reference, strict=True):
+        close(abs(complex(*row[1:3]) - complex(real, imaginary)), 0, 0, 1e-5 * abs(complex(real, imaginary)) + 2e-10, f"{name} impedance at {hz} Hz")
+    return len(rows)
+
+
 def check_noise(name, source):
     deck = example(name).replace("AC 0.1 20", "AC 1")
     rows = farad("noise", deck, 10, "100k", 41, "v(out)", "--input", source)["spectrum"]["rows"]
@@ -116,6 +127,8 @@ def main():
     print(check_transient("pulse", 1e-5, 6e-4, ["v(out)"], 2e-4) + check_transient("ring", 1e-5, 2e-3, ["v(out)", "i(lcoil)"], 4e-4)
           + check_transient("detector", 1e-5, 1.5e-3, ["v(envelope)", "v(anode)"], 4e-4) + check_transient("rectifier", 1e-5, 1.5e-3, ["v(high,low)", "v(high)", "i(vin)"], 1e-3, "reltol=1e-6 abstol=1e-12 vntol=1e-8 method=gear maxord=2")
           + check_transient("preamp", 1e-5, 3e-3, ["v(out)", "v(collector)"], 4e-4), "transient samples agree")
+    ports = [("bypass", "load", "load"), ("lowpass", "out", "out"), ("preamp", "out", "out"), ("preamp", "out", "base"), ("receiver", "out", "tap")]
+    print(sum(check_impedance(*port) for port in ports), "impedances agree")
     print(sum(check_noise(name, source) for name, source in [("lowpass", "vsig"), ("preamp", "vin"), ("receiver", "isense"), ("active-lowpass", "vin")]), "noise densities agree")
 
 

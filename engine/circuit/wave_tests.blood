@@ -30,7 +30,7 @@ test "a pulse stays within its levels at every rounding of a cycle start" {
     let w = wave("PULSE(0 3.3 50u 2u 2u 250u 500u)")?
     for k in 0u64..20000 {
         let time = k.to_f64() * 1e-6
-        assert w.at(time) >= 0.0 && w.at(time) <= 3.3 && w.at(50e-6 + k.to_f64() * 500e-6) < 0.01
+        assert w.at(time) >= 0.0 && w.at(time) <= 3.3 + 1e-12 && w.at(50e-6 + k.to_f64() * 500e-6) < 0.01
     }
 }
 

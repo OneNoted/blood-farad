@@ -1,41 +1,48 @@
-[tools]
-rust = "1.96.1"
-
-[tools."cargo:AfkaraLP/transfusion"]
-version = "rev:543fb88ec255ab785ac9098b5693c81f5394a580"
-locked = true
-install_env = { TRANSFUSION_RUNTIME = "0", CARGO_BUILD_JOBS = "2", CARGO_NET_GIT_FETCH_WITH_CLI = "true" }
-
 [tasks.check]
-run = "transfusion check"
+description = "Type-check every package"
+run = "blood check"
+
+[tasks.lint]
+description = "Lint Farad's own packages"
+run = "blood lint engine cli wasm"
 
 [tasks.test]
-depends = ["check"]
-run = "transfusion test"
+description = "Run every test"
+run = "blood test"
 
-[tasks.run]
-run = "transfusion run --"
+[tasks.build]
+description = "Build the program as build/farad"
+run = "mkdir -p build && blood build -o build/farad"
+
+[tasks.wasm]
+description = "Build the library a browser can load as build/farad.wasm"
+run = "mkdir -p build && blood build farad.wasm --target wasm32-unknown-unknown --emit cdylib --opt z -o build/farad.wasm"
 
 [tasks.demo]
-run = "transfusion run -- scope examples/lab.scope build/farad.html --replace"
+description = "Simulate the lab session into build/farad.html"
+depends = ["build"]
+run = "build/farad scope examples/lab.scope build/farad.html --replace"
 
-[tasks.test-demo]
+[tasks.embed]
+description = "Copy the page from web/ into the program"
+run = "web/embed.sh > cli/page.blood"
+
+[tasks.transcript]
+description = "Record the command-line transcript again"
+depends = ["build"]
+run = "tests/golden/record.sh build/farad"
+
+[tasks.oracle]
+description = "Compare Farad with ngspice (needs Python and ngspice)"
+depends = ["build"]
+run = "python3 tests/oracle/ngspice.py"
+
+[tasks.test-wasm]
+description = "Compare the browser library with the program (needs Node)"
+depends = ["build", "wasm"]
+run = "node tests/wasm.mjs"
+
+[tasks.test-page]
+description = "Use the page in headless Chromium (needs Node, and CHROME if it is not called chromium)"
 depends = ["demo"]
-run = "python3 tests/scope.py build/farad.html"
-
-[tasks.verify]
-depends = ["test"]
-run = [
-    "python3 tests/dc.py",
-    "python3 tests/sweep.py",
-    "python3 tests/ac.py",
-    "python3 tests/transient.py",
-    "python3 tests/diode.py",
-    "python3 tests/transistor.py",
-    "python3 tests/tolerance.py",
-    "python3 tests/waveform.py",
-    "python3 tests/session.py",
-    "python3 tests/calibrate.py",
-    "python3 tests/noise.py",
-    "python3 tests/design.py",
-]
+run = "node tests/page/run.mjs"

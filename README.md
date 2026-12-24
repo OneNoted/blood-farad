@@ -1,97 +1,125 @@
 # Farad
 
-Farad is a circuit simulator written in Blood. Start with a low-voltage circuit in a text file and measure how much a readout changes the signal you meant to observe.
+[![CI](https://github.com/OneNoted/blood-farad/actions/workflows/ci.yml/badge.svg)](https://github.com/OneNoted/blood-farad/actions/workflows/ci.yml)
 
-## Build
+Farad is an analog circuit simulator: describe a small circuit in a text netlist and get its voltages, waveforms, frequency response and noise, in your browser or in a terminal.
 
-Install [Blood](https://blood-lang.org), then build the program. Running calculations requires no network service or device connection.
+[**Try it in the browser**](https://onenoted.github.io/blood-farad/) · [Guides](docs) · [Downloads](https://github.com/OneNoted/blood-farad/releases/latest)
+
+[![Farad in the browser: a drawn circuit with a slider on every part, its netlist, and two probe cables that lead to a scope screen with a damped step response](docs/farad.webp)](https://onenoted.github.io/blood-farad/)
+
+## What you can do with it
+
+- **Drag a value and see the waveform move.** [Open the page](https://onenoted.github.io/blood-farad/), pull a slider, or put a probe on another wire. It runs on your device, and your own netlist works there too.
+- **Measure a circuit.** `farad step ring.cir 2u 4m 'v(out)' 0 1` finds 62 % overshoot. There are commands for rise time, passbands, harmonics, impedance and [more](docs/instruments.md).
+- **Choose parts you can buy.** `farad design bias.cir bias.design` tries 99 pairs of E24 resistors at every corner of their tolerance and ranks the eleven that pass. See [Choosing parts](docs/design.md).
+- **Find the value of a part from readings.** `farad fit lowpass.cir lowpass.csv C1 40n 200n` finds a capacitor of 107 nF in eleven measured gains. See [Measurements and fitting](docs/calibration.md).
+- **Find the noisy part.** `farad noise receiver.cir 10 20k 161 'v(out)'` says that the feedback resistor makes 99.5 % of it. See [Impedance and noise](docs/noise.md).
+- **Send the result to somebody.** `farad scope lab.scope lab.html` saves a list of studies as one page with cursors that works offline, like [this lab](https://onenoted.github.io/blood-farad/lab/). See [Scope pages](docs/scope.md).
+
+The files are in [examples](examples).
+
+## Install
+
+**In the browser:** open <https://onenoted.github.io/blood-farad/>.
+
+**As a program:** download it from the [latest release](https://github.com/OneNoted/blood-farad/releases/latest) for Linux (`farad-linux-x86_64.tar.gz`, `farad-linux-arm64.tar.gz`) or macOS (`farad-macos-arm64.tar.gz`), and unpack it. It is a single file.
+
+**From source:** install [Blood](https://blood-lang.org), which needs Clang 16 or newer.
 
 ```sh
+curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh
+export PATH="$HOME/.blood/bin:$PATH"
+git clone https://github.com/OneNoted/blood-farad
+cd blood-farad
 blood pkg update
 mkdir -p build
 blood build -o build/farad
-build/farad --help
 ```
 
-## Open the interactive lab
+## A first session
 
 ```sh
-mise run demo
+export PATH="$PWD/build:$PATH"
+cd examples
 ```
 
-Open `build/farad.html` in a browser. Compare coil damping, filter gain, sensor loading and audio distortion in sixteen studies. Drag the cursors, switch between signals and save an SVG plot or CSV samples. The [scope guide](docs/scope.md) shows how to build a standalone report from your own circuits. Two calibration studies include synthetic observations with uncertainty and show how closely the simulated models agree with them.
+A netlist has one part per line: its name, the nodes it connects and its value. Node 0 is ground. This is [indicator.cir](examples/indicator.cir), an LED on 3.3 V:
 
-## Try a measurement
-
-The [sensor bridge](examples/thermistor.cir) uses two voltage dividers on a 3.3 V rail. The sensor is represented by its resistance at one temperature. Predict the voltage with a 100 kΩ meter connected, then check it against the [wired circuit](examples/bridge.cir).
-
-```sh
-build/farad check examples/thermistor.cir
-build/farad port examples/thermistor.cir sense ref 100k
-build/farad op examples/bridge.cir
-build/farad op examples/bridge.cir --json
+```text
+.title Current-limited indicator with a simplified junction
+Vin rail 0 DC 3.3
+Rlimit rail led 330
+Dlight led 0 indicator
+.model indicator D(IS=2e-20 N=1.8)
+.end
 ```
 
-The open terminals differ by 150 mV. A source resistance of 10.455 kΩ brings the reading down to 135.802 mV. Find `rmeter` in the operating point to confirm the drop and the 1.358 µA flowing into the meter. Reverse the names `sense` and `ref` to reverse the reading.
+What are its voltages and currents?
 
-## Choose parts
-
-```sh
-build/farad design examples/bias.cir examples/bias.design --top 3
+```
+$ farad op indicator.cir
+Current-limited indicator with a simplified junction
+Newton steps  16
+Node voltages
+  0  0 V
+  rail  3.3 V
+  led  1.858781 V
+Branch drop, current and absorbed power
+  vin  3.3 V  -4.367331 mA  -14.412194 mW
+  rlimit  1.441219 V  4.367331 mA  6.294283 mW
+  dlight  1.858781 V  4.367331 mA  8.117911 mW
+Max current imbalance  0.022551 fA
+Net absorbed power  0.041633 fW
 ```
 
-Eleven of 99 stocked resistor pairs meet the voltage and current limits with a 100 kΩ load. The [design guide](docs/design.md) shows how to specify preferred values, tolerance groups and gain targets. Open **Loaded reference** in the lab to compare the first choice with its limiting corner.
+What does another resistor do to the current?
 
-## Estimate a component
-
-```sh
-build/farad compare examples/lowpass.cir examples/lowpass.csv
-build/farad fit examples/lowpass.cir examples/lowpass.csv C1 40n 200n
+```
+$ farad dc indicator.cir Rlimit 100 1k 4 --log 'i(dlight)' 'v(led)'
+Current-limited indicator with a simplified junction
+rlimit  i(dlight)  v(led)
+100 ohm  13.874057 mA  1.912594 V
+215.443469 ohm  6.600307 mA  1.878007 V
+464.158883 ohm  3.138165 mA  1.843393 V
+1 kohm  1.491247 mA  1.808753 V
 ```
 
-With a fixed 1 kΩ resistor, the synthetic frequency measurements give a capacitance of 107.018 nF. Use the [calibration guide](docs/calibration.md) to bring your own readings and check which parameters they can identify.
+How much does a 100 kΩ meter change the reading of a sensor bridge?
 
-## Loaded divider
-
-Place the upper resistor from the supply to the tap and the lower resistor from the tap to ground. The optional load connects from tap to ground, in parallel with the lower resistor.
-
-```sh
-build/farad divider 6V 1k 1k 1k
-build/farad divider 3.3V 10k 12k 100k --json
+```
+$ farad port thermistor.cir sense ref 100k
+Port  sense to ref
+Open circuit  150 mV
+Source resistance  10.454545 kohm
+With 100 kohm  135.802469 mV  1.358025 uA  184.423106 nW
 ```
 
-With a 6 V supply and three equal 1 kΩ resistors, the tap falls from 3 V open circuit to 2 V under load. The source resistance looking back into the divider is 500 Ω. The upper resistor dissipates 16 mW and each remaining resistor dissipates 4 mW.
+`--csv` and `--json` print numbers for other programs. `M` and `m` both mean milli, as in SPICE; mega is `Meg`.
 
-Bare values use SI units. Both `M` and `m` mean milli. Use `Meg` for mega, `u` or `µ` for micro, and `k` for kilo. JSON returns unrounded volts, ohms, amperes and watts.
+## How it works
 
-## Reference
+| Folder | What is in it |
+|---|---|
+| [engine](engine) | The simulator: `circuit` reads a netlist, `solve` finds bias points, `analyse` sweeps time and frequency, and `measure`, `vary` and `fit` ask questions about the result |
+| [cli](cli) | The program. Its commands are types, so `cli` writes the parser and the help |
+| [wasm](wasm) | One exported function for the browser, and 50 lines of JavaScript that call it |
+| [web](web), [site](site) | The page that `farad scope` writes, and the website |
 
-- [Netlist syntax, signs and solver limits](docs/circuits.md)
-- [Signal probes and DC sweeps](docs/sweeps.md)
-- [Phasors, Bode curves and passbands](docs/frequency.md)
-- [Pulse sources and transient captures](docs/transient.md)
-- [Diode models and bias](docs/diodes.md)
-- [Transistor models and transfer measurements](docs/transistors.md)
-- [Component tolerances, matching and sensitivity](docs/tolerances.md)
-- [Stocked parts and circuit design limits](docs/design.md)
-- [RMS, timing, settling, spectra and distortion](docs/instruments.md)
-- [Port impedance and noise budgets](docs/noise.md)
-- [Bench measurements and component fitting](docs/calibration.md)
-- [Offline scope and comparison sessions](docs/scope.md)
+If you came to read [Blood](https://blood-lang.org), start with [matrix.blood](engine/solve/matrix.blood). One LU solver over a `Scalar` trait serves the real equations of a bias point and the complex ones of a frequency, and its transposed solve gives every noise source from a single factorization. A function that touches files or the clock has to say so in its signature, and the compiler checks that. The engine has no such function. The types of the analyses are shared too: a command line, a line in a session file and a request from the page are read by the same code.
 
-## Releases
+`mise run test` runs the tests. `mise run oracle` needs Python and ngspice, and compares bias voltages, AC phasors, transient samples and noise densities of the examples and of random networks. `mise run site` builds the website into `build/site`.
 
-- [Preferred component choices in v0.12.0](docs/releases/v0.12.0.md)
-- [Impedance and noise in v0.11.0](docs/releases/v0.11.0.md)
-- [Measurement calibration in v0.10.0](docs/releases/v0.10.0.md)
-- [Interactive circuit lab in v0.9.0](docs/releases/v0.9.0.md)
-- [Waveform instruments in v0.8.0](docs/releases/v0.8.0.md)
-- [Design variation in v0.7.0](docs/releases/v0.7.0.md)
-- [Amplifier measurements in v0.6.0](docs/releases/v0.6.0.md)
-- [Nonlinear measurements in v0.5.0](docs/releases/v0.5.0.md)
-- [Time-domain analysis in v0.4.0](docs/releases/v0.4.0.md)
-- [Filter measurements in v0.3.0](docs/releases/v0.3.0.md)
-- [Controlled sources and component sweeps in v0.2.0](docs/releases/v0.2.0.md)
-- [DC operating points and output loading in v0.1.0](docs/releases/v0.1.0.md)
+## Limits
 
-`mise run test` checks the native suite. With Python and ngspice installed, `mise run oracle` also compares the examples and seeded random networks with ngspice. No external simulator participates in Farad calculations.
+- Small circuits: up to 128 unknowns and 512 parts, and no sub-circuits.
+- Diodes and bipolar transistors follow simple exponential models at 27 °C, without breakdown, stored charge or heating. There are no MOSFETs, and SPICE models from manufacturers are not read.
+- Farad adds no hidden conductance. A node that floats is an error until you give it a path to ground.
+- Blood is pre-alpha, and Farad is as young. Check a result that matters with a second simulator or a meter.
+
+## More
+
+- [All guides](docs/README.md) and the [changelog](CHANGELOG.md)
+- [Etch](https://github.com/OneNoted/blood-etch) designs two-layer circuit boards, for when the circuit is right.
+- [Kestrel](https://github.com/OneNoted/blood-kestrel) runs RISC-V firmware on a simulated chip, for the digital side.
+- [All projects of this collection](https://github.com/OneNoted/blood-transfusions-boogaloo)

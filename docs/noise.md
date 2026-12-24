@@ -5,9 +5,9 @@
 [The bypass network](../examples/bypass.cir) includes resistance and inductance in a supply lead. A bulk capacitor and a smaller ceramic part sit near a resistive load. Both have series resistance and the smaller part also has lead inductance.
 
 ```sh
-mise run run -- impedance examples/bypass.cir 100 30Meg 401 'v(load)' --csv
-mise run run -- impedance examples/bypass.cir 15k 35k 5 'v(load)' --linear
-mise run run -- impedance examples/bridge.cir 1 1k 4 'v(sense,ref)'
+build/farad impedance examples/bypass.cir 100 30Meg 401 'v(load)' --csv
+build/farad impedance examples/bypass.cir 15k 35k 5 'v(load)' --linear
+build/farad impedance examples/bridge.cir 1 1k 4 'v(sense,ref)'
 ```
 
 On the first grid the largest impedance is about 326 mΩ at 25.7 kHz. A dip near 8 MHz reaches about 20 mΩ. Try the Rail impedance study in `mise run demo`. Switching to a shorter wire reduces the peak. The curves depend on the parasitics explicitly placed in the circuit.
@@ -17,7 +17,7 @@ The port `v(p,n)` measures V(p) − V(n). A test current of one ampere enters p 
 Add `--inject PORT` to drive a different port. This measures transfer impedance. The two directions can differ in an active circuit.
 
 ```sh
-mise run run -- impedance examples/preamp.cir 20 20k 7 'v(out)' --inject 'v(base)'
+build/farad impedance examples/preamp.cir 20 20k 7 'v(out)' --inject 'v(base)'
 ```
 
 The result contains frequency, real part, imaginary part, magnitude and phase. A positive imaginary part is inductive. Phase at zero magnitude is undefined, represented by `null` in JSON, an empty cell in CSV and a dash in text. The default grid has logarithmic spacing. `--linear` requests uniform spacing in hertz. The point count includes both endpoints.
@@ -27,9 +27,9 @@ Internally Farad solves the transpose of the complex small-signal equations usin
 ## Find the dominant noise source
 
 ```sh
-mise run run -- noise examples/receiver.cir 10 20k 161 'v(out)' --input Isense
-mise run run -- noise examples/preamp.cir 20 20k 121 'v(out)' --input Vin
-mise run run -- noise examples/bridge.cir 1 100 11 'v(sense,ref)' --csv
+build/farad noise examples/receiver.cir 10 20k 161 'v(out)' --input Isense
+build/farad noise examples/preamp.cir 20 20k 121 'v(out)' --input Vin
+build/farad noise examples/bridge.cir 1 100 11 'v(sense,ref)' --csv
 ```
 
 [The current receiver](../examples/receiver.cir) converts sensor current to a voltage with feedback through 100 kΩ. A pole in the idealized amplifier limits the open-loop response. A capacitor in parallel with the feedback resistor controls the high-frequency gain.

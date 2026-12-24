@@ -32,12 +32,12 @@ cursors 422u 650u
 ```
 
 ```sh
-mise run run -- scope examples/coil.scope
-mise run run -- scope examples/coil.scope --json
-mise run run -- scope examples/coil.scope build/coil.html
+build/farad scope examples/coil.scope
+build/farad scope examples/coil.scope --json
+build/farad scope examples/coil.scope build/coil.html
 ```
 
-The first command runs all cases and summarizes the data. The second emits the complete session as JSON. The third builds a single HTML file from the assets in `web/`. Use `--assets DIR` to choose another trusted copy of those files. Append `--replace` to overwrite an existing report. Farad creates missing destination directories and writes a finished page by atomic rename. Avoid simultaneous writers to the same destination.
+The first command runs all cases and summarizes the data. The second emits the complete session as JSON. The third builds a single HTML file. Append `--replace` to overwrite an existing report. Farad creates missing destination directories and writes a finished page by atomic rename. Avoid simultaneous writers to the same destination.
 
 The title comes first. Each `study KEY TITLE` starts a new group. Keys use the same characters as circuit identifiers and serve as links within a report, for example `#winding`. The circuit path must be relative to the session directory. Keep the `.cir` file in that directory or a subdirectory. Blank lines and lines beginning with `*` are ignored. The study fields may appear in any order.
 
@@ -80,4 +80,4 @@ Export offers three formats.
 
 The session format allows 20 studies, four comparisons per study and eight assignments per manually written comparison. Each run is limited to 8,193 plotted positions and 16 output channels. A complete report can contain 250,000 numbers including horizontal positions. Session files are limited to 64 KiB and each circuit to 128 KiB. Only share a report if its netlists, titles, filenames, observations, design briefs and comparison values are suitable for the recipient.
 
-Run `mise run verify` to compare each bundled trace against separate CLI calculations. With a local Chromium executable installed, run `mise run test-demo` for browser interaction, responsive layout and file export checks. Set `CHROMIUM` to select the executable.
+With Node and Chromium installed, run `mise run test-page` for browser interaction, responsive layout and file export checks. Set `CHROME` to select the executable.

@@ -3,9 +3,9 @@
 Specify the output spacing first, followed by the stop time. Both take seconds, including engineering suffixes. The last row lands on the requested stop even if the interval does not divide it evenly.
 
 ```sh
-mise run run -- tran examples/pulse.cir 100u 600u --edges 'v(in)' 'v(out)' 'i(cout)'
-mise run run -- tran examples/ring.cir 5u 2m --tol 1e-6 'v(out)' 'i(lcoil)' --csv
-mise run run -- tran examples/sensor.cir 5u 500u --from 200u 'v(raw)' 'v(out)' --json
+build/farad tran examples/pulse.cir 100u 600u --edges 'v(in)' 'v(out)' 'i(cout)'
+build/farad tran examples/ring.cir 5u 2m --tol 1e-6 'v(out)' 'i(lcoil)' --csv
+build/farad tran examples/sensor.cir 5u 500u --from 200u 'v(raw)' 'v(out)' --json
 ```
 
 Every run starts with a DC solve at the source values at time zero. All capacitors begin with the resulting voltages and zero current. Inductors carry their DC currents. A floating capacitor without a return path prevents startup. `--from` delays the first recorded sample while preserving earlier simulation history. Subsequent regular samples are relative to that start time.
@@ -33,7 +33,7 @@ The default uses trapezoidal integration. A backward Euler interval at startup a
 Adaptive integration compares one step with two half steps. It keeps the finer result and retries intervals whose estimated local error exceeds `--tol`. The error compares capacitor voltages and inductor currents against the largest absolute starting or trial value with floors of 1 mV and 1 µA. The default tolerance is 0.0001 and the accepted range is 1e-8 through 0.01. This controls local stored-state error. Check convergence of peaks, derivatives and small differences separately by reducing both tolerance and maximum step.
 
 ```sh
-mise run run -- tran examples/ring.cir 10u 2m --method be --fixed --max-step 1u 'v(out)' --json
+build/farad tran examples/ring.cir 10u 2m --method be --fixed --max-step 1u 'v(out)' --json
 ```
 
 `--fixed` disables step doubling. Breakpoints, output times and the sine ceiling can still shorten an interval. JSON includes `stats` with accepted and rejected intervals, factorization count, breakpoint count, maximum accepted local error estimate and extreme accepted interval lengths. An adaptive interval uses three solves. Output is bounded to 20,001 rows and 200,000 signal values. Each run permits 100,000 attempted intervals. Source schedules are evaluated on demand and a small cache reuses matrix factors for recurring step lengths.

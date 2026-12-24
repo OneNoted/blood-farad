@@ -4,13 +4,13 @@ Farad is a circuit simulator written in Blood. Start with a low-voltage circuit 
 
 ## Build
 
-Install [mise](https://mise.jdx.dev/) and review [mise.toml](mise.toml). Mise builds the pinned [Transfusion](https://github.com/AfkaraLP/transfusion) interpreter once. Running calculations requires no network service or device connection.
+Install [Blood](https://blood-lang.org), then build the program. Running calculations requires no network service or device connection.
 
 ```sh
-mise trust
-mise install
-mise run test
-mise run run -- --help
+blood pkg update
+mkdir -p build
+blood build -o build/farad
+build/farad --help
 ```
 
 ## Open the interactive lab
@@ -26,10 +26,10 @@ Open `build/farad.html` in a browser. Compare coil damping, filter gain, sensor 
 The [sensor bridge](examples/thermistor.cir) uses two voltage dividers on a 3.3 V rail. The sensor is represented by its resistance at one temperature. Predict the voltage with a 100 kΩ meter connected, then check it against the [wired circuit](examples/bridge.cir).
 
 ```sh
-mise run run -- check examples/thermistor.cir
-mise run run -- port examples/thermistor.cir sense ref 100k
-mise run run -- op examples/bridge.cir
-mise run run -- op examples/bridge.cir --json
+build/farad check examples/thermistor.cir
+build/farad port examples/thermistor.cir sense ref 100k
+build/farad op examples/bridge.cir
+build/farad op examples/bridge.cir --json
 ```
 
 The open terminals differ by 150 mV. A source resistance of 10.455 kΩ brings the reading down to 135.802 mV. Find `rmeter` in the operating point to confirm the drop and the 1.358 µA flowing into the meter. Reverse the names `sense` and `ref` to reverse the reading.
@@ -37,7 +37,7 @@ The open terminals differ by 150 mV. A source resistance of 10.455 kΩ brings th
 ## Choose parts
 
 ```sh
-mise run run -- design examples/bias.cir examples/bias.design --top 3
+build/farad design examples/bias.cir examples/bias.design --top 3
 ```
 
 Eleven of 99 stocked resistor pairs meet the voltage and current limits with a 100 kΩ load. The [design guide](docs/design.md) shows how to specify preferred values, tolerance groups and gain targets. Open **Loaded reference** in the lab to compare the first choice with its limiting corner.
@@ -45,8 +45,8 @@ Eleven of 99 stocked resistor pairs meet the voltage and current limits with a 1
 ## Estimate a component
 
 ```sh
-mise run run -- compare examples/lowpass.cir examples/lowpass.csv
-mise run run -- fit examples/lowpass.cir examples/lowpass.csv C1 40n 200n
+build/farad compare examples/lowpass.cir examples/lowpass.csv
+build/farad fit examples/lowpass.cir examples/lowpass.csv C1 40n 200n
 ```
 
 With a fixed 1 kΩ resistor, the synthetic frequency measurements give a capacitance of 107.018 nF. Use the [calibration guide](docs/calibration.md) to bring your own readings and check which parameters they can identify.
@@ -56,8 +56,8 @@ With a fixed 1 kΩ resistor, the synthetic frequency measurements give a capacit
 Place the upper resistor from the supply to the tap and the lower resistor from the tap to ground. The optional load connects from tap to ground, in parallel with the lower resistor.
 
 ```sh
-mise run run -- divider 6V 1k 1k 1k
-mise run run -- divider 3.3V 10k 12k 100k --json
+build/farad divider 6V 1k 1k 1k
+build/farad divider 3.3V 10k 12k 100k --json
 ```
 
 With a 6 V supply and three equal 1 kΩ resistors, the tap falls from 3 V open circuit to 2 V under load. The source resistance looking back into the divider is 500 Ω. The upper resistor dissipates 16 mW and each remaining resistor dissipates 4 mW.
@@ -94,4 +94,4 @@ Bare values use SI units. Both `M` and `m` mean milli. Use `Meg` for mega, `u` o
 - [Controlled sources and component sweeps in v0.2.0](docs/releases/v0.2.0.md)
 - [DC operating points and output loading in v0.1.0](docs/releases/v0.1.0.md)
 
-`mise run test` checks the native suite. With Python 3.10+ and ngspice installed, `mise run verify` also compares the bridge and seeded random networks with ngspice. The independent checks create their own temporary circuits. No external simulator participates in Farad calculations.
+`mise run test` checks the native suite. With Python and ngspice installed, `mise run oracle` also compares the examples and seeded random networks with ngspice. No external simulator participates in Farad calculations.

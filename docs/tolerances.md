@@ -3,9 +3,9 @@
 ## Test one change
 
 ```sh
-mise run run -- dc examples/preamp.cir 'Qgain[bf]' 50 250 5 'v(collector)' 'ib(qgain)' --csv
-mise run run -- vary examples/lowpass.cir C1 47n 220n 9 --at 2k --ref 'v(in)' 'v(out)' 'i(c1)'
-mise run run -- vary examples/clamp.cir Vdrive -2 2 17 --at 1k 'v(out)'
+build/farad dc examples/preamp.cir 'Qgain[bf]' 50 250 5 'v(collector)' 'ib(qgain)' --csv
+build/farad vary examples/lowpass.cir C1 47n 220n 9 --at 2k --ref 'v(in)' 'v(out)' 'i(c1)'
+build/farad vary examples/clamp.cir Vdrive -2 2 17 --at 1k 'v(out)'
 ```
 
 A parameter is a part name or one instance field in brackets. Diodes accept `[is]` and `[n]`. Transistors accept `[is]`, `[bf]`, `[br]`, `[nf]` and `[nr]`. Changing a parameter affects only that element, even if another element shares its model. Quote bracket expressions to avoid shell expansion. Source values set DC bias and leave AC amplitude and phase intact.
@@ -29,10 +29,10 @@ The reference resistors form one independent group named `pair`. When `Rtop` mov
 ## Check endpoints or sample the interior
 
 ```sh
-mise run run -- tolerance examples/thermistor.cir examples/bridge.tol 'v(sense,ref)' --min 120mV --max 180mV
-mise run run -- tolerance examples/thermistor.cir examples/matched.tol 'v(sense,ref)' --min 120mV --max 180mV
-mise run run -- tolerance examples/bridge.cir examples/matched.tol 'v(sense,ref)' --min 120mV --max 180mV
-mise run run -- tolerance examples/active-lowpass.cir examples/active-lowpass.tol 'v(out)' --at 1k --ref 'v(input)' --samples 500 --seed 321 --min 0.75 --json
+build/farad tolerance examples/thermistor.cir examples/bridge.tol 'v(sense,ref)' --min 120mV --max 180mV
+build/farad tolerance examples/thermistor.cir examples/matched.tol 'v(sense,ref)' --min 120mV --max 180mV
+build/farad tolerance examples/bridge.cir examples/matched.tol 'v(sense,ref)' --min 120mV --max 180mV
+build/farad tolerance examples/active-lowpass.cir examples/active-lowpass.tol 'v(out)' --at 1k --ref 'v(input)' --samples 500 --seed 321 --min 0.75 --json
 ```
 
 By default, every independent group takes both endpoints. Five groups produce 32 corners. The first group alternates on each trial. The first trial places every group at −1. A negative member sign reverses its endpoints. A corner study can miss an interior peak, such as a filter tuned into resonance.
@@ -46,9 +46,9 @@ Up to 32 parameters, 12 independent groups for endpoint enumeration, or 2 to 20,
 ## Rank contributions
 
 ```sh
-mise run run -- sensitivity examples/thermistor.cir examples/matched.tol 'v(sense,ref)'
-mise run run -- sensitivity examples/active-lowpass.cir examples/active-lowpass.tol 'v(out)' --at 1k --ref 'v(input)'
-mise run run -- sensitivity examples/preamp.cir examples/preamp.tol 'v(collector)' --json
+build/farad sensitivity examples/thermistor.cir examples/matched.tol 'v(sense,ref)'
+build/farad sensitivity examples/active-lowpass.cir examples/active-lowpass.tol 'v(out)' --at 1k --ref 'v(input)'
+build/farad sensitivity examples/preamp.cir examples/preamp.tol 'v(collector)' --json
 ```
 
 Each row varies a single group. An `@` prefix denotes an independent parameter. The signed slope is the derivative with respect to the group offset at zero, expressed in the output unit for one full tolerance. The last two columns solve the whole circuit at offsets −1 and +1 for that group. Strong asymmetry about nominal warns that the linear approximation may miss the limiting setting.

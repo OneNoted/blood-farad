@@ -22,9 +22,9 @@ For an NPN device let F be `IS × expm1(Vbe / (NF × kT/q))` and R be `IS × exp
 ## Read the bias
 
 ```sh
-mise run run -- op examples/mirror.cir
-mise run run -- probe examples/mirror.cir 'i(rset)' 'ic(qcopy)' 'ib(qcopy)' 'ie(qcopy)' 'p(qcopy)'
-mise run run -- dc examples/switch.cir Vlogic 0 3.3 34 'v(out)' 'ic(qswitch)' 'ib(qswitch)' --csv
+build/farad op examples/mirror.cir
+build/farad probe examples/mirror.cir 'i(rset)' 'ic(qcopy)' 'ib(qcopy)' 'ie(qcopy)' 'p(qcopy)'
+build/farad dc examples/switch.cir Vlogic 0 3.3 34 'v(out)' 'ic(qswitch)' 'ib(qswitch)' --csv
 ```
 
 Each terminal current is positive **into** its device. In the high-side mirror, the 912.37 µA through the reference resistor includes two base currents. The copy transistor delivers 897.41 µA into its load. Its collector current therefore reads −897.41 µA. The sum of both junction contributions to power is `Vce × Ic + Vbe × Ib`.
@@ -34,10 +34,10 @@ The operating point shows Vbe, Vbc and three terminal currents in `transistors`.
 ## Measure incremental gain
 
 ```sh
-mise run run -- transfer examples/follower.cir Vsense 'v(out)'
-mise run run -- transfer examples/follower.cir Vsense 'ib(qbuffer)' --json
-mise run run -- phasor examples/preamp.cir 1k 'v(out)' 'ic(qgain)' 'ib(qgain)'
-mise run run -- tran examples/preamp.cir 10u 3m 'v(signal)' 'v(out)' --csv
+build/farad transfer examples/follower.cir Vsense 'v(out)'
+build/farad transfer examples/follower.cir Vsense 'ib(qbuffer)' --json
+build/farad phasor examples/preamp.cir 1k 'v(out)' 'ic(qgain)' 'ib(qgain)'
+build/farad tran examples/preamp.cir 10u 3m 'v(signal)' 'v(out)' --csv
 ```
 
 `transfer FILE SOURCE SIGNAL` reports a local DC slope at the solved operating point. The input must be an independent current or voltage source. A signed unit perturbation drives the linearized system while all other independent sources keep their bias. The result uses V/V, V/A, A/V or A/A as appropriate. For a voltage source, input resistance is minus the reciprocal of the source current slope. For a current source, it is minus the terminal voltage slope. A voltage input drawing no incremental current reports an open input (`null` in JSON).

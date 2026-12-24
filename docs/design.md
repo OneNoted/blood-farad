@@ -3,9 +3,9 @@
 Use `design` to compare real component values without editing a netlist between solves. The result is a ranked list of assignments. Farad leaves the original circuit unchanged.
 
 ```sh
-mise run run -- design examples/bias.cir examples/bias.design --top 3
-mise run run -- design examples/lowpass.cir examples/lowpass.design --csv
-mise run run -- design examples/preamp.cir examples/preamp.design --json
+build/farad design examples/bias.cir examples/bias.design --top 3
+build/farad design examples/lowpass.cir examples/lowpass.design --csv
+build/farad design examples/preamp.cir examples/preamp.design --json
 ```
 
 ## A divider with two requirements

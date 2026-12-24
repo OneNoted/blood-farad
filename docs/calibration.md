@@ -5,8 +5,8 @@
 The [bridge](../examples/bridge.cir) assumes a 100 kΩ meter and a 10 kΩ upper resistor. Its [synthetic measurement record](../examples/bridge.csv) uses 93.5 kΩ and 10.06 kΩ, with small offsets added to the calculated voltages and readings rounded to 10 µV. The input column is the sensor resistance.
 
 ```sh
-mise run run -- compare examples/bridge.cir examples/bridge.csv
-mise run run -- fit examples/bridge.cir examples/bridge.csv Rmeter 50k 150k Rbias 9k 11k
+build/farad compare examples/bridge.cir examples/bridge.csv
+build/farad fit examples/bridge.cir examples/bridge.csv Rmeter 50k 150k Rbias 9k 11k
 ```
 
 The nominal circuit overestimates every measurement. Its error grows from +2.61 mV at the lowest resistance to +7.19 mV at the highest. The two adjustable parameters explain different features of this pattern. The bias resistor moves the balance point. The meter attenuates the bridge voltage on both sides of balance.
@@ -18,8 +18,8 @@ The estimate is 93.440 kΩ for the meter and 10.0597 kΩ for the bias resistor. 
 The [filter record](../examples/lowpass.csv) uses the magnitude of the transfer from `in` to `out`. These synthetic values come from the closed-form response of a 1 kΩ resistor and a 107 nF capacitor, with small added offsets and four decimal places of precision.
 
 ```sh
-mise run run -- compare examples/lowpass.cir examples/lowpass.csv --csv
-mise run run -- fit examples/lowpass.cir examples/lowpass.csv C1 40n 200n --json
+build/farad compare examples/lowpass.cir examples/lowpass.csv --csv
+build/farad fit examples/lowpass.cir examples/lowpass.csv C1 40n 200n --json
 ```
 
 With resistance fixed at 1 kΩ, the estimate is 107.018 nF. The model has gain `1 / sqrt(1 + (2πfRC)²)`. Any pair with the same product gives the same curve. Accordingly, fitting both components from those voltage ratios fails with a diagnostic naming the pair. One way to separate them is to measure the resistance independently. A returned estimate always depends on the circuit model and the fixed values in it.

@@ -16,10 +16,10 @@ These are simplified example models. Device capacitance, reverse breakdown, inte
 ## Bias and incremental loading
 
 ```sh
-mise run run -- op examples/indicator.cir --json
-mise run run -- port examples/indicator.cir led 0 100
-mise run run -- dc examples/clamp.cir Vdrive -2.4 2.4 25 'v(out)' 'i(dpos)' 'i(dneg)' --csv
-mise run run -- phasor examples/clamp.cir 1k 'v(out)' 'i(dpos)'
+build/farad op examples/indicator.cir --json
+build/farad port examples/indicator.cir led 0 100
+build/farad dc examples/clamp.cir Vdrive -2.4 2.4 25 'v(out)' 'i(dpos)' 'i(dneg)' --csv
+build/farad phasor examples/clamp.cir 1k 'v(out)' 'i(dpos)'
 ```
 
 The operating point and each DC sweep sample solve the nonlinear device equations. For the clamp, a positive input forward biases one branch and the opposite input exchanges their roles. AC commands first solve the DC bias and replace each exponential branch with its differential conductance. A one-volt AC magnitude conveniently reports gain numerically. A large physical signal that moves the operating point needs transient simulation.
@@ -29,8 +29,8 @@ For a nonlinear network `port` reports an incremental resistance at the unloaded
 ## Time-domain rectification
 
 ```sh
-mise run run -- tran examples/detector.cir 10u 2m --tol 1e-6 'v(input)' 'v(envelope)' 'i(dcharge)' --csv
-mise run run -- tran examples/rectifier.cir 20u 2m --tol 1e-6 'v(high,low)' 'i(vin)' --json
+build/farad tran examples/detector.cir 10u 2m --tol 1e-6 'v(input)' 'v(envelope)' 'i(dcharge)' --csv
+build/farad tran examples/rectifier.cir 20u 2m --tol 1e-6 'v(high,low)' 'i(vin)' --json
 ```
 
 The detector charges on positive peaks. Its capacitor then discharges mostly through the 10 kΩ bleed resistor. The full-wave example uses four diodes, a floating capacitor and a 10 MΩ meter on the low side. Measure the differential voltage across the load. A trace of the high terminal alone mixes the output with motion of its reference.

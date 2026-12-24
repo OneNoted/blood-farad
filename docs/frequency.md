@@ -15,9 +15,9 @@ Capacitance is in farads and inductance in henries. Include a scale and matching
 ## Phasors and Bode curves
 
 ```sh
-mise run run -- phasor examples/lowpass.cir 1591.54943 'v(out)' 'i(c1)' --json
-mise run run -- ac examples/active-lowpass.cir 10 100k 81 --ref 'v(input)' --unwrap --delay 'v(out)' --csv
-mise run run -- ac examples/lowpass.cir 1k 10k 10 --linear --ref 'i(r1)' 'v(in)'
+build/farad phasor examples/lowpass.cir 1591.54943 'v(out)' 'i(c1)' --json
+build/farad ac examples/active-lowpass.cir 10 100k 81 --ref 'v(input)' --unwrap --delay 'v(out)' --csv
+build/farad ac examples/lowpass.cir 1k 10k 10 --linear --ref 'i(r1)' 'v(in)'
 ```
 
 `phasor` gives real and imaginary parts at one frequency. `ac` takes start and stop frequencies in hertz followed by the total number of samples, inclusive of both endpoints. Spacing is logarithmic by default. Choose `--linear` for equal spacing. The same [probe syntax](sweeps.md) works except for instantaneous power. The limit is 100,000 signal and frequency pairs.
@@ -31,8 +31,8 @@ Phase is in degrees. `--unwrap` follows the nearest cycle between samples. Densi
 ## Measuring a passband
 
 ```sh
-mise run run -- band examples/bandpass.cir 100 100k 43 'v(out)' --ref 'v(input)' --json
-mise run run -- band examples/notch.cir 1 10Meg 101 'v(out)' --drop 6
+build/farad band examples/bandpass.cir 100 100k 43 'v(out)' --ref 'v(input)' --json
+build/farad band examples/notch.cir 1 10Meg 101 'v(out)' --drop 6
 ```
 
 The `band` command takes an increasing positive range and at least three log-spaced samples. It refines detected local maxima and minima in log frequency, then bisects crossings of a threshold relative to the strongest observed response. The default is the half-power level, approximately 3.0103 dB below the peak. Choose `--drop` for a different positive dB difference.

@@ -38,13 +38,14 @@ test "a session becomes one page that carries its data safely" {
         std.sys.Fs.make_dir_all("lab")?
         std.sys.write_text("lab/rc.cir", DECK)?
         std.sys.write_text("lab/rc.scope", "title </script><b>1 & 2 µF\nstudy a B\ncircuit rc.cir\nac 100 1k 3 v(out)\n")?
-        assert output("scope lab/rc.scope out/rc.html")?.starts_with("Saved out/rc.html  1 studies, 1 runs, ")
+        assert output("scope lab/rc.scope out/rc.html")?.starts_with("Saved out/rc.html  1 study, 1 run, ")
         let page = std.sys.Fs.read_text("out/rc.html")?
         assert page.contains("\\u003c/script\\u003e\\u003cb\\u003e1 \\u0026 2 µF") && page.split("</script>").len() == 4
         assert !page.contains("{{SCOPE_") && !page.contains("<script src=")
         assert output("scope lab/rc.scope out/rc.html")?.contains("exists already, use --replace")
         assert output("scope lab/rc.scope out/rc.html --replace")?.starts_with("Saved")
         assert output("scope lab/rc.scope out/rc.txt")?.contains("ends in .html") && output("scope")?.contains("<SESSION>")
+        assert output("scope lab/rc.scope out/rc.html --replace --json")?.contains("cannot be used with")
         assert output("scope lab/rc.scope --json")?.contains("\"title\":\"</script><b>1 & 2 µF\"")
     }
 }
@@ -57,7 +58,7 @@ test "files that are missing, binary or empty are named with the reason" {
         assert output("op none.cir")? == "farad: none.cir: there is no such file\n[2]\n"
         assert output("op empty.cir")? == "farad: empty.cir: the netlist has no elements\n[2]\n"
         assert output("op binary.cir")? == "farad: binary.cir: the file is not UTF-8 text\n[2]\n"
-        assert output("op typo.cir")? == "farad: typo.cir: line 2: r1: '4x7' is not a value in ohm\n[2]\n"
+        assert output("op typo.cir")? == "farad: typo.cir: line 2: r1: '4x7' is not a value in Ω\n[2]\n"
         assert output("frobnicate")?.contains("unrecognized subcommand 'frobnicate'")
     }
 }
@@ -72,5 +73,30 @@ test "CSV and JSON agree with each other and mark missing numbers" {
         std.sys.write_text("rc.cir", DECK)?
         std.sys.write_text("vin.tol", "R1 10%\n")?
         assert output("tolerance rc.cir vin.tol v(in) --max 1 --csv")? == "\"trial\",\"r1 [ohm]\",\"v(in) [V]\",\"pass\"\n1,900,0,1\n2,1100,0,1\n"
+    }
+}
+
+test "a budget without gain or sources and a brief without a match say so in every format" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("quiet.cir", "Vother b 0 1\nC1 out 0 2u\n")?
+        let quiet = output("noise quiet.cir 1 100 2 v(out) --input Vother")?
+        assert quiet.contains("undefined at zero gain") && quiet.contains("No modeled noise sources")
+        assert output("noise quiet.cir 1 100 2 v(out) --input Vother --csv")?.ends_with(",,\n")
+        assert output("noise quiet.cir 1 100 2 v(out) --input Vother --json")?.contains("\"input_rms\":null")
+        std.sys.write_text("tap.cir", "Vin in 0 3.3\nRa in tap 1k\nRb tap 0 1k\n")?
+        std.sys.write_text("tap.design", "stock Ra 5% list 6k 7k 8k\ndc v(tap) 2.8 3.2\n")?
+        assert output("design tap.cir tap.design")?.contains("No combination meets every limit")
+        let csv = output("design tap.cir tap.design --csv")?
+        assert csv.contains("min v(tap) [V]") && csv.lines().len() == 4
+    }
+}
+
+test "the program answers without a command, knows its version and reads what is not a regular file" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        assert output("")? == output("--help")? && output("")?.contains("Usage: farad <COMMAND>")
+        for manifest in ["package.blood", "engine/package.blood", "wasm/package.blood"] {
+            assert std.sys.Fs.read_text(manifest)?.contains("version: \"${output("--version")?.trim()[6..]}\"")
+        }
+        assert output("check /dev/null")? == "farad: /dev/null: the netlist has no elements\n[2]\n"
     }
 }

@@ -28,7 +28,9 @@ test "engineering display carries into the next decade and preserves tiny residu
     assert show(-5.12345671e-20, .Ampere) == "-5.123457e-20 A"
     assert show(1e30, .Volt) == "1e30 V" && show(0.0, .Ampere) == "0 A"
     assert show(0.05, .One) == "0.05" && show_percent(0.05) == "5%"
-    assert show(-27.95880017, .DecibelCarrier) == "-27.9588 dBc"
+    assert show(-27.95880017, .DecibelCarrier) == "-27.9588 dBc" && show(-1e-9, .Degree) == "0 deg"
+    assert show(4700.0, .Ohm) == "4.7 kΩ" && show(2.5e-7, .Farad) == "250 nF" && show(3e-6, .Ampere) == "3 µA"
+    assert show(1.799496956508003e-9, .One) == "1.799497e-9" && show(2345678.0, .One) == "2345678" && plain(-0.0) == "0"
 }
 
 test "every unit symbol survives JSON" {

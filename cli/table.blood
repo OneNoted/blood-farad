@@ -56,16 +56,30 @@ pub fn Table.print(table: Table, format: Format) -> str {
 }
 
 priv fn Table.text(table: Table) -> str {
-    let out = if table.title == "" { "" } else { "${table.title}\n" }
-    out.push(std.text.join([column.name.clone() for column in table.columns], "  "))
-    for row in table.rows {
-        out.push("\n")
-        for k in 0..row.len() {
-            if k > 0 { out.push("  ") }
-            if row[k] is .Some(value) { out.push(farad.show(value, table.columns[k].unit)) } else { out.push("–") }
-        }
+    let rows: Vec<Vec<str>> = [[column.name.clone() for column in table.columns]]
+    for row in table.rows { rows.push([show_known(row[k], table.columns[k].unit) for k in 0..row.len()]) }
+    "${titled(table.title)}${aligned(rows, 0)}"
+}
+
+pub fn titled(title: str) -> str { if title == "" { "" } else { "$title\n" } }
+
+pub fn show_known(value: Option<f64>, unit: farad.Unit) -> str {
+    if value is .Some(known) { farad.show(known, unit) } else { "–" }
+}
+
+pub fn aligned(rows: Vec<Vec<str>>, names: u64) -> str {
+    let widths = std.text.column_widths(rows)
+    std.text.join([align_row(row, widths, names) for row in rows], "\n")
+}
+
+priv fn align_row(row: [str], widths: [u64], names: u64) -> str {
+    let out = ""
+    for k in 0..row.len() {
+        if k > 0 { out.push("  ") }
+        if k < names { std.text.push_pad_end(mut out, row[k], widths[k], std.text.Char(32)) }
+        else { std.text.push_pad_start(mut out, row[k], widths[k], std.text.Char(32)) }
     }
-    out
+    out.trim_end()
 }
 
 priv fn Table.csv(table: Table) -> str {

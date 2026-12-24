@@ -4,26 +4,26 @@ farad: no source has an AC amplitude, write for example Vin in 0 AC 1
 $ farad ac examples/lowpass.cir 1k 10k 10 --linear --ref 'i(r1)' 'v(in)'
 RC input filter
 frequency  mag(v(in)/i(r1))  db(v(in)/i(r1))  phase(v(in)/i(r1))
-1 kHz  1.879635 kohm  65.481473 dBohm  -57.858092 deg
-2 kHz  1.27799 kohm  62.130546 dBohm  -38.511887 deg
-3 kHz  1.13201 kohm  61.077009 dBohm  -27.946687 deg
-4 kHz  1.07625 kohm  60.638264 dBohm  -21.696984 deg
-5 kHz  1.049439 kohm  60.41914 dBohm  -17.656787 deg
-6 kHz  1.034583 kohm  60.295307 dBohm  -14.856051 deg
-7 kHz  1.025522 kohm  60.218896 dBohm  -12.80925 deg
-8 kHz  1.019597 kohm  60.168573 dBohm  -11.251726 deg
-9 kHz  1.015516 kohm  60.133732 dBohm  -10.02844 deg
-10 kHz  1.012586 kohm  60.108638 dBohm  -9.043061 deg
+    1 kHz       1.879635 kΩ    65.481473 dBΩ      -57.858092 deg
+    2 kHz        1.27799 kΩ    62.130546 dBΩ      -38.511887 deg
+    3 kHz        1.13201 kΩ    61.077009 dBΩ      -27.946687 deg
+    4 kHz        1.07625 kΩ    60.638264 dBΩ      -21.696984 deg
+    5 kHz       1.049439 kΩ     60.41914 dBΩ      -17.656787 deg
+    6 kHz       1.034583 kΩ    60.295307 dBΩ      -14.856051 deg
+    7 kHz       1.025522 kΩ    60.218896 dBΩ       -12.80925 deg
+    8 kHz       1.019597 kΩ    60.168573 dBΩ      -11.251726 deg
+    9 kHz       1.015516 kΩ    60.133732 dBΩ       -10.02844 deg
+   10 kHz       1.012586 kΩ    60.108638 dBΩ       -9.043061 deg
 $ farad ac examples/preamp.cir 20 20k 7 --ref 'v(signal)' --unwrap --delay 'v(out)' 'ic(qgain)'
 Common-emitter preamplifier with emitter degeneration
-frequency  mag(v(out)/v(signal))  db(v(out)/v(signal))  phase(v(out)/v(signal))  delay(v(out)/v(signal))  mag(ic(qgain)/v(signal))  db(ic(qgain)/v(signal))  phase(ic(qgain)/v(signal))  delay(ic(qgain)/v(signal))
-20 Hz  3.11822291  9.878143 dB  -134.143312 deg  4.966034 ms  1.097703 mS  -59.190301 dBS  37.720212 deg  3.851099 ms
-63.245553 Hz  3.86420591  11.741205 dB  -163.66738 deg  694.291378 us  1.347993 mS  -57.406249 dBS  13.743966 deg  580.751022 us
-200 Hz  3.96991069  11.975615 dB  -174.758149 deg  72.558216 us  1.383595 mS  -57.17982 dBS  4.422745 deg  61.183298 us
-632.455532 Hz  3.98094318  11.99972 dB  -178.33986 deg  7.288953 us  1.387313 mS  -57.156514 dBS  1.4011 deg  6.151251 us
-2 kHz  3.98205128  12.002137 dB  -179.474938 deg  729.228516 ns  1.387686 mS  -57.154176 dBS  0.443146 deg  615.456309 ns
-6.324555 kHz  3.98216214  12.002379 dB  -179.833958 deg  72.926186 ns  1.387723 mS  -57.153942 dBS  0.140138 deg  61.548945 ns
-20 kHz  3.98217322  12.002403 dB  -179.947493 deg  7.292652 ns  1.387727 mS  -57.153919 dBS  0.044315 deg  6.154928 ns
+    frequency  mag(v(out)/v(signal))  db(v(out)/v(signal))  phase(v(out)/v(signal))  delay(v(out)/v(signal))  mag(ic(qgain)/v(signal))  db(ic(qgain)/v(signal))  phase(ic(qgain)/v(signal))  delay(ic(qgain)/v(signal))
+        20 Hz             3.11822291           9.878143 dB          -134.143312 deg              4.966034 ms               1.097703 mS           -59.190301 dBS               37.720212 deg                 3.851099 ms
+ 63.245553 Hz             3.86420591          11.741205 dB           -163.66738 deg            694.291378 µs               1.347993 mS           -57.406249 dBS               13.743966 deg               580.751022 µs
+       200 Hz             3.96991069          11.975615 dB          -174.758149 deg             72.558216 µs               1.383595 mS            -57.17982 dBS                4.422745 deg                61.183298 µs
+632.455532 Hz             3.98094318           11.99972 dB           -178.33986 deg              7.288953 µs               1.387313 mS           -57.156514 dBS                  1.4011 deg                 6.151251 µs
+        2 kHz             3.98205128          12.002137 dB          -179.474938 deg            729.228516 ns               1.387686 mS           -57.154176 dBS                0.443146 deg               615.456309 ns
+ 6.324555 kHz             3.98216214          12.002379 dB          -179.833958 deg             72.926186 ns               1.387723 mS           -57.153942 dBS                0.140138 deg                61.548945 ns
+       20 kHz             3.98217322          12.002403 dB          -179.947493 deg              7.292652 ns               1.387727 mS           -57.153919 dBS                0.044315 deg                 6.154928 ns
 $ farad band examples/lowpass.cir 10 1Meg 41 'v(out)' --ref 'v(in)'
 v(out)/v(in)  peak 0.99998026 at 10 Hz
 Within 3.0103 dB of the peak
@@ -41,34 +41,34 @@ Bridge before connecting the readout
 5 elements, 3 non-ground nodes, 4 unknowns
 $ farad compare examples/bridge.cir examples/bridge.csv
 Bridge sensor with a finite input impedance
-rprobe  measured  model  residual  sigma  standardized
-6.8 kohm  -290.82 mV  -288.209607 mV  2.610393 mV  100 uV  26.10393013
-8.1 kohm  -161.74 mV  -158.213475 mV  3.526525 mV  100 uV  35.2652536
-9 kohm  -83.01 mV  -79.136691 mV  3.873309 mV  100 uV  38.73309353
-9.7 kohm  -27.2 mV  -22.858462 mV  4.341538 mV  80 uV  54.26922189
-10 kohm  -4.38 mV  -0.222045 fV  4.38 mV  80 uV  54.75
-10.5 kohm  31.93 mV  36.54485 mV  4.61485 mV  80 uV  57.68563123
-12 kohm  130.45 mV  135.802469 mV  5.352469 mV  100 uV  53.52469136
-13.7 kohm  226.59 mV  232.527138 mV  5.937138 mV  100 uV  59.37137688
-15 kohm  291.02 mV  297.297297 mV  6.277297 mV  150 uV  41.84864865
-18 kohm  415.89 mV  423.076923 mV  7.186923 mV  150 uV  47.91282051
+ rprobe    measured           model     residual   sigma  standardized
+ 6.8 kΩ  -290.82 mV  -288.209607 mV  2.610393 mV  100 µV   26.10393013
+ 8.1 kΩ  -161.74 mV  -158.213475 mV  3.526525 mV  100 µV    35.2652536
+   9 kΩ   -83.01 mV   -79.136691 mV  3.873309 mV  100 µV   38.73309353
+ 9.7 kΩ    -27.2 mV   -22.858462 mV  4.341538 mV   80 µV   54.26922189
+  10 kΩ    -4.38 mV    -0.222045 fV      4.38 mV   80 µV         54.75
+10.5 kΩ    31.93 mV     36.54485 mV   4.61485 mV   80 µV   57.68563123
+  12 kΩ   130.45 mV   135.802469 mV  5.352469 mV  100 µV   53.52469136
+13.7 kΩ   226.59 mV   232.527138 mV  5.937138 mV  100 µV   59.37137688
+  15 kΩ   291.02 mV   297.297297 mV  6.277297 mV  150 µV   41.84864865
+  18 kΩ   415.89 mV   423.076923 mV  7.186923 mV  150 µV   47.91282051
 v(sense,ref)  10 points  model minus measurement
-Bias  4.810044 mV  RMS  4.98536 mV  Max |error|  7.186923 mV at 18 kohm
+Bias  4.810044 mV  RMS  4.98536 mV  Max |error|  7.186923 mV at 18 kΩ
 Standardized RMS  48.0962052
 $ farad compare examples/lowpass.cir examples/lowpass.csv
 RC input filter
-frequency  measured  model  residual  sigma  standardized
-50 Hz  0.9998  0.99950688  -0.00029312  0.001  -0.29311524
-200 Hz  0.9902  0.99219662  0.00199662  0.001  1.99661539
-400 Hz  0.9663  0.96983883  0.00353883  0.001  3.53883151
-850 Hz  0.8671  0.88208271  0.01498271  0.001  14.98270721
-1.2 kHz  0.778  0.79847116  0.02047116  0.001  20.4711551
-1.64 kHz  0.6724  0.69642687  0.02402687  0.001  24.02687014
-2.2 kHz  0.561  0.58613431  0.02513431  0.001  25.13430888
-3.1 kHz  0.4315  0.45672691  0.02522691  0.001  25.22691454
-5 kHz  0.2856  0.30331447  0.01771447  0.001  17.71447105
-8.2 kHz  0.1781  0.19053569  0.01243569  0.0005  24.87138369
-12 kHz  0.1233  0.13147778  0.00817778  0.0005  16.35556292
+frequency  measured       model     residual   sigma  standardized
+    50 Hz    0.9998  0.99950688  -0.00029312   0.001   -0.29311524
+   200 Hz    0.9902  0.99219662   0.00199662   0.001    1.99661539
+   400 Hz    0.9663  0.96983883   0.00353883   0.001    3.53883151
+   850 Hz    0.8671  0.88208271   0.01498271   0.001   14.98270721
+  1.2 kHz     0.778  0.79847116   0.02047116   0.001    20.4711551
+ 1.64 kHz    0.6724  0.69642687   0.02402687   0.001   24.02687014
+  2.2 kHz     0.561  0.58613431   0.02513431   0.001   25.13430888
+  3.1 kHz    0.4315  0.45672691   0.02522691   0.001   25.22691454
+    5 kHz    0.2856  0.30331447   0.01771447   0.001   17.71447105
+  8.2 kHz    0.1781  0.19053569   0.01243569  0.0005   24.87138369
+   12 kHz    0.1233  0.13147778   0.00817778  0.0005   16.35556292
 mag(v(out)/v(in))  11 points  model minus measurement
 Bias  0.01394657  RMS  0.01662663  Max |error|  0.02522691 at 3.1 kHz
 Standardized RMS  18.35374439
@@ -77,22 +77,23 @@ farad: a sweep needs two different ends
 [2]
 $ farad dc examples/feedback.cir Eamp 1k 1Meg 4 --log 'v(out)'
 Non-inverting amplifier with finite open-loop gain
-eamp  v(out)
-1000  1.980002 V
-10000  1.997982 V
-100000  1.999798 V
-1000000  1.99998 V
+   eamp      v(out)
+   1000  1.980002 V
+  10000  1.997982 V
+ 100000  1.999798 V
+1000000   1.99998 V
 $ farad design examples/bias.cir examples/bias.design --top 3
 Loaded reference for a 3.3 V readout
 11 of 99 combinations pass  nominal + 8 corners each
-1  pass  rupper=9.1 kohm  rlower=10 kohm  worst 0.36564996  nominal 0.26761619
-2  pass  rupper=10 kohm  rlower=11 kohm  worst 0.43795223  nominal 0.08295626
-3  pass  rupper=13 kohm  rlower=15 kohm  worst 0.44646079  nominal 0.41611018
-First combination  nominal  observed range  required range
-pass  v(tap)  1.649175 V  1.617092 V to 1.681575 V  1.56 V to 1.74 V
-pass  i(rupper)  181.409295 uA  177.897781 uA to 184.990009 uA  80 uA to 240 uA
+Rank  result  rupper  rlower  worst score  nominal score
+1     pass    9.1 kΩ   10 kΩ   0.36564996     0.26761619
+2     pass     10 kΩ   11 kΩ   0.43795223     0.08295626
+3     pass     13 kΩ   15 kΩ   0.44646079     0.41611018
+Best  reading          nominal                  observed range    required range
+pass  v(tap)        1.649175 V        1.617092 V to 1.681575 V  1.56 V to 1.74 V
+pass  i(rupper)  181.409295 µA  177.897781 µA to 184.990009 µA   80 µA to 240 µA
 Limiting reading  v(tap) = 1.617092 V  corner 3
-vrail=3.267 V  rupper=9.191 kohm  rlower=9.9 kohm
+vrail=3.267 V  rupper=9.191 kΩ  rlower=9.9 kΩ
 $ farad design examples/bias.cir examples/bias.design --top 3 --csv
 "rank","pass","score","nominal_score","rupper [ohm]","rlower [ohm]","nominal v(tap) [V]","min v(tap) [V]","max v(tap) [V]","nominal i(rupper) [A]","min i(rupper) [A]","max i(rupper) [A]"
 1,1,0.3656499645424418,0.26761619190404806,9100,10000,1.649175412293853,1.6170915031911801,1.6815751547699227,0.00018140929535232384,0.00017789778088658006,0.00018499000878293808
@@ -101,65 +102,66 @@ $ farad design examples/bias.cir examples/bias.design --top 3 --csv
 $ farad design examples/lowpass.cir examples/lowpass.design --top 2
 RC input filter
 4 of 35 combinations pass  nominal + 4 corners each
-1  pass  r1=3.3 kohm  c1=47 nF  worst 0.71558652  nominal 0.24824919
-2  pass  r1=1 kohm  c1=150 nF  worst 0.96296211  nominal 0.50504852
-First combination  nominal  observed range  required range
+Rank  result      r1      c1  worst score  nominal score
+1     pass    3.3 kΩ   47 nF   0.71558652     0.24824919
+2     pass      1 kΩ  150 nF   0.96296211     0.50504852
+Best  reading                         nominal            observed range  required range
 pass  mag(v(out)/v(in)) at 200 Hz  0.98153071  0.97929934 to 0.98361105  0.955 to 1.015
-pass  mag(v(out)/v(in)) at 1 kHz  0.71617121  0.69537024 to 0.73720139  0.66 to 0.75
-pass  mag(v(out)/v(in)) at 5 kHz  0.20103872  0.1899958 to 0.21319564  0.14 to 0.25
+pass  mag(v(out)/v(in)) at 1 kHz   0.71617121  0.69537024 to 0.73720139    0.66 to 0.75
+pass  mag(v(out)/v(in)) at 5 kHz   0.20103872   0.1899958 to 0.21319564    0.14 to 0.25
 Limiting reading  mag(v(out)/v(in)) at 1 kHz = 0.73720139  corner 1
-r1=3.267 kohm  c1=44.65 nF
+r1=3.267 kΩ  c1=44.65 nF
 $ farad distortion examples/limiter.cir 1k 'v(out)' --drive Vin 200mV --cycles 2 --samples 256 --harmonics 9
 v(out)  2 cycles at 1 kHz  256 samples
 Mean  -3.141948e-19 V  THD 0.0003807% (-108.388283 dB)
-Other bins  1.799496956508003e-7% of fundamental RMS
-Order  frequency  peak  relative  phase
-1  1 kHz  184.872651 mV  0 dBc  -90 deg
-2  2 kHz  0.023135 fV  -318.052086 dBc  -98.962264 deg
-3  3 kHz  675.055431 nV  -108.750665 dBc  -90 deg
-4  4 kHz  0.00856 fV  -326.688117 dBc  -100.505711 deg
-5  5 kHz  196.04078 nV  -119.490525 dBc  90 deg
-6  6 kHz  0.005324 fV  -330.813444 dBc  -118.221939 deg
-7  7 kHz  34.744961 nV  -134.519617 dBc  -90 deg
-8  8 kHz  0.008499 fV  -326.750582 dBc  -127.191654 deg
-9  9 kHz  4.059054 nV  -153.168957 dBc  90 deg
+Other bins  1.799497e-7% of fundamental RMS
+Order  frequency           peak         relative            phase
+    1      1 kHz  184.872651 mV            0 dBc          -90 deg
+    2      2 kHz    0.023135 fV  -318.052086 dBc   -98.962264 deg
+    3      3 kHz  675.055431 nV  -108.750665 dBc          -90 deg
+    4      4 kHz     0.00856 fV  -326.688117 dBc  -100.505711 deg
+    5      5 kHz   196.04078 nV  -119.490525 dBc           90 deg
+    6      6 kHz    0.005324 fV  -330.813444 dBc  -118.221939 deg
+    7      7 kHz   34.744961 nV  -134.519617 dBc          -90 deg
+    8      8 kHz    0.008499 fV  -326.750582 dBc  -127.191654 deg
+    9      9 kHz    4.059054 nV  -153.168957 dBc           90 deg
 $ farad distortion examples/tones.cir 1k 'v(out)' --harmonics 3
 v(out)  4 cycles at 1 kHz  512 samples
 Mean  1.5 V  THD 5% (-26.0206 dB)
-Other bins  1.5855606740943354e-13% of fundamental RMS
-Order  frequency  peak  relative  phase
-1  1 kHz  1 V  0 dBc  -0 deg
-2  2 kHz  30 mV  -30.457575 dBc  30 deg
-3  3 kHz  40 mV  -27.9588 dBc  -45 deg
+Other bins  1.585561e-13% of fundamental RMS
+Order  frequency   peak        relative    phase
+    1      1 kHz    1 V           0 dBc    0 deg
+    2      2 kHz  30 mV  -30.457575 dBc   30 deg
+    3      3 kHz  40 mV    -27.9588 dBc  -45 deg
 $ farad divider 3.3V 10k 12k 100k
 Tap  1.706897 V
-Open circuit  1.8 V  through 5.454545 kohm
-Upper  159.310345 uA  253.79786 uW
-Lower  142.241379 uA  242.79132 uW
-Load   17.068966 uA  29.134958 uW
+Open circuit  1.8 V  through 5.454545 kΩ
+Upper  159.310345 µA  253.79786 µW
+Lower  142.241379 µA  242.79132 µW
+Load   17.068966 µA  29.134958 µW
 $ farad divider 6V 0 1k
-farad: expected a positive value in ohm, got '0'
+farad: expected a positive value in Ω, got '0'
 [2]
 $ farad divider 6V 1k 1k
 Tap  3 V
-Open circuit  3 V  through 500 ohm
+Open circuit  3 V  through 500 Ω
 Upper  3 mA  9 mW
 Lower  3 mA  9 mW
 $ farad divider 6V 1k 1k 1k
 Tap  2 V
-Open circuit  3 V  through 500 ohm
+Open circuit  3 V  through 500 Ω
 Upper  4 mA  16 mW
 Lower  2 mA  4 mW
 Load   2 mA  4 mW
 $ farad fit examples/bridge.cir examples/bridge.csv Rmeter 50k 150k Rbias 9k 11k
 Bridge sensor with a finite input impedance
 Weighted least squares  3 accepted steps, 4 curve evaluations
-rmeter  100 kohm -> 93.439659 kohm  local standard error 170.926603 ohm
-rbias  10 kohm -> 10.059703 kohm  local standard error 422.946473 mohm
+rmeter  100 kΩ -> 93.439659 kΩ  local standard error 170.926603 Ω
+rbias  10 kΩ -> 10.059703 kΩ  local standard error 422.946473 mΩ
 Local correlation  0.11713318
 Initial RMS  4.98536 mV
 v(sense,ref)  10 points  model minus measurement
-Bias  2.596272 uV  RMS  53.747057 uV  Max |error|  92.61333 uV at 8.1 kohm
+Bias  2.596272 µV  RMS  53.747057 µV  Max |error|  92.61333 µV at 8.1 kΩ
 Standardized RMS  0.55539371
 compare Fitted | rmeter=93439.65922372558 rbias=10059.703469254138
 $ farad fit examples/lowpass.cir examples/lowpass.csv C1 40n 200n
@@ -184,58 +186,58 @@ For more information, try '--help'.
 $ farad impedance examples/bridge.cir 1 1k 4 'v(sense,ref)'
 Bridge sensor with a finite input impedance
 frequency  re(Z(v(sense,ref)))  im(Z(v(sense,ref)))  mag(Z(v(sense,ref)))  phase(Z(v(sense,ref)))
-1 Hz  9.465021 kohm  0 ohm  9.465021 kohm  0 deg
-10 Hz  9.465021 kohm  0 ohm  9.465021 kohm  0 deg
-100 Hz  9.465021 kohm  0 ohm  9.465021 kohm  0 deg
-1 kHz  9.465021 kohm  0 ohm  9.465021 kohm  0 deg
+     1 Hz          9.465021 kΩ                  0 Ω           9.465021 kΩ                   0 deg
+    10 Hz          9.465021 kΩ                  0 Ω           9.465021 kΩ                   0 deg
+   100 Hz          9.465021 kΩ                  0 Ω           9.465021 kΩ                   0 deg
+    1 kHz          9.465021 kΩ                  0 Ω           9.465021 kΩ                   0 deg
 $ farad impedance examples/bypass.cir 15k 35k 5 'v(load)' --linear
 Supply stiffness at a pulsed load
 frequency  re(Z(v(load)))  im(Z(v(load)))  mag(Z(v(load)))  phase(Z(v(load)))
-15 kHz  253.822941 mohm  45.592708 mohm  257.885208 mohm  10.183109 deg
-20 kHz  301.947019 mohm  14.514556 mohm  302.295674 mohm  2.752083 deg
-25 kHz  321.324331 mohm  -51.536281 mohm  325.430966 mohm  -9.111902 deg
-30 kHz  293.525498 mohm  -112.960443 mohm  314.511176 mohm  -21.048737 deg
-35 kHz  246.364225 mohm  -141.496191 mohm  284.1065 mohm  -29.870363 deg
+   15 kHz   253.822941 mΩ    45.592708 mΩ    257.885208 mΩ      10.183109 deg
+   20 kHz   301.947019 mΩ    14.514556 mΩ    302.295674 mΩ       2.752083 deg
+   25 kHz   321.324331 mΩ   -51.536281 mΩ    325.430966 mΩ      -9.111902 deg
+   30 kHz   293.525498 mΩ  -112.960443 mΩ    314.511176 mΩ     -21.048737 deg
+   35 kHz   246.364225 mΩ  -141.496191 mΩ      284.1065 mΩ     -29.870363 deg
 $ farad impedance examples/preamp.cir 20 20k 7 'v(out)' --inject 'v(base)'
 Common-emitter preamplifier with emitter degeneration
-frequency  re(Z(v(out),v(base)))  im(Z(v(out),v(base)))  mag(Z(v(out),v(base)))  phase(Z(v(out),v(base)))
-20 Hz  -17.806548 kohm  17.281866 kohm  24.81403 kohm  135.856688 deg
-63.245553 Hz  -2.73455 kohm  9.331708 kohm  9.724122 kohm  106.33262 deg
-200 Hz  -288.620317 ohm  3.145943 kohm  3.159155 kohm  95.241851 deg
-632.455532 Hz  -29.022671 ohm  1.001368 kohm  1.001789 kohm  91.66014 deg
-2 kHz  -2.903883 ohm  316.868266 ohm  316.881572 ohm  90.525062 deg
-6.324555 kHz  -290.404474 mohm  100.209121 ohm  100.209541 ohm  90.166042 deg
-20 kHz  -29.040609 mohm  31.689114 ohm  31.689128 ohm  90.052507 deg
+    frequency  re(Z(v(out),v(base)))  im(Z(v(out),v(base)))  mag(Z(v(out),v(base)))  phase(Z(v(out),v(base)))
+        20 Hz          -17.806548 kΩ           17.281866 kΩ             24.81403 kΩ            135.856688 deg
+ 63.245553 Hz            -2.73455 kΩ            9.331708 kΩ             9.724122 kΩ             106.33262 deg
+       200 Hz          -288.620317 Ω            3.145943 kΩ             3.159155 kΩ             95.241851 deg
+632.455532 Hz           -29.022671 Ω            1.001368 kΩ             1.001789 kΩ              91.66014 deg
+        2 kHz            -2.903883 Ω           316.868266 Ω            316.881572 Ω             90.525062 deg
+ 6.324555 kHz         -290.404474 mΩ           100.209121 Ω            100.209541 Ω             90.166042 deg
+       20 kHz          -29.040609 mΩ            31.689114 Ω             31.689128 Ω             90.052507 deg
 $ farad measure examples/detector.cir 5u 4m --from 3m 'v(envelope)' 'p(rbleed)'
 201 samples from 3 ms to 4 ms
 v(envelope)  mean 1.229922 V  RMS 1.237956 V  AC RMS 140.807331 mV
   Low 1.004952 V at 3.13 ms  high 1.466056 V at 3.285 ms
   Peak to peak 461.10368 mV  integral 1.229922 mV·s
-p(rbleed)  mean 153.254326 uW  RMS 157.164341 uW  AC RMS 34.838796 uW
-  Low 100.9929 uW at 3.13 ms  high 214.931996 uW at 3.285 ms
-  Peak to peak 113.939095 uW  integral 153.254326 nJ
+p(rbleed)  mean 153.254326 µW  RMS 157.164341 µW  AC RMS 34.838796 µW
+  Low 100.9929 µW at 3.13 ms  high 214.931996 µW at 3.285 ms
+  Peak to peak 113.939095 µW  integral 153.254326 nJ
 $ farad noise examples/preamp.cir 20 20k 121 'v(out)' --input Vin
 Common-emitter preamplifier with emitter degeneration
 v(out)  20 Hz to 20 kHz  121 samples  27 °C
-Output RMS  2.218113 uV
+Output RMS  2.218113 µV
 Referred to vin  557.737617 nV RMS
-Element  mechanism  source density  output RMS  variance share
-re  thermal  4.937264 pA/√Hz  1.889683 uV  72.5789%
-rc  thermal  2.241217 pA/√Hz  909.061508 nV  16.7965%
-qgain  base  1.237689 pA/√Hz  503.503353 nV  5.1527%
-rload  thermal  868.019478 fA/√Hz  352.288202 nV  2.5225%
-qgain  collector  15.158535 pA/√Hz  346.939397 nV  2.4465%
-rbias  thermal  1.051224 pA/√Hz  136.949679 nV  0.3812%
-rtop  thermal  593.870677 fA/√Hz  77.367349 nV  0.1217%
+Element  mechanism     source density     output RMS  variance share
+re       thermal      4.937264 pA/√Hz    1.889683 µV        72.5789%
+rc       thermal      2.241217 pA/√Hz  909.061508 nV        16.7965%
+qgain    base         1.237689 pA/√Hz  503.503353 nV         5.1527%
+rload    thermal    868.019478 fA/√Hz  352.288202 nV         2.5225%
+qgain    collector   15.158535 pA/√Hz  346.939397 nV         2.4465%
+rbias    thermal      1.051224 pA/√Hz  136.949679 nV         0.3812%
+rtop     thermal    593.870677 fA/√Hz   77.367349 nV         0.1217%
 $ farad noise examples/receiver.cir 10 20k 161 'v(out)' --input Isense
 Current receiver with 80 pF sensor capacitance
 v(out)  10 Hz to 20 kHz  161 samples  27 °C
-Output RMS  5.758065 uV
+Output RMS  5.758065 µV
 Referred to isense  57.69418 pA RMS
-Element  mechanism  source density  output RMS  variance share
-rf  thermal  407.137224 fA/√Hz  5.745023 uV  99.5475%
-rshunt  thermal  27.449186 fA/√Hz  387.329383 nV  0.4525%
-rpole  thermal  4.071372 pA/√Hz  7.067792 pV  0%
+Element  mechanism     source density     output RMS  variance share
+rf       thermal    407.137224 fA/√Hz    5.745023 µV        99.5475%
+rshunt   thermal     27.449186 fA/√Hz  387.329383 nV         0.4525%
+rpole    thermal      4.071372 pA/√Hz    7.067792 pV              0%
 $ farad noise examples/receiver.cir 10 20k 5 'v(out)' --input Isense --csv
 "frequency [Hz]","output_density [V/√Hz]","output_rms [V]","gain [ohm]","input_density [A/√Hz]","input_rms [A]"
 10,4.080573867809867e-8,0,99998.9953216369,4.0806148648644953e-13,0
@@ -254,17 +256,17 @@ For more information, try '--help'.
 $ farad op examples/bridge.cir
 Bridge sensor with a finite input impedance
 Node voltages
-  0  0 V
-  rail  3.3 V
+  0             0 V
+  rail        3.3 V
   sense  1.792593 V
-  ref  1.65679 V
+  ref     1.65679 V
 Branch drop, current and absorbed power
-  vrail  3.3 V  -315.061728 uA  -1.039704 mW
-  rbias  1.507407 V  150.740741 uA  227.227709 uW
-  rprobe  1.792593 V  149.382716 uA  267.78235 uW
-  rtop  1.64321 V  164.320988 uA  270.01387 uW
-  rbottom  1.65679 V  165.679012 uA  274.495351 uW
-  rmeter  135.802469 mV  1.358025 uA  184.423106 nW
+  vrail            3.3 V  -315.061728 µA   -1.039704 mW
+  rbias       1.507407 V   150.740741 µA  227.227709 µW
+  rprobe      1.792593 V   149.382716 µA   267.78235 µW
+  rtop         1.64321 V   164.320988 µA   270.01387 µW
+  rbottom      1.65679 V   165.679012 µA  274.495351 µW
+  rmeter   135.802469 mV     1.358025 µA  184.423106 nW
 Max current imbalance  5.421011e-20 A
 Net absorbed power  1.388605e-19 W
 $ farad op examples/bridge.cir --yaml
@@ -280,55 +282,55 @@ $ farad op examples/mirror.cir
 Matched PNP high-side current mirror
 Newton steps  10
 Node voltages
-  0  0 V
-  rail  5 V
-  ref  4.288125 V
-  out  1.974303 V
+  0            0 V
+  rail         5 V
+  ref   4.288125 V
+  out   1.974303 V
 Branch drop, current and absorbed power
-  vrail  5 V  -1.809777 mA  -9.048887 mW
-  rset  4.288125 V  912.367099 uA  3.912344 mW
-  qref  -711.874635 mV  -897.410261 uA  644.167299 uW
-  qcopy  -3.025697 V  -897.410261 uA  2.720616 mW
-  rload  1.974303 V  897.410261 uA  1.771759 mW
+  vrail             5 V    -1.809777 mA   -9.048887 mW
+  rset       4.288125 V   912.367099 µA    3.912344 mW
+  qref   -711.874635 mV  -897.410261 µA  644.167299 µW
+  qcopy     -3.025697 V  -897.410261 µA    2.720616 mW
+  rload      1.974303 V   897.410261 µA    1.771759 mW
 qref  forward active  Vbe -711.874635 mV  Vbc 0 V
-  Ic -897.410261 uA  Ib -7.478419 uA  Ie 904.88868 uA
+  Ic -897.410261 µA  Ib -7.478419 µA  Ie 904.88868 µA
 qcopy  forward active  Vbe -711.874635 mV  Vbc 2.313823 V
-  Ic -897.410261 uA  Ib -7.478419 uA  Ie 904.88868 uA
+  Ic -897.410261 µA  Ib -7.478419 µA  Ie 904.88868 µA
 Max current imbalance  0.00972 fA
 Net absorbed power  0.01713 fW
 $ farad op examples/receiver.cir
 Current receiver with 80 pF sensor capacitance
 Node voltages
-  0  0 V
-  tap  -2.99997 uV
+  0               0 V
+  tap     -2.99997 µV
   gain  299.996986 mV
   pole  299.996986 mV
-  out  299.996986 mV
+  out   299.996986 mV
 Branch drop, current and absorbed power
-  isense  -2.99997 uV  3 uA  -8.99991 pW
-  rshunt  -2.99997 uV  -136.362267 fA  4.090827e-19 W
-  cin  -2.99997 uV  0 A  0 W
-  eopen  299.996986 mV  0 A  0 W
-  rpole  0 V  0 A  0 W
-  cpole  299.996986 mV  0 A  0 W
-  ebuffer  299.996986 mV  -3 uA  -899.990918 nW
-  rf  299.999986 mV  3 uA  899.999918 nW
-  cf  299.999986 mV  0 A  0 W
+  isense     -2.99997 µV            3 µA     -8.99991 pW
+  rshunt     -2.99997 µV  -136.362267 fA  4.090827e-19 W
+  cin        -2.99997 µV             0 A             0 W
+  eopen    299.996986 mV             0 A             0 W
+  rpole              0 V             0 A             0 W
+  cpole    299.996986 mV             0 A             0 W
+  ebuffer  299.996986 mV           -3 µA  -899.990918 nW
+  rf       299.999986 mV            3 µA   899.999918 nW
+  cf       299.999986 mV             0 A             0 W
 Max current imbalance  4.235165e-22 A
 Net absorbed power  0 W
 $ farad op examples/thermistor.cir
 Bridge before connecting the readout
 Node voltages
-  0  0 V
-  rail  3.3 V
-  sense  1.8 V
-  ref  1.65 V
+  0         0 V
+  rail    3.3 V
+  sense   1.8 V
+  ref    1.65 V
 Branch drop, current and absorbed power
-  vrail  3.3 V  -315 uA  -1.0395 mW
-  rbias  1.5 V  150 uA  225 uW
-  rprobe  1.8 V  150 uA  270 uW
-  rtop  1.65 V  165 uA  272.25 uW
-  rbottom  1.65 V  165 uA  272.25 uW
+  vrail     3.3 V  -315 µA  -1.0395 mW
+  rbias     1.5 V   150 µA      225 µW
+  rprobe    1.8 V   150 µA      270 µW
+  rtop     1.65 V   165 µA   272.25 µW
+  rbottom  1.65 V   165 µA   272.25 µW
 Max current imbalance  5.421011e-20 A
 Net absorbed power  1.084202e-19 W
 $ farad op missing.cir
@@ -336,111 +338,111 @@ farad: missing.cir: there is no such file
 [2]
 $ farad phasor examples/clamp.cir 1k 'v(out)' 'i(dpos)'
 Bidirectional clamp for a small input signal
-frequency  re(v(out))  im(v(out))  re(i(dpos))  im(i(dpos))
-1 kHz  42.465593 mV  0 V  434.339389 uA  0 A
+frequency    re(v(out))  im(v(out))    re(i(dpos))  im(i(dpos))
+    1 kHz  42.465593 mV         0 V  434.339389 µA          0 A
 $ farad phasor examples/lowpass.cir 1591.54943 'v(out)' 'i(c1)' --json
 {"title":"RC input filter","columns":[{"name":"frequency","unit":"Hz"},{"name":"re(v(out))","unit":"V"},{"name":"im(v(out))","unit":"V"},{"name":"re(i(c1))","unit":"A"},{"name":"im(i(c1))","unit":"A"}],"rows":[[1591.54943,0.5000000002886977,-0.5,0.0004999999997113023,0.0005000000000000001]]}
 $ farad phasor examples/preamp.cir 1k 'v(out)' 'ic(qgain)' 'ib(qgain)'
 Common-emitter preamplifier with emitter degeneration
-frequency  re(v(out))  im(v(out))  re(ic(qgain))  im(ic(qgain))  re(ib(qgain))  im(ib(qgain))
-1 kHz  -3.981013 V  -72.968999 mV  1.387395 mA  21.461661 uA  9.249303 uA  143.077743 nA
+frequency   re(v(out))     im(v(out))  re(ic(qgain))  im(ic(qgain))  re(ib(qgain))  im(ib(qgain))
+    1 kHz  -3.981013 V  -72.968999 mV    1.387395 mA   21.461661 µA    9.249303 µA  143.077743 nA
 $ farad port examples/indicator.cir led 0 100
 Port  led to 0
 Open circuit  1.858781 V
-Incremental resistance  10.326664 ohm
-With 100 ohm  767.44186 mV  7.674419 mA  5.88967 mW
+Incremental resistance  10.326664 Ω
+With 100 Ω  767.44186 mV  7.674419 mA  5.88967 mW
 $ farad port examples/indicator.cir led 0 100 --json
 {"positive":"led","negative":"0","open_volts":1.8587806364377737,"source_ohms":10.32666445901635,"incremental":true,"load":{"ohms":100.0,"volts":0.7674418604429867,"amps":0.007674418604429867,"watts":0.005889670091601926}}
 $ farad port examples/thermistor.cir ref sense
 Port  ref to sense
 Open circuit  -150 mV
-Source resistance  10.454545 kohm
+Source resistance  10.454545 kΩ
 $ farad port examples/thermistor.cir sense ref 100k
 Port  sense to ref
 Open circuit  150 mV
-Source resistance  10.454545 kohm
-With 100 kohm  135.802469 mV  1.358025 uA  184.423106 nW
+Source resistance  10.454545 kΩ
+With 100 kΩ  135.802469 mV  1.358025 µA  184.423106 nW
 $ farad probe examples/bridge.cir 'v(nope)'
 farad: unknown node 'nope'
 [2]
 $ farad probe examples/bridge.cir 'v(sense,ref)' 'i(rmeter)' 'p(vrail)'
 Bridge sensor with a finite input impedance
-v(sense,ref)  i(rmeter)  p(vrail)
-135.802469 mV  1.358025 uA  -1.039704 mW
+ v(sense,ref)    i(rmeter)      p(vrail)
+135.802469 mV  1.358025 µA  -1.039704 mW
 $ farad probe examples/mirror.cir 'i(rset)' 'ic(qcopy)' 'ib(qcopy)' 'ie(qcopy)' 'p(qcopy)'
 Matched PNP high-side current mirror
-i(rset)  ic(qcopy)  ib(qcopy)  ie(qcopy)  p(qcopy)
-912.367099 uA  -897.410261 uA  -7.478419 uA  904.88868 uA  2.720616 mW
+      i(rset)       ic(qcopy)     ib(qcopy)     ie(qcopy)     p(qcopy)
+912.367099 µA  -897.410261 µA  -7.478419 µA  904.88868 µA  2.720616 mW
 $ farad scope examples/lab.scope
 Low-voltage circuit lab  16 studies, 44 runs, 59404 plotted values
-damping  tran  3 × 751 points, 2 channels
-filter  ac  3 × 241 points, 4 channels
-bridge  dc  3 × 121 points, 2 channels
-pulse  tran  2 × 801 points, 3 channels
-resonance  ac  3 × 401 points, 4 channels
-clip  tran  3 × 501 points, 3 channels
-harmonics  spectrum  3 × 257 points, 3 channels
-hold  tran  2 × 376 points, 3 channels
-gain  dc  3 × 81 points, 3 channels
-tune  vary  3 × 141 points, 1 channel
-bridgefit  dc  2 × 261 points, 1 channel and 10 measurements
-filterfit  ac  2 × 301 points, 3 channels and 11 measurements
-bypass  impedance  3 × 401 points, 4 channels
-receiver  noise  3 × 241 points, 5 channels
-stocked  ac  3 × 401 points, 4 channels  4 of 35 combinations pass
-reference  dc  3 × 181 points, 2 channels  11 of 99 combinations pass
+damping    tran       3 × 751 points  2 channels
+filter     ac         3 × 241 points  4 channels
+bridge     dc         3 × 121 points  2 channels
+pulse      tran       2 × 801 points  3 channels
+resonance  ac         3 × 401 points  4 channels
+clip       tran       3 × 501 points  3 channels
+harmonics  spectrum   3 × 257 points  3 channels
+hold       tran       2 × 376 points  3 channels
+gain       dc         3 × 81 points   3 channels
+tune       vary       3 × 141 points  1 channel
+bridgefit  dc         2 × 261 points  1 channel and 10 measurements
+filterfit  ac         2 × 301 points  3 channels and 11 measurements
+bypass     impedance  3 × 401 points  4 channels
+receiver   noise      3 × 241 points  5 channels
+stocked    ac         3 × 401 points  4 channels, 4 of 35 combinations pass
+reference  dc         3 × 181 points  2 channels, 11 of 99 combinations pass
 $ farad sensitivity examples/active-lowpass.cir examples/active-lowpass.tol 'v(out)' --at 1k --ref 'v(input)'
 mag(v(out)/v(input)) at 1 kHz  nominal 0.79143825
 First-order half range  0.0458391  uniform standard deviation  0.02120561
-Group  slope  reading at -1  reading at +1
-@cground  -0.03631257  0.8287922  0.75618345
-@r1  -0.0033483  0.7947791  0.78808292
-@r2  -0.00334821  0.79477901  0.78808301
-@cfeedback  0.00283001  0.78816125  0.79381145
+Group            slope  reading at -1  reading at +1
+cground    -0.03631257      0.8287922     0.75618345
+r1          -0.0033483      0.7947791     0.78808292
+r2         -0.00334821     0.79477901     0.78808301
+cfeedback   0.00283001     0.78816125     0.79381145
 $ farad sensitivity examples/preamp.cir examples/preamp.tol 'v(collector)'
 v(collector)  nominal 2.633601 V
 First-order half range  246.399805 mV  uniform standard deviation  81.61995 mV
-Group  slope  reading at -1  reading at +1
-@qgain[bf]  -127.315482 mV  2.877669 V  2.547478 V
-@rtop  38.542318 mV  2.594741 V  2.67183 V
-@rbias  -36.289853 mV  2.669992 V  2.597412 V
-@rc  -23.663992 mV  2.657265 V  2.609937 V
-@re  20.339788 mV  2.613081 V  2.653763 V
-@vrail  -248.371998 uV  2.63375 V  2.633259 V
+Group               slope  reading at -1  reading at +1
+qgain[bf]  -127.315482 mV     2.877669 V     2.547478 V
+rtop         38.542318 mV     2.594741 V      2.67183 V
+rbias       -36.289853 mV     2.669992 V     2.597412 V
+rc          -23.663992 mV     2.657265 V     2.609937 V
+re           20.339788 mV     2.613081 V     2.653763 V
+vrail      -248.371998 µV      2.63375 V     2.633259 V
 $ farad sensitivity examples/thermistor.cir examples/matched.tol 'v(sense,ref)'
 v(sense,ref)  nominal 150 mV
 First-order half range  26.818182 mV  uniform standard deviation  10.643872 mV
-Group  slope  reading at -1  reading at +1
-@rprobe  16.363636 mV  133.455882 mV  166.18705 mV
-@rbias  -8.181818 mV  158.219178 mV  141.855204 mV
-@vrail  2.272727 mV  147.727273 mV  152.272727 mV
-pair  0 V  150 mV  150 mV   +rtop +rbottom
+Group                         slope  reading at -1  reading at +1
+rprobe                 16.363636 mV  133.455882 mV   166.18705 mV
+rbias                  -8.181818 mV  158.219178 mV  141.855204 mV
+vrail                   2.272727 mV  147.727273 mV  152.272727 mV
+pair (+rtop +rbottom)           0 V         150 mV         150 mV
 $ farad spectrum examples/limiter.cir 10u 1024 'v(out)' --window blackman-harris --remove-dc
 v(out)  1024 samples  blackman-harris  bin spacing 97.65625 Hz
 Removed mean  10.978198 mV
 DC magnitude  10.981858 mV  strongest positive-frequency peaks
-frequency  peak(v(out))  db(v(out))  phase(v(out))
-976.5625 Hz  667.536954 mV  -3.510494 dBV  -46.800008 deg
-3.027344 kHz  169.829679 mV  -15.399728 dBV  -140.399996 deg
-4.980469 kHz  72.010266 mV  -22.852112 dBV  -53.999779 deg
-7.03125 kHz  29.130324 mV  -30.713094 dBV  -147.600755 deg
-97.65625 Hz  14.934732 mV  -36.516051 dBV  0.008326 deg
-8.984375 kHz  9.133004 mV  -40.787727 dBV  -61.200019 deg
-15.039063 kHz  4.925968 mV  -46.150168 dBV  18.002434 deg
-12.988281 kHz  4.727442 mV  -46.507477 dBV  111.600811 deg
-16.992188 kHz  4.045308 mV  -47.860969 dBV  104.401218 deg
-19.042969 kHz  2.176855 mV  -53.243409 dBV  10.803999 deg
+    frequency   peak(v(out))      db(v(out))    phase(v(out))
+  976.5625 Hz  667.536954 mV   -3.510494 dBV   -46.800008 deg
+ 3.027344 kHz  169.829679 mV  -15.399728 dBV  -140.399996 deg
+ 4.980469 kHz   72.010266 mV  -22.852112 dBV   -53.999779 deg
+  7.03125 kHz   29.130324 mV  -30.713094 dBV  -147.600755 deg
+  97.65625 Hz   14.934732 mV  -36.516051 dBV     0.008326 deg
+ 8.984375 kHz    9.133004 mV  -40.787727 dBV   -61.200019 deg
+15.039063 kHz    4.925968 mV  -46.150168 dBV    18.002434 deg
+12.988281 kHz    4.727442 mV  -46.507477 dBV   111.600811 deg
+16.992188 kHz    4.045308 mV  -47.860969 dBV   104.401218 deg
+19.042969 kHz    2.176855 mV  -53.243409 dBV    10.803999 deg
 $ farad spectrum examples/tones.cir 15.625u 256 'v(out)' --window rect
 v(out)  256 samples  rect  bin spacing 250 Hz
 DC magnitude  1.5 V  strongest positive-frequency peaks
-frequency  peak(v(out))  db(v(out))  phase(v(out))
-1 kHz  1 V  -0 dBV  -0 deg
-3 kHz  40 mV  -27.9588 dBV  -45 deg
-2 kHz  30 mV  -30.457575 dBV  30 deg
+frequency  peak(v(out))      db(v(out))  phase(v(out))
+    1 kHz           1 V           0 dBV          0 deg
+    3 kHz         40 mV    -27.9588 dBV        -45 deg
+    2 kHz         30 mV  -30.457575 dBV         30 deg
 $ farad step examples/ring.cir 2u 4m 'v(out)' 0 1 --band 2% --tol 1e-6
 v(out)  0 V to 1 V
-10–90% of step  115.271759 us  midpoint at 216.021982 us
-Peak  1.620598 V at 422 us  overshoot 62.05981562%  undershoot 0%
+10–90% of step  115.271759 µs  midpoint at 216.021982 µs
+Peak  1.620598 V at 422 µs  overshoot 62.05981562%  undershoot 0%
 Final error  -2.319171 mV
 Within 2% of step  from 2.691732 ms through stop
 $ farad step --help
@@ -471,16 +473,16 @@ $ farad timing examples/pulse.cir 2u 1m 'v(in)' 0 3.3 --edges --json
 {"signal":{"name":"v(in)","unit":"V"},"low":0.0,"high":3.3,"edges":[{"rising":true,"start_s":0.000050199999999999994,"midpoint_s":0.00005099999999999999,"end_s":0.0000518,"duration_s":1.600000000000005e-6},{"rising":false,"start_s":0.0003022,"midpoint_s":0.000303,"end_s":0.00030379999999999996,"duration_s":1.5999999999999847e-6},{"rising":true,"start_s":0.0005501999999999999,"midpoint_s":0.000551,"end_s":0.0005518,"duration_s":1.6000000000000389e-6},{"rising":false,"start_s":0.0008022,"midpoint_s":0.000803,"end_s":0.0008038,"duration_s":1.6000000000000389e-6}],"cycles":[{"start_s":0.00005099999999999999,"period_s":0.0005,"high_s":0.000252,"low_s":0.000248,"duty":0.504}],"mean_rise_s":1.600000000000022e-6,"mean_fall_s":1.6000000000000118e-6,"period_s":0.0005,"frequency_hz":2000.0,"duty":0.504}
 $ farad timing examples/pulse.cir 2u 3m 'v(in)' 0 3.3 --edges
 v(in)  12 full edges, 5 complete cycles
-Mean rise 10–90%  1.6 us
-Mean fall 90–10%  1.6 us
-Period  500 us  frequency 2 kHz  duty 50.4%
+Mean rise 10–90%  1.6 µs
+Mean fall 90–10%  1.6 µs
+Period  500 µs  frequency 2 kHz  duty 50.4%
 $ farad tolerance examples/bridge.cir examples/matched.tol 'v(sense,ref)' --min 120mV --max 180mV
 v(sense,ref)  16 corners
 Nominal  135.802469 mV
 Minimum  111.689907 mV  (trial 6)
-  rbias=10.1 kohm rprobe=11.76 kohm rtop=10.1 kohm rbottom=10.1 kohm vrail=3.25 V
+  rbias=10.1 kΩ rprobe=11.76 kΩ rtop=10.1 kΩ rbottom=10.1 kΩ vrail=3.25 V
 Maximum  160.321895 mV  (trial 11)
-  rbias=9.9 kohm rprobe=12.24 kohm rtop=9.9 kohm rbottom=9.9 kohm vrail=3.35 V
+  rbias=9.9 kΩ rprobe=12.24 kΩ rtop=9.9 kΩ rbottom=9.9 kΩ vrail=3.35 V
 Mean  135.670745 mV  standard deviation  16.655952 mV
 P05  111.765794 mV  median  135.569787 mV  P95  160.213102 mV
 Within limits  12/16  min 120 mV  max 180 mV
@@ -488,9 +490,9 @@ $ farad tolerance examples/thermistor.cir examples/bridge.tol 'v(sense,ref)' --m
 v(sense,ref)  32 corners
 Nominal  150 mV
 Minimum  107.148902 mV  (trial 10)
-  rbias=10.1 kohm rprobe=11.76 kohm rtop=9.9 kohm rbottom=10.1 kohm vrail=3.25 V
+  rbias=10.1 kΩ rprobe=11.76 kΩ rtop=9.9 kΩ rbottom=10.1 kΩ vrail=3.25 V
 Maximum  193.78252 mV  (trial 23)
-  rbias=9.9 kohm rprobe=12.24 kohm rtop=10.1 kohm rbottom=9.9 kohm vrail=3.35 V
+  rbias=9.9 kΩ rprobe=12.24 kΩ rtop=10.1 kΩ rbottom=9.9 kΩ vrail=3.35 V
 Mean  149.858659 mV  standard deviation  21.820633 mV
 P05  117.511721 mV  median  149.721879 mV  P95  182.060242 mV
 Within limits  28/32  min 120 mV  max 180 mV
@@ -498,18 +500,18 @@ $ farad tolerance examples/thermistor.cir examples/bridge.tol 'v(sense,ref)' --s
 v(sense,ref)  50 uniform trials, seed 7
 Nominal  150 mV
 Minimum  124.063782 mV  (trial 48)
-  rbias=10.022567 kohm rprobe=11.815716 kohm rtop=9.918254 kohm rbottom=10.047266 kohm vrail=3.28 V
+  rbias=10.022567 kΩ rprobe=11.815716 kΩ rtop=9.918254 kΩ rbottom=10.047266 kΩ vrail=3.28 V
 Maximum  171.81387 mV  (trial 8)
-  rbias=10.005698 kohm rprobe=12.155515 kohm rtop=10.061982 kohm rbottom=9.92937 kohm vrail=3.315541 V
+  rbias=10.005698 kΩ rprobe=12.155515 kΩ rtop=10.061982 kΩ rbottom=9.92937 kΩ vrail=3.315541 V
 Mean  148.444572 mV  standard deviation  13.009287 mV
 P05  126.753896 mV  median  149.155654 mV  P95  167.65211 mV
 $ farad tolerance examples/thermistor.cir examples/matched.tol 'v(sense,ref)' --min 120mV --max 180mV
 v(sense,ref)  16 corners
 Nominal  150 mV
 Minimum  123.398902 mV  (trial 2)
-  rbias=10.1 kohm rprobe=11.76 kohm rtop=9.9 kohm rbottom=9.9 kohm vrail=3.25 V
+  rbias=10.1 kΩ rprobe=11.76 kΩ rtop=9.9 kΩ rbottom=9.9 kΩ vrail=3.25 V
 Maximum  177.03252 mV  (trial 11)
-  rbias=9.9 kohm rprobe=12.24 kohm rtop=9.9 kohm rbottom=9.9 kohm vrail=3.35 V
+  rbias=9.9 kΩ rprobe=12.24 kΩ rtop=9.9 kΩ rbottom=9.9 kΩ vrail=3.35 V
 Mean  149.858659 mV  standard deviation  18.438649 mV
 P05  123.398902 mV  median  149.749527 mV  P95  177.03252 mV
 Within limits  16/16  min 120 mV  max 180 mV
@@ -518,70 +520,70 @@ farad: choose --tol between 1e-8 and 0.01
 [2]
 $ farad tran examples/pulse.cir 100u 600u --edges 'v(in)' 'v(out)' 'i(cout)'
 RC response to a short logic pulse
-time  v(in)  v(out)  i(cout)
-0 s  0 V  0 V  0 A
-50 us  0 V  0 V  0 A
-52 us  3.3 V  32.780452 mV  3.26722 mA
-100 us  3.3 V  1.278361 V  2.021639 mA
-200 us  3.3 V  2.5565 V  743.499786 uA
-300 us  3.3 V  3.026705 V  273.295342 uA
-302 us  3.3 V  3.032116 V  267.883687 uA
-304 us  0 V  3.004487 V  -3.004487 mA
-400 us  0 V  1.150164 V  -1.150164 mA
-500 us  0 V  422.984008 mV  -422.984008 uA
-550 us  0 V  256.510992 mV  -256.510992 uA
-552 us  3.3 V  284.220361 mV  3.01578 mA
-600 us  3.3 V  1.43394 V  1.86606 mA
+  time  v(in)         v(out)         i(cout)
+   0 s    0 V            0 V             0 A
+ 50 µs    0 V            0 V             0 A
+ 52 µs  3.3 V   32.780452 mV      3.26722 mA
+100 µs  3.3 V     1.278361 V     2.021639 mA
+200 µs  3.3 V       2.5565 V   743.499786 µA
+300 µs  3.3 V     3.026705 V   273.295342 µA
+302 µs  3.3 V     3.032116 V   267.883687 µA
+304 µs    0 V     3.004487 V    -3.004487 mA
+400 µs    0 V     1.150164 V    -1.150164 mA
+500 µs    0 V  422.984008 mV  -422.984008 µA
+550 µs    0 V  256.510992 mV  -256.510992 µA
+552 µs  3.3 V  284.220361 mV      3.01578 mA
+600 µs  3.3 V      1.43394 V      1.86606 mA
 $ farad tran examples/sensor.cir 50u 600u 'v(raw)' 'v(out)'
 Photocurrent ramp with input capacitance
-time  v(raw)  v(out)
-0 s  200 mV  199.998 mV
-50 us  200 mV  199.998 mV
-100 us  200 mV  199.998 mV
-150 us  1.267009 V  1.266997 V
-200 us  2.151187 V  2.151166 V
-250 us  2.345473 V  2.345449 V
-300 us  2.388071 V  2.388047 V
-350 us  2.397426 V  2.397402 V
-400 us  1.282812 V  1.282799 V
-450 us  905.989741 mV  905.980681 mV
-500 us  823.247604 mV  823.239371 mV
-550 us  805.086027 mV  805.077976 mV
-600 us  801.097274 mV  801.089263 mV
+  time         v(raw)         v(out)
+   0 s         200 mV     199.998 mV
+ 50 µs         200 mV     199.998 mV
+100 µs         200 mV     199.998 mV
+150 µs     1.267009 V     1.266997 V
+200 µs     2.151187 V     2.151166 V
+250 µs     2.345473 V     2.345449 V
+300 µs     2.388071 V     2.388047 V
+350 µs     2.397426 V     2.397402 V
+400 µs     1.282812 V     1.282799 V
+450 µs  905.989741 mV  905.980681 mV
+500 µs  823.247604 mV  823.239371 mV
+550 µs  805.086027 mV  805.077976 mV
+600 µs  801.097274 mV  801.089263 mV
 $ farad transfer examples/follower.cir Vsense 'v(out)'
 vsense to v(out)  bias 977.750315 mV
 Transfer  0.97422825 V/V
-Input  124.200874 kohm
-Output  25.771755 ohm
+Input  124.200874 kΩ
+Output  25.771755 Ω
 $ farad vary examples/clamp.cir Vdrive -2 2 17 --at 1k 'v(out)'
 Bidirectional clamp for a small input signal at 1 kHz
-vdrive  mag(v(out))
--2 V  19.671403 mV
--1.75 V  23.670589 mV
--1.5 V  29.671046 mV
--1.25 V  39.634729 mV
--1 V  59.219058 mV
+ vdrive    mag(v(out))
+   -2 V   19.671403 mV
+-1.75 V   23.670589 mV
+ -1.5 V   29.671046 mV
+-1.25 V   39.634729 mV
+   -1 V   59.219058 mV
 -750 mV  113.099468 mV
 -500 mV  470.514557 mV
 -250 mV  954.661515 mV
-0 V  955.284271 mV
-250 mV  954.661515 mV
-500 mV  470.514557 mV
-750 mV  113.099468 mV
-1 V  59.219058 mV
-1.25 V  39.634729 mV
-1.5 V  29.671046 mV
-1.75 V  23.670589 mV
-2 V  19.671403 mV
+    0 V  955.284271 mV
+ 250 mV  954.661515 mV
+ 500 mV  470.514557 mV
+ 750 mV  113.099468 mV
+    1 V   59.219058 mV
+ 1.25 V   39.634729 mV
+  1.5 V   29.671046 mV
+ 1.75 V   23.670589 mV
+    2 V   19.671403 mV
 $ farad vary examples/lowpass.cir C1 47n 220n 9 --at 2k --ref 'v(in)' 'v(out)' 'i(c1)'
 RC input filter at 2 kHz
-c1  mag(v(out)/v(in))  mag(i(c1)/v(in))
-47 nF  0.86103575  508.544433 uS
-68.625 nF  0.75729826  653.06917 uS
-90.25 nF  0.66136514  750.064095 uS
-111.875 nF  0.5796298  814.879925 uS
-133.5 nF  0.5120215  858.972633 uS
-155.125 nF  0.45643558  889.756461 uS
-176.75 nF  0.41053616  911.844321 uS
-198.375 nF  0.37230794  928.109259 uS
-220 nF  0.34014743  940.372119 uS
+        c1  mag(v(out)/v(in))  mag(i(c1)/v(in))
+     47 nF         0.86103575     508.544433 µS
+ 68.625 nF         0.75729826      653.06917 µS
+  90.25 nF         0.66136514     750.064095 µS
+111.875 nF          0.5796298     814.879925 µS
+  133.5 nF          0.5120215     858.972633 µS
+155.125 nF         0.45643558     889.756461 µS
+ 176.75 nF         0.41053616     911.844321 µS
+198.375 nF         0.37230794     928.109259 µS
+    220 nF         0.34014743     940.372119 µS

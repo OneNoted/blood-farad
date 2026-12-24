@@ -28,6 +28,14 @@ pub enum Unit {
 
 pub fn Unit.symbol(unit: Unit) -> str { if unit is .One { "" } else { unit.name() } }
 
+pub fn Unit.shown(unit: Unit) -> str {
+    match unit {
+        .Ohm => "Ω",
+        .DecibelOhm => "dBΩ",
+        _ => unit.symbol(),
+    }
+}
+
 pub fn Unit.per(top: Unit, bottom: Unit) -> Unit {
     if top == bottom { .One } else if top is .Volt { .Ohm } else { .Siemens }
 }

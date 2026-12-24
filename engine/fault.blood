@@ -95,10 +95,10 @@ priv fn Problem.text(problem: Problem) -> str {
         .Refused(why) => why.clone(),
         .NotANumber(text) => "'$text' is not a number",
         .WrongUnit { text, unit: .One } => "'$text' is not a number with a scale such as k or u",
-        .WrongUnit { text, unit } => "'$text' is not a value in ${unit.symbol()}",
+        .WrongUnit { text, unit } => "'$text' is not a value in ${unit.shown()}",
         .OutOfRange(text) => "'$text' is out of range",
         .NotPositive { text, unit: .One } => "expected a positive number, got '$text'",
-        .NotPositive { text, unit } => "expected a positive value in ${unit.symbol()}, got '$text'",
+        .NotPositive { text, unit } => "expected a positive value in ${unit.shown()}, got '$text'",
         .Negative(text) => "expected zero or more, got '$text'",
         .Outside { value, low, high, unit } =>
             "${show(value, unit)} is outside ${show(low, unit)} to ${show(high, unit)}",

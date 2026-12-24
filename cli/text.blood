@@ -1,15 +1,15 @@
 namespace farad.cli
 
 pub fn operating_text(point: farad.Operating) -> str {
-    let out = if point.title == "" { "" } else { "${point.title}\n" }
+    let out = titled(point.title)
     if point.newton_steps > 0 { out.push("Newton steps  ${point.newton_steps}\n") }
-    out.push("Node voltages")
-    for node in point.nodes { out.push("\n  ${node.name}  ${farad.show(node.volts, .Volt)}") }
-    out.push("\nBranch drop, current and absorbed power")
-    for part in point.parts {
-        out.push("\n  ${part.name}  ${farad.show(part.volts, .Volt)}")
-        out.push("  ${farad.show(part.amps, .Ampere)}  ${farad.show(part.watts, .Watt)}")
-    }
+    let nodes: Vec<Vec<str>> = [["  ${node.name}", farad.show(node.volts, .Volt)] for node in point.nodes]
+    let parts: Vec<Vec<str>> = [
+        ["  ${part.name}", farad.show(part.volts, .Volt), farad.show(part.amps, .Ampere), farad.show(part.watts, .Watt)]
+        for part in point.parts
+    ]
+    out.push("Node voltages\n${aligned(nodes, 1)}")
+    out.push("\nBranch drop, current and absorbed power\n${aligned(parts, 1)}")
     for q in point.transistors {
         out.push("\n${q.name}  ${q.mode.name()}  Vbe ${farad.show(q.vbe, .Volt)}  Vbc ${farad.show(q.vbc, .Volt)}")
         out.push("\n  Ic ${farad.show(q.collector_amps, .Ampere)}  Ib ${farad.show(q.base_amps, .Ampere)}")
@@ -68,7 +68,7 @@ pub fn print_noise(budget: farad.NoiseBudget, format: Format) -> str {
 
 priv fn noise_text(budget: farad.NoiseBudget) -> str {
     let hz = budget.curves.x
-    let out = if budget.curves.title == "" { "" } else { "${budget.curves.title}\n" }
+    let out = titled(budget.curves.title)
     out.push("${budget.output.name}  ${farad.show(hz[0], .Hertz)} to ${farad.show(hz[hz.len() - 1], .Hertz)}")
     out.push("  ${hz.len()} samples  27 °C\nOutput RMS  ${farad.show(budget.output_rms, .Volt)}")
     if budget.input is .Some(drive) {
@@ -80,12 +80,14 @@ priv fn noise_text(budget: farad.NoiseBudget) -> str {
         out.push("\nNo modeled noise sources")
         return out
     }
-    out.push("\nElement  mechanism  source density  output RMS  variance share")
+    let rows: Vec<Vec<str>> = [["Element", "mechanism", "source density", "output RMS", "variance share"]]
     for source in budget.sources {
-        out.push("\n${source.name}  ${source.mechanism.name()}  ${farad.show(source.amps_per_root_hz, .AmperePerRootHertz)}")
-        out.push("  ${farad.show(source.output_rms, .Volt)}  ${farad.plain((source.variance_share * 1e6).round() / 1e4)}%")
+        rows.push([
+            source.name.clone(), source.mechanism.name(), farad.show(source.amps_per_root_hz, .AmperePerRootHertz),
+            farad.show(source.output_rms, .Volt), "${farad.plain((source.variance_share * 1e6).round() / 1e4)}%",
+        ])
     }
-    out
+    "$out\n${aligned(rows, 2)}"
 }
 
 pub fn print_spectrum(capture: farad.SpectrumCapture, format: Format) -> str {
@@ -109,16 +111,14 @@ pub fn distortion_text(result: farad.Distortion) -> str {
     out.push("  ${result.samples} samples\nMean  ${farad.show(result.mean, unit)}  THD ${farad.show_percent(result.thd)}")
     if result.thd_db is .Some(db) { out.push(" (${farad.show(db, .Decibel)})") }
     out.push("\nOther bins  ${farad.show_percent(result.residual_ratio)} of fundamental RMS")
-    out.push("\nOrder  frequency  peak  relative  phase")
+    let rows: Vec<Vec<str>> = [["Order", "frequency", "peak", "relative", "phase"]]
     for item in result.harmonics {
-        out.push("\n${item.order}  ${farad.show(item.frequency_hz, .Hertz)}  ${farad.show(item.peak, unit)}")
-        out.push("  ${show_known(item.dbc, .DecibelCarrier)}  ${show_known(item.phase_deg, .Degree)}")
+        rows.push([
+            "${item.order}", farad.show(item.frequency_hz, .Hertz), farad.show(item.peak, unit),
+            show_known(item.dbc, .DecibelCarrier), show_known(item.phase_deg, .Degree),
+        ])
     }
-    out
-}
-
-priv fn show_known(value: Option<f64>, unit: farad.Unit) -> str {
-    if value is .Some(known) { farad.show(known, unit) } else { "–" }
+    "$out\n${aligned(rows, 0)}"
 }
 
 @derive(std.Json)
@@ -237,12 +237,15 @@ pub fn budget_text(budget: farad.Budget) -> str {
     let out = "${heading(budget.signal, budget.frequency)}  nominal ${farad.show(budget.nominal, unit)}"
     out.push("\nFirst-order half range  ${farad.show(budget.half_range, unit)}")
     out.push("  uniform standard deviation  ${farad.show(budget.uniform_deviation, unit)}")
-    out.push("\nGroup  slope  reading at -1  reading at +1")
+    let rows: Vec<Vec<str>> = [["Group", "slope", "reading at -1", "reading at +1"]]
     for item in budget.groups {
-        out.push("\n${item.group}  ${farad.show(item.slope, unit)}  ${farad.show(item.minus, unit)}  ${farad.show(item.plus, unit)}")
-        if !item.group.starts_with("@") { out.push("   ${std.text.join(item.members, " ")}") }
+        let shared = "${item.group} (${std.text.join(item.members, " ")})"
+        rows.push([
+            item.group.strip_prefix("@") ?? shared, farad.show(item.slope, unit), farad.show(item.minus, unit),
+            farad.show(item.plus, unit),
+        ])
     }
-    out
+    "$out\n${aligned(rows, 1)}"
 }
 
 pub fn print_designs(list: farad.Shortlist, format: Format) -> str {
@@ -262,24 +265,33 @@ priv fn settings_text(signals: Vec<farad.Signal>, values: Vec<f64>) -> str {
 priv fn verdict(passed: bool) -> str { if passed { "pass" } else { "miss" } }
 
 priv fn designs_text(list: farad.Shortlist) -> str {
-    let out = if list.title == "" { "" } else { "${list.title}\n" }
+    let out = titled(list.title)
     out.push("${list.passed} of ${list.combinations} combinations pass")
     out.push("  nominal + ${list.corners_per_combination} corners each")
     if list.passed == 0 { out.push("\nNo combination meets every limit. Nearest misses follow.") }
+    let ranking: Vec<Vec<str>> = [["Rank", "result"]]
+    for signal in list.stock { ranking[0].push(signal.name.clone()) }
+    ranking[0].append_move(["worst score", "nominal score"])
     for k in 0..list.results.len() {
         let item = list.results[k]
-        out.push("\n${k + 1}  ${verdict(item.passed)}  ${settings_text(list.stock, item.values)}")
-        out.push("  worst ${farad.show(item.score, .One)}  nominal ${farad.show(item.nominal_score, .One)}")
+        let row: Vec<str> = ["${k + 1}", verdict(item.passed)]
+        for j in 0..item.values.len() { row.push(farad.show(item.values[j], list.stock[j].unit)) }
+        row.append_move([farad.show(item.score, .One), farad.show(item.nominal_score, .One)])
+        ranking.push(move row)
     }
+    out.push("\n${aligned(ranking, 2)}")
     let first = list.results[0]
-    out.push("\nFirst combination  nominal  observed range  required range")
+    let rows: Vec<Vec<str>> = [["Best", "reading", "nominal", "observed range", "required range"]]
     for k in 0..list.goals.len() {
         let goal = list.goals[k]
         let (low, high, unit) = (first.minimum[k], first.maximum[k], goal.signal.unit)
-        out.push("\n${verdict(low >= goal.low && high <= goal.high)}  ${heading(goal.signal, goal.hz)}")
-        out.push("  ${farad.show(first.nominal[k], unit)}  ${farad.show(low, unit)} to ${farad.show(high, unit)}")
-        out.push("  ${farad.show(goal.low, unit)} to ${farad.show(goal.high, unit)}")
+        rows.push([
+            verdict(low >= goal.low && high <= goal.high), heading(goal.signal, goal.hz), farad.show(first.nominal[k], unit),
+            "${farad.show(low, unit)} to ${farad.show(high, unit)}",
+            "${farad.show(goal.low, unit)} to ${farad.show(goal.high, unit)}",
+        ])
     }
+    out.push("\n${aligned(rows, 2)}")
     let point = first.limiting
     let goal = list.goals[point.goal]
     let corner = if point.corner == 0 { "nominal" } else { "corner ${point.corner}" }
@@ -379,18 +391,16 @@ pub fn print_fit(fitted: farad.Fitted, json: bool) -> str {
 }
 
 pub fn lab_text(lab: farad.Lab) -> str {
-    let out = "${lab.title}  ${count(lab.studies.len(), "study", "studies")}, ${count(lab.runs, "run", "runs")}"
-    out.push(", ${lab.values} plotted values")
+    let out = "${lab.title}  ${lab.size()}, ${lab.values} plotted values"
+    let rows: Vec<Vec<str>> = []
     for study in lab.studies {
         let first = study.runs[0].curves
-        out.push("\n${study.key}  ${study.kind}  ${study.runs.len()} × ${first.x.len()} points")
-        out.push(", ${count(first.channels.len(), "channel", "channels")}")
-        if study.measured is .Some(overlay) { out.push(" and ${overlay.x.len()} measurements") }
+        let plotted = farad.counted(first.channels.len(), "channel", "channels")
+        if study.measured is .Some(overlay) { plotted.push(" and ${overlay.x.len()} measurements") }
         if study.design is .Some(design) {
-            out.push("  ${design.report.passed} of ${design.report.combinations} combinations pass")
+            plotted.push(", ${design.report.passed} of ${design.report.combinations} combinations pass")
         }
+        rows.push([study.key.clone(), study.kind.clone(), "${study.runs.len()} × ${first.x.len()} points", plotted])
     }
-    out
+    "$out\n${aligned(rows, 4)}"
 }
-
-priv fn count(n: u64, one: str, many: str) -> str { "$n ${if n == 1 { one } else { many }}" }

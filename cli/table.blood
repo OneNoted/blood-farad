@@ -74,7 +74,7 @@ priv fn Table.csv(table: Table) -> str {
         out.push("\n")
         for k in 0..row.len() {
             if k > 0 { out.push(",") }
-            if row[k] is .Some(value) { out.push(std.json.encode(value)) }
+            if row[k] is .Some(value) { out.push(farad.plain(value)) }
         }
     }
     out

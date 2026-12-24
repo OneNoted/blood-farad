@@ -66,11 +66,11 @@ test "CSV and JSON agree with each other and mark missing numbers" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         std.sys.write_text("null.cir", "Vin in 0 AC 1\nE1 out 0 in 0 0\nR1 out 0 1k\n")?
         let csv = output("ac null.cir 1 2 2 v(out) --csv")?
-        assert csv == "\"frequency [Hz]\",\"mag(v(out)) [V]\",\"db(v(out)) [dBV]\",\"phase(v(out)) [deg]\"\n1.0,0.0,,\n2.0,0.0,,\n"
+        assert csv == "\"frequency [Hz]\",\"mag(v(out)) [V]\",\"db(v(out)) [dBV]\",\"phase(v(out)) [deg]\"\n1,0,,\n2,0,,\n"
         assert output("ac null.cir 1 2 2 v(out) --json")?.contains("\"rows\":[[1.0,0.0,null,null],[2.0,0.0,null,null]]")
         assert output("ac null.cir 1 2 2 v(out) --json --csv")?.contains("cannot be used with")
         std.sys.write_text("rc.cir", DECK)?
         std.sys.write_text("vin.tol", "R1 10%\n")?
-        assert output("tolerance rc.cir vin.tol v(in) --max 1 --csv")? == "\"trial\",\"r1 [ohm]\",\"v(in) [V]\",\"pass\"\n1.0,900.0,0.0,1.0\n2.0,1100.0,0.0,1.0\n"
+        assert output("tolerance rc.cir vin.tol v(in) --max 1 --csv")? == "\"trial\",\"r1 [ohm]\",\"v(in) [V]\",\"pass\"\n1,900,0,1\n2,1100,0,1\n"
     }
 }

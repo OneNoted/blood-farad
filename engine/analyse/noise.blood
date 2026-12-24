@@ -17,11 +17,12 @@ pub struct Noise {
 }
 
 @derive(Copy, Eq, std.Name, std.Json)
+@std.Json(rename_all: "snake_case")
 pub enum Mechanism {
-    @std.Name(text: "thermal") @std.Json(rename: "thermal") Thermal
-    @std.Name(text: "junction") @std.Json(rename: "junction") Junction
-    @std.Name(text: "collector") @std.Json(rename: "collector") Collector
-    @std.Name(text: "base") @std.Json(rename: "base") Base
+    @std.Name(text: "thermal") Thermal
+    @std.Name(text: "junction") Junction
+    @std.Name(text: "collector") Collector
+    @std.Name(text: "base") Base
 }
 
 pub struct NoiseSource {

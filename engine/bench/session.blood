@@ -112,9 +112,7 @@ priv fn Entry.read(mut entry: Entry, head: str, body: str, line: str) fails { Fa
             if entry.cases.len() == MOST_CASES { fail too_many("comparisons in one study", MOST_CASES) }
             entry.cases.push(read_case(body)?)
         },
-        "dc" | "vary" | "ac" | "tran" | "spectrum" | "impedance" | "noise" if entry.command is .None => {
-            entry.command = .Some(line.clone())
-        },
+        _ if entry.command is .None && is_analysis(head) => { entry.command = .Some(line.clone()) },
         _ => fail refused("unexpected or repeated line '$head'"),
     }
 }

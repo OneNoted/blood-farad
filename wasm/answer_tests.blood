@@ -29,5 +29,6 @@ test "mistakes come back with their line and never stop the module" {
     assert answer("{\"ask\":\"operate\",\"netlist\":\"V1 a 0 1\\nR1 a 0 x\"}") ==
         "{\"value\":null,\"error\":{\"message\":\"line 2: r1: 'x' is not a number\",\"line\":2}}"
     assert answer("{\"ask\":\"run\",\"netlist\":\"$DIVIDER\",\"analysis\":\"dc Vin 0\"}").contains("\"line\":null")
+    assert answer("{\"ask\":\"run\",\"netlist\":\"$DIVIDER\",\"analysis\":\"op\"}").contains("expected dc, vary, ac")
     assert answer("{\"ask\":\"dance\"}").contains("cannot be read") && answer("").contains("cannot be read")
 }

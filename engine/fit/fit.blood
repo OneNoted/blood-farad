@@ -47,9 +47,10 @@ pub struct Estimate {
 }
 
 @derive(Copy, Eq, std.Name, std.Json)
+@std.Json(rename_all: "snake_case")
 pub enum Bound {
-    @std.Name(text: "lower") @std.Json(rename: "lower") Lower
-    @std.Name(text: "upper") @std.Json(rename: "upper") Upper
+    @std.Name(text: "lower") Lower
+    @std.Name(text: "upper") Upper
 }
 
 pub fn Fit.new(circuit: Circuit, readings: Readings, words: [str]) -> Fit fails { Fault } {

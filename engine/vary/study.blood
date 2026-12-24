@@ -39,9 +39,10 @@ pub struct Distribution {
 }
 
 @derive(Copy, Eq, std.Name, std.Json)
+@std.Json(rename_all: "snake_case")
 pub enum Method {
-    @std.Name(text: "corners") @std.Json(rename: "corners") Corners
-    @std.Name(text: "uniform") @std.Json(rename: "uniform") Uniform
+    @std.Name(text: "corners") Corners
+    @std.Name(text: "uniform") Uniform
 }
 
 @derive(std.Json)

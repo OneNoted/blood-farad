@@ -18,6 +18,7 @@ test "downward steps preserve the sign of final error and the direction of excur
     let tail = settle([2.0, 3.0], [1.0, 1.01], 0.0, 1.0, 0.02)?
     assert tail.always_in_band && tail.settled_s == .Some(2.0) && tail.transition is .None
     assert (try settle([2.0, 3.0], [1.0, 1.01], 0.0, 1.0, 0.0)) is .Err
+    assert message(try settle([2.0, 3.0], [1.0, 1.01], 0.0, 1e-320, 0.02)).contains("overshoot is too large")
 }
 
 test "a short input ramp approaches the underdamped series RLC step formula" {

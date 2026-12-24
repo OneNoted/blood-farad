@@ -31,6 +31,8 @@ console.log(curves.x, curves.channels[0].values)
 | `farad.describe(netlist)` | Nodes and parts, with every value that can be changed, its unit and its line |
 | `farad.session(text, files)` | All studies of a [session](scope.md), the same data that a scope page holds |
 
+`files` is a list of `{ name, text }` with every circuit, CSV and design that the session names.
+
 The analysis is the text you would type after the file name in a terminal: `dc`, `vary`, `ac`, `tran`, `spectrum`, `impedance` or `noise` with its arguments.
 
 ```js

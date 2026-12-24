@@ -31,6 +31,7 @@ pub fn Settling.of(
     if !(bottom < target && top > target && top.is_finite()) { fail refused("the settling band is too narrow for these levels") }
     let stats = Statistics.of(signal, times, values)?
     let (above, below) = ((stats.maximum - high).max(0.0) / span, (low - stats.minimum).max(0.0) / span)
+    let _ = finite(above + below, "the overshoot")?
     let last = times.len() - 1
     let settling = Settling {
         signal: signal.clone(), initial, target, band,

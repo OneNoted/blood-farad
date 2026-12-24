@@ -1,14 +1,14 @@
 namespace farad
 
-@derive(cli.Command)
+@derive(cli.Command, std.Name)
 pub enum Analysis {
-    Dc { run: Sweep }
-    Vary { run: Variation }
-    Ac { run: Response }
-    Tran { run: Transient }
-    Spectrum { run: Spectral }
-    Impedance { run: Impedance }
-    Noise { run: Noise }
+    @std.Name(text: "dc") Dc { run: Sweep }
+    @std.Name(text: "vary") Vary { run: Variation }
+    @std.Name(text: "ac") Ac { run: Response }
+    @std.Name(text: "tran") Tran { run: Transient }
+    @std.Name(text: "spectrum") Spectrum { run: Spectral }
+    @std.Name(text: "impedance") Impedance { run: Impedance }
+    @std.Name(text: "noise") Noise { run: Noise }
 }
 
 @derive(std.Json)
@@ -17,13 +17,21 @@ pub struct Outcome {
     pub noise: Vec<NoiseShare> = []
 }
 
+pub fn is_analysis(word: str) -> bool {
+    word is "dc" | "vary" | "ac" | "tran" | "spectrum" | "impedance" | "noise"
+}
+
 pub fn read_analysis(text: str) -> Analysis fails { Fault } {
-    cli.parse<Analysis>(text.split_whitespace()) catch {
+    let words = text.split_whitespace()
+    if words.is_empty() || !is_analysis(words[0]) {
+        fail expected("dc, vary, ac, tran, spectrum, impedance or noise with its arguments, got '$text'")
+    }
+    cli.parse<Analysis>(words) catch {
         cli.Usage { kind: .Error { .. }, message, .. } => {
             let first = message.split("\n")[0].clone()
             fail refused(first.strip_prefix("error: ") ?? first)
         },
-        _ => fail expected("an analysis: dc, vary, ac, tran, spectrum, impedance or noise with its arguments"),
+        _ => fail refused("--help and --version are not arguments of ${words[0]}"),
     }
 }
 
@@ -39,18 +47,6 @@ pub fn Analysis.run(analysis: Analysis, circuit: Circuit) -> Outcome fails { Fau
             let budget = run.run(circuit)?
             Outcome { curves: budget.curves, noise: budget.sources }
         },
-    }
-}
-
-pub fn Analysis.name(analysis: Analysis) -> str {
-    match analysis {
-        .Dc { .. } => "dc",
-        .Vary { .. } => "vary",
-        .Ac { .. } => "ac",
-        .Tran { .. } => "tran",
-        .Spectrum { .. } => "spectrum",
-        .Impedance { .. } => "impedance",
-        .Noise { .. } => "noise",
     }
 }
 

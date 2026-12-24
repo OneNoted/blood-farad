@@ -88,7 +88,8 @@ priv enum Command {
     @cli.Command(help: "Run a session of studies and save it as one HTML page")
     Scope {
         @cli.Command(positional: true, help: "Session file") session: str
-        @cli.Command(positional: true, help: "New .html file, a summary is printed if left out") page: Option<str>
+        @cli.Command(positional: true, conflicts: "json", help: "New .html file, a summary is printed if left out")
+        page: Option<str>
         @cli.Command(help: "Overwrite the page if it exists", require: "page") replace: bool
         report: Report
     }
@@ -139,7 +140,8 @@ priv struct Output {
 
 pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     try {
-        let text = answer(cli.parse_versioned<Command>("farad", "farad ${farad.VERSION}", args)?)?
+        let words: Vec<str> = if args.is_empty() { ["--help"] } else { args.clone() }
+        let text = answer(cli.parse_versioned<Command>("farad", "farad ${farad.VERSION}", words)?)?
         let out = std.io.StdoutWriter.new()
         out.write_str(text)?
         out.write_byte('\n')?

@@ -21,6 +21,7 @@ const TRANSISTOR = {
 }
 
 const mid = (a, b) => (a + b) / 2
+const escaped = (text) => text.replace(/[&<>"]/g, (mark) => `&#${mark.charCodeAt(0)};`)
 const angle = ([x1, y1, x2, y2]) => (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI
 
 function symbolOf(part, line) {
@@ -155,10 +156,10 @@ function listed(circuit, width, chip) {
 
 export function draw(circuit, layout, width, chip) {
   const { sheet, height } = layout ? drawn(circuit, layout, width, chip) : listed(circuit, width, chip)
-  const wires = sheet.wires.map(({ net, line: [x1, y1, x2, y2] }) => `<path data-net="${net}" d="M${x1} ${y1}L${x2} ${y2}"/>`)
+  const wires = sheet.wires.map(({ net, line: [x1, y1, x2, y2] }) => `<path data-net="${escaped(net)}" d="M${x1} ${y1}L${x2} ${y2}"/>`)
   const dots = sheet.dots().map(({ x, y }) => `<circle cx="${x}" cy="${y}" r="3.500"/>`)
   const labels = sheet.labels.map(({ text, x, y, start }) =>
-    `<text x="${x}" y="${y}" text-anchor="${start ? "start" : "middle"}">${text.replace(/[<&]/g, "")}</text>`)
+    `<text x="${x}" y="${y}" text-anchor="${start ? "start" : "middle"}">${escaped(text)}</text>`)
   const markup = `<g class="ink">${wires.join("")}${sheet.ink}</g><g class="solid">${dots.join("")}${labels.join("")}</g>`
   return { markup, height, wires: sheet.wires, bodies: sheet.bodies, knobs: sheet.knobs, spots: sheet.spots }
 }

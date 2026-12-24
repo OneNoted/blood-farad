@@ -44,6 +44,12 @@ try {
       assert(await run("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "the page is too wide")
       console.log(`${width} × ${height}: circuits, sliders, probes, mistakes and views work`)
     }
+    const hostile = 'x"><img/src/onerror=document.title=1>'
+    const saved = { n: `V1 ${hostile} 0 1\nR1 ${hostile} 0 1k`, v: "time", w: 1e-3, p: [`v(${hostile})`] }
+    await page.open(`${site.url}#own=${Buffer.from(JSON.stringify(saved)).toString("base64url")}`)
+    await until(`${text("#fault")}.includes("is not a name")`)
+    assert.equal(await run(`document.querySelectorAll("img[onerror]").length + document.title`), "0Farad: analog circuit simulator in your browser")
+
     await page.open(`${site.url}lab/`)
     await until(`document.querySelectorAll("#studies button").length === 16`)
     assert.deepEqual(page.faults, [])

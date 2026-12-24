@@ -50,6 +50,12 @@ try {
     await until(`${text("#fault")}.includes("is not a name")`)
     assert.equal(await run(`document.querySelectorAll("img[onerror]").length + document.title`), "0Farad: analog circuit simulator in your browser")
 
+    for (const odd of [{ v: "constructor" }, { w: -1 }, { w: 1e300 }, { p: Array(9).fill("v(out)") }, { p: 1 }, { n: 5 }, null]) {
+      await page.open(`${site.url}#coil=${Buffer.from(JSON.stringify(odd && { n: "V1 out 0 1", ...odd })).toString("base64url")}`)
+      await until(`/^(v.out. stays at 1 V|Overshoot 62 %)/.test(${text("#reading")})`)
+      assert(await run(`document.querySelectorAll(".probe").length <= 3`), JSON.stringify(odd))
+    }
+
     await page.open(`${site.url}lab/`)
     await until(`document.querySelectorAll("#studies button").length === 16`)
     assert.deepEqual(page.faults, [])

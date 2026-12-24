@@ -13,6 +13,7 @@ const editor = $("#netlist")
 const TRACES = ["#ffb65c", "#55ebc7", "#c3a2ff"]
 const CABLES = ["#c96a12", "#00836d", "#7a52cf"]
 const WINDOWS = [-5, -4, -3, -2, -1, 0].flatMap((power) => [1, 1.5, 2, 3, 4, 5, 6, 8].map((digit) => Number(`${digit}e${power}`)))
+const VIEWS = ["time", "frequency", "spectrum", "noise"]
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches
 
 const state = { circuit: circuits[0], text: "", view: "time", window: 3e-3, probes: [], fault: null }
@@ -30,11 +31,15 @@ const id = (item) => circuits.find((circuit) => circuit.id === item)
 const engine = connect({
   ready() {
     ready = true
+    $("#reading").textContent = ""
     bench.classList.add("ready")
     simulate()
     if (!location.hash && !calm) setTimeout(rehearse, 900)
   },
-  broken: () => complain({ error: "This browser could not start the simulator. It needs WebAssembly and module workers." }),
+  broken() {
+    $("#reading").textContent = ""
+    complain({ error: "This browser could not start the simulator. It needs WebAssembly and module workers." })
+  },
 })
 const screen = new Screen($("#plot"), (text) => ($("#spoken").textContent = text ?? ""))
 
@@ -558,8 +563,13 @@ function openAddress() {
   const circuit = id(name)
   if (!circuit) return false
   try {
-    const saved = packed ? decode(packed) : {}
-    open(circuit, { text: saved.n, view: saved.v, window: saved.w, probes: saved.p })
+    const { n: text, v: view, w: window, p: probes } = packed ? decode(packed) : {}
+    open(circuit, {
+      text,
+      view: VIEWS.includes(view) ? view : undefined,
+      window: window >= WINDOWS[0] && window <= WINDOWS.at(-1) ? window : undefined,
+      probes: probes?.length ? probes.slice(0, TRACES.length) : undefined,
+    })
   } catch {
     open(circuit)
   }

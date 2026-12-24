@@ -185,7 +185,11 @@ footer p + p a { margin-right: 22px }
 }
 @media (max-width: 620px) {
   .top nav a:first-child { display: none }
-  .intro p span { display: none }
+  .intro { padding-top: 2px }
+  .intro p { display: none }
+  h1 { font-size: 28px }
+  .hint { padding-top: 9px }
+  .drawing { margin-block: 2px 8px }
   .circuits { gap: 18px; mask: linear-gradient(to right, #000 calc(100% - 40px), transparent) }
   .part { font-size: 13px }
   .value { font-size: 17px }
@@ -199,6 +203,7 @@ footer p + p a { margin-right: 22px }
   pre { font-size: 12.5px; padding: 13px 14px }
 }
 @media (max-width: 380px) {
+  #reading { font-size: 16px }
   .value { font-size: 15.5px }
 }
 @media (prefers-reduced-motion: reduce) {

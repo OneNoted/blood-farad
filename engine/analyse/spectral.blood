@@ -91,7 +91,6 @@ pub struct Harmonics {
 pub fn Harmonics.run(harmonics: Harmonics, circuit: Circuit) -> Distortion fails { Fault } {
     check_transform(harmonics.samples)?
     check_orders(harmonics.samples, harmonics.cycles, harmonics.harmonics)?
-    if harmonics.fundamental.hertz <= 0.0 { fail refused("the fundamental must be positive") }
     let driven = circuit.clone()
     if harmonics.drive is .Some(drive) { driven.set_amplitude(drive.0, drive.1)? }
     let step = (harmonics.cycles.to_f64() / harmonics.samples.to_f64()) / harmonics.fundamental.hertz

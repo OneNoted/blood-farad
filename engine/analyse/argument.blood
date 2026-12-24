@@ -8,22 +8,23 @@ pub struct Frequency { pub hertz: f64 }
 
 impl cli.Value for Time {
     fn kind() -> cli.Kind { .One }
-    fn read(move texts: Vec<str>) -> Time fails { cli.ValueError } { Time { seconds: read_argument(texts, .Second)? } }
+    fn read(move texts: Vec<str>) -> Time fails { cli.ValueError } {
+        let text = last_word(texts)
+        Time { seconds: read_nonnegative(text, .Second) catch { fault => fail cli.ValueError { text, detail: fault.text() } } }
+    }
     fn choices() -> Vec<str> { [] }
 }
 
 impl cli.Value for Frequency {
     fn kind() -> cli.Kind { .One }
     fn read(move texts: Vec<str>) -> Frequency fails { cli.ValueError } {
-        Frequency { hertz: read_argument(texts, .Hertz)? }
+        let text = last_word(texts)
+        Frequency { hertz: read_positive(text, .Hertz) catch { fault => fail cli.ValueError { text, detail: fault.text() } } }
     }
     fn choices() -> Vec<str> { [] }
 }
 
-priv fn read_argument(texts: [str], unit: Unit) -> f64 fails { cli.ValueError } {
-    let text = if texts.is_empty() { "" } else { texts[texts.len() - 1].clone() }
-    read_nonnegative(text, unit) catch { fault => fail cli.ValueError { text, detail: fault.text() } }
-}
+priv fn last_word(texts: [str]) -> str { if texts.is_empty() { "" } else { texts[texts.len() - 1].clone() } }
 
 @derive(Copy, cli.Command)
 pub struct Span {
@@ -34,6 +35,5 @@ pub struct Span {
 }
 
 pub fn Span.values(span: Span) -> Vec<f64> fails { Fault } {
-    if span.first.hertz <= 0.0 || span.last.hertz <= 0.0 { fail refused("frequencies must be positive") }
     spread(span.first.hertz, span.last.hertz, span.points, !span.linear)?
 }

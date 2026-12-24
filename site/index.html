@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Farad: analog circuit simulator in your browser</title>
+<meta name="description" content="Drag a resistor or a capacitor and watch the waveform change as you move. Write your own circuit as a short text. Free, with nothing to install.">
+<link rel="canonical" href="https://onenoted.github.io/blood-farad/">
+<meta name="theme-color" content="#d7e9e2">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Farad">
+<meta property="og:title" content="Farad: analog circuit simulator in your browser">
+<meta property="og:description" content="Drag a resistor or a capacitor and watch the waveform change as you move. Write your own circuit as a short text. Free, with nothing to install.">
+<meta property="og:url" content="https://onenoted.github.io/blood-farad/">
+<meta property="og:image" content="https://onenoted.github.io/blood-farad/card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A drawn circuit with a resistor, a coil and a capacitor. Two probe cables hang from it into a scope screen that shows a ringing waveform">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="touch.png">
+<link rel="preload" href="lettering.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="netlist.js">
+<link rel="modulepreload" href="circuits.js">
+<link rel="modulepreload" href="drawing.js">
+<link rel="modulepreload" href="screen.js">
+<link rel="modulepreload" href="engine.js">
+<script type="module" src="bench.js"></script>
+<noscript><style>.live { display: none !important }</style></noscript>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://onenoted.github.io/blood-farad/#app",
+      "name": "Farad",
+      "description": "Simulator for small analog circuits: transient, AC, DC sweeps, noise, tolerances, part selection and fitting, in the browser and on the command line.",
+      "url": "https://onenoted.github.io/blood-farad/",
+      "image": "https://onenoted.github.io/blood-farad/card.png",
+      "applicationCategory": "EngineeringApplication",
+      "operatingSystem": "Any with a web browser; Linux and macOS for the command line",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "name": "Farad",
+      "codeRepository": "https://github.com/OneNoted/blood-farad",
+      "programmingLanguage": "Blood",
+      "runtimePlatform": "WebAssembly",
+      "targetProduct": { "@id": "https://onenoted.github.io/blood-farad/#app" }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <a class="name" href="./" aria-label="Farad, start of the page"><svg viewBox="0 0 34 26" aria-hidden="true"><path d="M2 13h4l3.500-10 5.500 20 5.500-20 5.500 20 3-10h4"/></svg>Farad</a>
+  <nav aria-label="Page">
+    <a href="#questions">Command line</a>
+    <a href="lab/">Lab</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/OneNoted/blood-farad">Source</a>
+  </nav>
+</header>
+<main>
+<section class="bench" id="bench" aria-label="Circuit and scope">
+  <div class="intro">
+    <h1>Simulate a circuit while you change it</h1>
+    <p>Drag a value under any part and the trace follows. <span>Drag a probe to look somewhere else. It all runs on your device.</span></p>
+  </div>
+  <div class="circuits live" id="circuits" role="group" aria-label="Circuit"></div>
+  <div class="drawing live" id="drawing">
+    <svg id="ink" role="img" aria-label="Drawing of the circuit in the netlist"></svg>
+  </div>
+  <div class="screen live">
+    <div class="strip">
+      <div class="channels" id="channels" role="group" aria-label="Probes"></div>
+      <output id="reading"></output>
+      <div class="views" id="views" role="group" aria-label="What to look at">
+        <button type="button" data-view="time">Time</button>
+        <button type="button" data-view="frequency">Frequency</button>
+        <button type="button" data-view="spectrum">Spectrum</button>
+        <button type="button" data-view="noise">Noise</button>
+      </div>
+    </div>
+    <canvas id="plot" tabindex="0" role="img" aria-label="Traces of the probed signals. Left and right arrow keys move a cursor."></canvas>
+    <span id="spoken" class="unseen" aria-live="polite"></span>
+    <div class="strip foot">
+      <span id="speed"></span>
+      <span class="was">Faint: before you changed it</span>
+      <label class="window"><span>Range <b id="window-value"></b></span><input type="range" id="window" min="0" step="1"></label>
+    </div>
+  </div>
+  <div class="side live">
+    <p class="hint" id="hint"></p>
+    <div class="text">
+    <div class="paper">
+      <i id="mark" hidden></i>
+      <textarea id="netlist" aria-label="Netlist" aria-describedby="fault" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
+    </div>
+    <p id="fault" role="status"></p>
+    <div class="deeds">
+      <button type="button" id="reset">Start over</button>
+      <button type="button" id="share">Copy link</button>
+      <button type="button" id="save">Save netlist</button>
+    </div>
+    <p class="same">In a terminal: <code id="command"></code></p>
+    </div>
+  </div>
+  <svg id="cables" class="live" aria-hidden="true"></svg>
+  <noscript><img src="bench.webp" width="1280" height="645" alt="A coil, a resistor and a capacitor with two probes, and the ringing step response on a scope screen"></noscript>
+</section>
+
+<section class="questions" id="questions">
+  <div class="lead">
+    <h2>The questions that come after the first waveform</h2>
+    <p>The same engine is a program for the terminal, with 25 commands. These five answers come from circuits in the <a href="https://github.com/OneNoted/blood-farad/tree/main/examples">examples folder</a>.</p>
+  </div>
+  <article>
+    <h3>Which resistors do I take?</h3>
+    <p>A tap should sit near 1.65 V with a 100 kΩ load on it. Farad tries 99 pairs from the E24 series at all corners of a 1&nbsp;% tolerance and ranks those that pass. <a href="https://github.com/OneNoted/blood-farad/blob/main/docs/design.md">Choosing parts</a></p>
+<pre tabindex="0" aria-label="Output of farad design">
+{{design}}
+</pre>
+  </article>
+  <article>
+    <h3>Does my meter change the reading?</h3>
+    <p>It does. This sensor bridge gives 150 mV by itself, and 14 mV less with a 100 kΩ meter across it. <a href="https://github.com/OneNoted/blood-farad/blob/main/docs/circuits.md#reading-a-result">Ports and loads</a></p>
+<pre tabindex="0" aria-label="Output of farad port">
+{{port}}
+</pre>
+  </article>
+  <article>
+    <h3>What capacitor is really in there?</h3>
+    <p>Give it your readings as CSV and one or two unknown parts. These example readings were made up with 107 nF and a little error. <a href="https://github.com/OneNoted/blood-farad/blob/main/docs/calibration.md">Fitting to measurements</a></p>
+<pre tabindex="0" aria-label="Output of farad fit">
+{{fit}}
+</pre>
+  </article>
+  <article>
+    <h3>Which part makes the noise?</h3>
+    <p>Farad adds up the noise of every resistor and junction over the band you name, and ranks them. In this receiver the feedback resistor makes nearly all of it. <a href="https://github.com/OneNoted/blood-farad/blob/main/docs/noise.md">Noise and impedance</a></p>
+<pre tabindex="0" aria-label="Output of farad noise">
+{{noise}}
+</pre>
+  </article>
+  <article>
+    <h3>How far do tolerances push it?</h3>
+    <p>It solves every corner of the tolerances, or thousands of random trials, and names the worst case. <a href="https://github.com/OneNoted/blood-farad/blob/main/docs/tolerances.md">Tolerances</a></p>
+<pre tabindex="0" aria-label="Output of farad tolerance">
+{{tolerance}}
+</pre>
+  </article>
+</section>
+
+<section class="lab">
+  <a class="shot" href="lab/" aria-label="Open the lab with sixteen studies"><img src="lab.webp" width="1280" height="800" loading="lazy" alt="The lab page: a list of studies on the left, and three traces of a coil with two measuring cursors on a dark scope screen"></a>
+  <div>
+    <h2>Send somebody the whole measurement</h2>
+    <p><code>farad scope</code> runs a list of studies and saves them as one HTML file, with cursors, zoom, statistics and export. It opens without a network and without Farad.</p>
+    <p>The <a href="lab/">lab with sixteen studies</a> is such a file: damping, filters, a sensor bridge, clipping, rail impedance, receiver noise. It takes 1.2&nbsp;MB, and the <a href="https://github.com/OneNoted/blood-farad/blob/main/docs/scope.md">scope guide</a> shows how to write your own.</p>
+  </div>
+</section>
+
+<section class="install" id="install">
+  <div>
+    <h2>Install</h2>
+    <p>For a quick look there is nothing to install: this page is a whole simulator, and it sends nothing anywhere. The program adds files, sessions and the other 18 commands.</p>
+  </div>
+  <div>
+    <h3>Download it</h3>
+    <p>The <a href="https://github.com/OneNoted/blood-farad/releases/latest">latest release</a> has a single program for Linux (x86-64 and arm64) and for macOS (arm64). Unpack it and run <code>farad --help</code>.</p>
+  </div>
+  <div>
+    <h3>Build it</h3>
+    <p>Farad is written in <a href="https://blood-lang.org">Blood</a>, whose compiler needs Clang.</p>
+<pre tabindex="0" aria-label="Commands that build Farad">curl -fsSLO \
+  https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+sh install.sh
+export PATH="$HOME/.blood/bin:$PATH"
+git clone https://github.com/OneNoted/blood-farad
+cd blood-farad
+blood pkg update
+mkdir -p build
+blood build -o build/farad
+build/farad op examples/indicator.cir</pre>
+  </div>
+  <div>
+    <h3>Put it in a page</h3>
+    <p>The library this page runs on is one WebAssembly file of {{size}} KB compressed, and a small script. <a href="https://github.com/OneNoted/blood-farad/blob/main/docs/browser.md">Using it in a page</a></p>
+<pre tabindex="0" aria-label="JavaScript that runs a simulation">import { load } from "./farad.js"
+
+const farad = await load(fetch("farad.wasm"))
+const netlist = `V1 in 0 PULSE(0 5 0 1u 1u 1m 2m)
+R1 in out 1k
+C1 out 0 100n`
+const { curves } = farad.run(netlist, "tran 5u 2m v(out)")
+console.log(curves.x, curves.channels[0].values)</pre>
+  </div>
+</section>
+
+<section class="inside">
+  <div>
+    <h2>How it works</h2>
+    <p>Farad writes one equation for each node and solves them together. Diodes and transistors bend, so it repeats the solution with a new tangent until nothing moves. For a waveform it does that step after step, takes every step twice, once whole and once in halves, and shortens it when the two disagree.</p>
+    <p>The results are compared with ngspice: bias voltages, AC phasors, transient samples and noise densities of the examples and of random networks agree.</p>
+    <p>The engine never reads a file or the clock. In Blood a function that does has to say so in its signature, and the compiler checks it, so the same code runs in the terminal and here.</p>
+  </div>
+  <div>
+    <h2>What it does not do</h2>
+    <p>Farad is for small circuits: at most 128 unknown voltages and currents, and no sub-circuits.</p>
+    <p>Diodes and bipolar transistors follow simple exponential models at 27&nbsp;°C, without breakdown, stored charge or heating. There are no MOSFETs, and it does not read SPICE models from manufacturers.</p>
+    <p>A node that floats has to get a path to ground from you. Farad stops with an error then, and adds nothing behind your back.</p>
+    <p>Blood is pre-alpha. Check a result that matters with a second simulator or a meter.</p>
+  </div>
+</section>
+</main>
+<footer>
+  <p>More from the same bench: <a href="https://github.com/OneNoted/blood-etch">Etch</a> draws and checks the circuit board, <a href="https://onenoted.github.io/blood-kestrel/">Kestrel</a> runs RISC-V code on a simulated chip, and <a href="https://onenoted.github.io/blood-fulcrum/">Fulcrum</a> does gears and springs.</p>
+  <p><a href="https://github.com/OneNoted/blood-farad/tree/main/docs">Guides</a> <a href="https://github.com/OneNoted/blood-farad/blob/main/CHANGELOG.md">Changelog</a> <a href="https://github.com/OneNoted/blood-transfusions-boogaloo">All projects written in Blood</a></p>
+</footer>
+</body>
+</html>

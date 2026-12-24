@@ -46,3 +46,12 @@ run = "node tests/wasm.mjs"
 description = "Use the page in headless Chromium (needs Node, and CHROME if it is not called chromium)"
 depends = ["demo"]
 run = "node tests/page/run.mjs"
+
+[tasks.site]
+description = "Build the web page in build/site"
+run = "site/build.sh"
+
+[tasks.test-site]
+description = "Use the web page in headless Chromium (needs Node, and CHROME if it is not called chromium)"
+depends = ["site"]
+run = "node tests/page/bench.mjs"

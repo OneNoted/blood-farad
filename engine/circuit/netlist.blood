@@ -1,6 +1,7 @@
 namespace farad
 
 priv const LONGEST_NETLIST: u64 = 1_048_576
+priv const TITLE_HINT: str = "put .title in front if this is a title"
 
 @derive(Copy, Eq)
 priv enum Kind {
@@ -47,7 +48,9 @@ priv struct Draft {
 pub fn read_circuit(text: str) -> Circuit fails { Fault } {
     let draft = Draft {}
     for line in read_statements(text, LONGEST_NETLIST)? {
-        draft.read_line(line.text, line.number) catch { fault => fail fault.at(.Line(line.number)) }
+        draft.read_line(line.text, line.number) catch {
+            fault => fail (if draft.may_be_title(line.text) { fault.suggest(TITLE_HINT) } else { fault }).at(.Line(line.number)),
+        }
     }
     if draft.cards.is_empty() { fail refused("the netlist has no elements") }
     if !draft.grounded { fail refused("nothing is connected to ground, call one terminal 0 or GND") }
@@ -70,6 +73,11 @@ pub fn read_node(raw: str) -> str fails { Fault } {
     if name == "gnd" { "0" } else { name }
 }
 
+priv fn Draft.may_be_title(draft: Draft, line: str) -> bool {
+    let numbered = line.len() > 1 && std.text.is_ascii_alpha(line.byte(0)) && std.text.is_ascii_digit(line.byte(1))
+    draft.cards.is_empty() && draft.title == "" && !line.starts_with(".") && !numbered
+}
+
 priv fn Draft.read_line(mut draft: Draft, line: str, number: u64) fails { Fault } {
     if draft.ended { fail refused("nothing may follow .end") }
     let words = line.split_whitespace()
@@ -81,6 +89,8 @@ priv fn Draft.read_line(mut draft: Draft, line: str, number: u64) fails { Fault 
         ".model" => draft.read_model(line)?,
         ".op" if words.len() == 1 && !draft.analyzed => { draft.analyzed = true },
         ".end" if words.len() == 1 => { draft.ended = true },
+        ".tran" | ".ac" | ".dc" | ".noise" | ".four" | ".meas" | ".print" | ".plot" | ".probe" | ".save" =>
+            fail refused("leave out '$line', the analysis is chosen outside the netlist"),
         _ => fail refused("unsupported or misplaced directive '$line'"),
     }
 }
@@ -184,6 +194,7 @@ priv fn kind_of(name: str) -> Kind fails { Fault } {
         'h' => .Transresistor,
         'd' => .Diode,
         'q' => .Bipolar,
+        '+' => fail refused("a statement has to stand on one line"),
         _ => fail refused("unsupported element '$name', names start with R C L V I E G F H D or Q"),
     }
 }

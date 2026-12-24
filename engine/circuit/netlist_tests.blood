@@ -19,6 +19,14 @@ test "diagnostics identify duplicates, missing ground and line errors" {
     assert netlist_error("V1 a 0 1\n.op\n.op").contains("misplaced")
 }
 
+test "habits from SPICE get an answer that names the fix" {
+    assert netlist_error("RC filter\nV1 a 0 1") == "line 1: rc: expected Rname p n ohms, put .title in front if this is a title"
+    assert netlist_error("My amplifier\nV1 a 0 1").contains(".title in front")
+    assert !netlist_error("R1 a 0").contains(".title") && !netlist_error("V1 a 0 1\nM1 a 0 1").contains(".title in front")
+    assert netlist_error("V1 a 0 1\n.tran 1u 1m").contains("line 2: leave out '.tran 1u 1m'")
+    assert netlist_error("V1 a 0 1\n+ AC 1").contains("has to stand on one line")
+}
+
 test "a fault knows its line" {
     let result = try read_circuit("V1 a 0 1\nR1 a 0 nonsense")
     assert result is .Err(fault) && fault.line() == .Some(2) && fault.problem is .NotANumber(_)

@@ -61,6 +61,11 @@ pub fn Fault.at(move fault: Fault, move place: Place) -> Fault {
     fault
 }
 
+pub fn Fault.suggest(move fault: Fault, advice: str) -> Fault {
+    fault.problem = .Refused("${fault.problem.text()}, $advice")
+    fault
+}
+
 pub fn Fault.line(fault: Fault) -> Option<u64> {
     for place in fault.places {
         if place is .Line(number) { return .Some(number) }

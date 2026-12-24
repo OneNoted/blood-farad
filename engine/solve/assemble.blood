@@ -82,25 +82,38 @@ pub fn Circuit.explain(circuit: Circuit, why: Unsolvable) -> Fault {
 }
 
 fn Circuit.explain_topology(circuit: Circuit) -> Option<Fault> {
-    let links = Islands { parent: [i for i in 0..circuit.nodes.len()] }
-    let returns = links.clone()
+    let links = Islands.of(circuit)
     for part in circuit.parts {
         let ideal = part.element is .VoltageSource { .. } | .Inductor { .. }
         if ideal && !links.join(part.port) {
             return .Some(Problem.VoltageLoop { part: part.name.clone(), line: part.line }.fault())
         }
+    }
+    let returns = circuit.returns()
+    for path in circuit.paths() { let _ = returns.join(path.gate) }
+    if returns.stranded(circuit) is .Some(node) { .Some(Problem.Floating { node }.fault()) } else { .None }
+}
+
+fn Circuit.adrift(circuit: Circuit) -> Option<str> { circuit.returns().stranded(circuit) }
+
+priv fn Circuit.returns(circuit: Circuit) -> Islands {
+    let returns = Islands.of(circuit)
+    for part in circuit.parts {
         if part.element is .Resistor { .. } || part.element.branch() is .Some(_) { let _ = returns.join(part.port) }
     }
-    for path in circuit.paths() { let _ = returns.join(path.gate) }
-    for node in 1..circuit.nodes.len() {
-        if returns.root(node) != returns.root(0) {
-            return .Some(Problem.Floating { node: circuit.nodes[node].clone() }.fault())
-        }
-    }
-    .None
+    returns
 }
 
 priv struct Islands { parent: Vec<u64> }
+
+priv fn Islands.of(circuit: Circuit) -> Islands { Islands { parent: [i for i in 0..circuit.nodes.len()] } }
+
+priv fn Islands.stranded(islands: Islands, circuit: Circuit) -> Option<str> {
+    for node in 1..circuit.nodes.len() {
+        if islands.root(node) != islands.root(0) { return .Some(circuit.nodes[node].clone()) }
+    }
+    .None
+}
 
 priv fn Islands.root(islands: Islands, node: u64) -> u64 {
     let at = node

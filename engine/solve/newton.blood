@@ -75,7 +75,7 @@ priv fn newton(circuit: Circuit, system: System, paths: [Path], start: [f64]) ->
 }
 
 priv fn diverged(circuit: Circuit, part: u64, steps: u64, change: f64) -> Fault {
-    Problem.Diverged { near: circuit.parts[part].name.clone(), steps, change }.fault()
+    Problem.Diverged { near: circuit.parts[part].name.clone(), steps, change, adrift: circuit.adrift() }.fault()
 }
 
 priv fn tangent_system(system: System, paths: [Path], guesses: [f64], x: [f64]) -> System {

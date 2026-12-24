@@ -34,7 +34,7 @@ pub enum Problem {
     Floating { node: str }
     VoltageLoop { part: str, line: u64 }
     Singular { near: str }
-    Diverged { near: str, steps: u64, change: f64 }
+    Diverged { near: str, steps: u64, change: f64, adrift: Option<str> }
 }
 
 pub fn Problem.fault(move problem: Problem) -> Fault { Fault { problem } }
@@ -111,7 +111,11 @@ priv fn Problem.text(problem: Problem) -> str {
         .VoltageLoop { part, line } =>
             "$part on line $line closes a loop of ideal voltages, remove a source or add a series resistance",
         .Singular { near } => "the equations have no unique solution near $near",
-        .Diverged { near, steps, change } =>
-            "$near still moves by ${show(change, .Volt)} after $steps Newton steps, check sources and current paths",
+        .Diverged { near, steps, change, adrift } => {
+            let advice = if adrift is .Some(node) {
+                "node $node reaches ground only through junctions, add a large resistor from it to ground"
+            } else { "check sources and current paths" }
+            "$near still moves by ${show(change, .Volt)} after $steps Newton steps, $advice"
+        },
     }
 }

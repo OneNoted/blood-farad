@@ -32,6 +32,14 @@ test "a reverse current beyond saturation cannot produce a spurious operating po
     assert solve_error("I1 a 0 1m\nD1 b c part\n.model part D").contains("no DC path")
 }
 
+test "a source between junctions that are all off needs a return of its own" {
+    let deck = "V1 p n SIN(0 10 50)\nD1 p out m\nD2 n out m\nD3 0 p m\nD4 0 n m\nC1 out 0 100u\nR1 out 0 1k\n.model m D"
+    let why = message(try capture(read_circuit(deck)?, Plan { step: 1e-3, stop: 0.02 }, ["v(out)"]))
+    assert why.contains("node p reaches ground only through junctions")
+    let record = capture(read_circuit("$deck\nRn n 0 10Meg")?, Plan { step: 1e-3, stop: 0.02 }, ["v(out)"])?
+    assert sample(record, 5, 1) > 8.0 && sample(record, 15, 1) > 8.0
+}
+
 test "compensated current sums preserve a weak branch between large opposing currents" {
     let m = Matrix.new<f64>(3)
     m.add(1, 1, 1e12)

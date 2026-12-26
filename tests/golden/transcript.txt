@@ -113,22 +113,22 @@ Limiting reading  mag(v(out)/v(in)) at 1 kHz = 0.73720139  corner 1
 r1=3.267 kΩ  c1=44.65 nF
 $ farad distortion examples/limiter.cir 1k 'v(out)' --drive Vin 200mV --cycles 2 --samples 256 --harmonics 9
 v(out)  2 cycles at 1 kHz  256 samples
-Mean  -3.141948e-19 V  THD 0.0003807% (-108.388283 dB)
+Mean  -1.839099e-19 V  THD 0.0003807% (-108.388283 dB)
 Other bins  1.799497e-7% of fundamental RMS
 Order  frequency           peak         relative            phase
     1      1 kHz  184.872651 mV            0 dBc          -90 deg
-    2      2 kHz    0.023135 fV  -318.052086 dBc   -98.962264 deg
+    2      2 kHz    0.019746 fV   -319.42773 dBc   -99.698809 deg
     3      3 kHz  675.055431 nV  -108.750665 dBc          -90 deg
-    4      4 kHz     0.00856 fV  -326.688117 dBc  -100.505711 deg
+    4      4 kHz    0.008048 fV  -327.223273 dBc  -103.604161 deg
     5      5 kHz   196.04078 nV  -119.490525 dBc           90 deg
-    6      6 kHz    0.005324 fV  -330.813444 dBc  -118.221939 deg
+    6      6 kHz    0.007411 fV   -327.93991 dBc  -111.489784 deg
     7      7 kHz   34.744961 nV  -134.519617 dBc          -90 deg
-    8      8 kHz    0.008499 fV  -326.750582 dBc  -127.191654 deg
+    8      8 kHz    0.008564 fV  -326.683945 dBc  -122.318095 deg
     9      9 kHz    4.059054 nV  -153.168957 dBc           90 deg
 $ farad distortion examples/tones.cir 1k 'v(out)' --harmonics 3
 v(out)  4 cycles at 1 kHz  512 samples
 Mean  1.5 V  THD 5% (-26.0206 dB)
-Other bins  1.585561e-13% of fundamental RMS
+Other bins  1.595587e-13% of fundamental RMS
 Order  frequency   peak        relative    phase
     1      1 kHz    1 V           0 dBc    0 deg
     2      2 kHz  30 mV  -30.457575 dBc   30 deg

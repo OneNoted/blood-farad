@@ -4,7 +4,7 @@ run = "blood check"
 
 [tasks.lint]
 description = "Lint Farad's own packages"
-run = "blood lint engine cli wasm"
+run = "blood lint"
 
 [tasks.test]
 description = "Run every test"
